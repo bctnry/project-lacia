@@ -6,6 +6,13 @@ pluginManagement {
     }
 }
 
+plugins {
+    // Toolchain auto-provisioning for the pure-Kotlin JVM modules (currently :server).
+    // The daemon's JBR is JDK 25, whose version string Kotlin 2.0.21's jrt reader
+    // chokes on (IllegalArgumentException: 25.0.4), so :server compiles on a 21.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
@@ -26,5 +33,6 @@ include(
     ":core:tts",
     ":core:router",
     ":skills",
+    ":server",
     ":vendor:sherpa-onnx",
 )

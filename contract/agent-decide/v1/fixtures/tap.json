@@ -31,7 +31,6 @@
           "raw": "{\"action\":\"tap\",\"x\":540,\"y\":1800,\"element\":\"New playlist\",\"note\":\"the playlist list is empty; create before adding\"}"
         }
       ],
-      "rawReply": null,
       "policyVersion": "*"
     }
   }
