@@ -1,0 +1,114 @@
+# Decide contract, v1
+
+The agent decision API between the hosted-loop server (`server/`) and its clients — the
+app's hosted decision client, and later the benchmark harness. This directory is the
+single sync point between the two workstreams (`HOSTED_LOOP_PLAN.md` §12.3): both sides'
+tests consume the same fixtures, and any field change here is a deliberate `protocol`
+bump, with spec and fixtures updated together.
+
+Endpoint: `POST /v1/agent/decide`
+Auth: a bearer device token (the account layer is `HOSTED_LOOP_PLAN.md` §5; this contract
+does not repeat it). Scope: `agent:decide`.
+
+## Vocabulary note
+
+The model's own JSON — what the upstream language model answers with — names the action
+type `"action"`. The decide response renormalizes to `"kind"`. Every response action
+carries `"raw"`, the model's JSON object verbatim (newlines stripped, capped at 160
+characters), which is the debugging record.
+
+## Request fields
+
+| Field | Type | Notes |
+|---|---|---|
+| `protocol` | integer | 1 |
+| `requestId` | string | client-generated; lets the server de-duplicate a retried decide call in its logs |
+| `goal` | string | the task, in the user's words |
+| `originalUtterance` | string | the user's full spoken sentence (verbatim-value restoration uses it) |
+| `today` | string | the client's clock, English format; the date anchor for the whole episode |
+| `installedApps` | array of strings | step 0 only; later requests omit it |
+| `browsers` | array of strings | step 0 only |
+| `step` | integer | 0-based |
+| `screen` | string | the screen listing text, as produced by the device |
+| `screenshotJpeg` | string or null | base64 JPEG, or null when the device has none |
+| `history` | array of strings | the episode's step log tail, as the client keeps it |
+| `notes` | string | the episode's scratchpad, as the client keeps it |
+| `unchanged` | boolean | whether the screen listing is identical to the previous step's |
+
+An idempotent repeat of the same `request` must produce the same response; the payload
+carries full state, so the server keeps no per-episode state (the reasoning is
+`HOSTED_LOOP_PLAN.md` §4, "Why stateless per call").
+
+## Response, 200
+
+| Field | Type | Notes |
+|---|---|---|
+| `actions` | array of action objects | possibly empty; see below |
+| `rawReply` | string or null | the model's full reply text, set only when it parsed to no actions |
+| `policyVersion` | string | the server's prompt/policy stamp; tests match on `*` |
+
+## Action objects
+
+Every action carries `"kind"` and `"raw"`; `"note"` appears when the model attached one.
+Beyond the common fields, only the kinds' own fields appear — a client maps the object
+onto its `Action` defaults. Unknown fields are ignored, so a newer server can extend a
+kind without breaking an older client.
+
+| kind | fields |
+|---|---|
+| `tap` | `x`, `y`, `element` (optional) |
+| `click` | `element` |
+| `long_press` | one of `x`,`y` or `element` |
+| `swipe` | `x1`, `y1`, `x2`, `y2`, `duration_ms` |
+| `type` / `insert` | `text` |
+| `type_into` | `element`, `text` |
+| `set_slider` | `element`, `percent` |
+| `scroll` | `element`, `direction` |
+| `open` | `app` |
+| `open_url` | `url` |
+| `open_file` | `name` |
+| `read` | `element` |
+| `clipboard` | `text` |
+| `paste` / `paste_clipboard` | `x`, `y`; `paste` also `text` |
+| `set_date` | `month`, `day`, `element` (optional) |
+| `vlc_add` | `file`, `playlist` |
+| `wait` | `ms` |
+| `note` | `text` |
+| `ask` | `reply` (the question for the user) |
+| `done` | `reply`; `proof` (optional, on-screen evidence text) |
+| `blocked` | `reply` |
+
+## Errors
+
+Status plus `{"error": {"class": "...", "hadImage": true?}}`.
+
+| class | meaning | client behavior (mirrors the in-app loop) |
+|---|---|---|
+| `modelUnreachable` | the server could not reach the model at the transport level, after its own 3 attempts (600 ms, then 1 500 ms backoff) | counts as one outage strike; the second consecutive strike fails the episode |
+| `modelError` | the model answered with an HTTP status error; the server never retries such an error | with `"hadImage": true`, the client's screenshot flag turns off for the rest of the episode (same coarse rule the in-app loop applies); without an image, it counts as an outage strike |
+| `auth` / `quota` / `rateLimited` | access, subscription, or limit rejection | the episode fails with that reason |
+| `invalidRequest` | the payload failed server-side shape validation | the episode fails; a contract bug rather than a model problem |
+
+The retry rule that lives in the server, not the client: transport failures get the 3
+attempts with backoff; status errors get none. The client retries a decide call only when
+it failed at the client→server transport level (the call is idempotent by design); a typed
+error response is final.
+
+## Fixtures
+
+`fixtures/*.json`, each holding:
+
+```
+{ "name": "...", "request": {...}, "modelReply": "..." | "modelFailure": "...", "expected": {...} }
+```
+
+- **Client-side tests** run `request` through a fake HTTP server that answers with
+  `expected` (status + body), and assert what their decision object (the `Action` list or
+  error) looks like.
+- **Server-side tests** stub the model to return `modelReply` — or to fail per
+  `modelFailure` — then run `request` through the real endpoint and compare against
+  `expected`.
+- `"policyVersion": "*"` is the wildcard every test matches with.
+- Screenshots in fixtures are base64 of trivial bytes; tests may ignore their content.
+  Vision fixtures (a real JPEG that changes an outcome) can be added later without
+  breaking this shape.

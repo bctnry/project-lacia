@@ -1,0 +1,57 @@
+{
+  "name": "batch-truncates-to-last-four",
+  "request": {
+    "protocol": 1,
+    "requestId": "fx-batch-001",
+    "goal": "Open VLC and create a playlist called Late Night",
+    "originalUtterance": "帮我在 VLC 建一个叫 Late Night 的播放列表",
+    "today": "Tuesday, December 1, 2026",
+    "installedApps": [],
+    "browsers": [],
+    "step": 2,
+    "screen": "app=org.videolan.vlc\n[1] TextView \"New playlist\" center=(540,640) bounds=(74,575,1006,705)\n[2] EditText \"Name\" center=(540,900) bounds=(74,835,1006,965)\n[3] TextView \"Save\" center=(540,1560) bounds=(74,1495,1006,1625)",
+    "screenshotJpeg": null,
+    "history": [
+      "step 1: {\"action\":\"open\",\"app\":\"VLC\"} -> ok",
+      "step 2: {\"action\":\"tap\",\"element\":\"New playlist\"} -> ok"
+    ],
+    "notes": "playlist name must be Late Night",
+    "unchanged": false
+  },
+  "modelReply": "{\"action\":\"tap\",\"x\":540,\"y\":900,\"element\":\"Name\"} {\"action\":\"type\",\"text\":\"Late Night\"} {\"action\":\"tap\",\"x\":540,\"y\":1560,\"element\":\"Save\"} {\"action\":\"tap\",\"x\":540,\"y\":900,\"element\":\"Name\"} {\"action\":\"type\",\"text\":\"Late Night\"} {\"action\":\"tap\",\"x\":540,\"y\":1560,\"element\":\"Save\"} {\"action\":\"tap\",\"x\":540,\"y\":1560,\"element\":\"Save\"} {\"action\":\"tap\",\"x\":540,\"y\":1560,\"element\":\"Save\"}",
+  "expected": {
+    "status": 200,
+    "body": {
+      "actions": [
+        {
+          "kind": "type",
+          "text": "Late Night",
+          "raw": "{\"action\":\"type\",\"text\":\"Late Night\"}"
+        },
+        {
+          "kind": "tap",
+          "x": 540,
+          "y": 1560,
+          "element": "Save",
+          "raw": "{\"action\":\"tap\",\"x\":540,\"y\":1560,\"element\":\"Save\"}"
+        },
+        {
+          "kind": "tap",
+          "x": 540,
+          "y": 1560,
+          "element": "Save",
+          "raw": "{\"action\":\"tap\",\"x\":540,\"y\":1560,\"element\":\"Save\"}"
+        },
+        {
+          "kind": "tap",
+          "x": 540,
+          "y": 1560,
+          "element": "Save",
+          "raw": "{\"action\":\"tap\",\"x\":540,\"y\":1560,\"element\":\"Save\"}"
+        }
+      ],
+      "rawReply": null,
+      "policyVersion": "*"
+    }
+  }
+}

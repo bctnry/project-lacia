@@ -1,0 +1,28 @@
+{
+  "name": "error-model-error-with-image",
+  "request": {
+    "protocol": 1,
+    "requestId": "fx-img-001",
+    "goal": "Open VLC and create a playlist called Late Night",
+    "originalUtterance": "帮我在 VLC 建一个叫 Late Night 的播放列表",
+    "today": "Tuesday, December 1, 2026",
+    "installedApps": [],
+    "browsers": [],
+    "step": 0,
+    "screen": "app=dev.lacia.app\n[1] TextView \"Talk\" center=(540,2000) bounds=(74,1935,1006,2065)",
+    "screenshotJpeg": "aGVsbG8gZml4dHVyZQ==",
+    "history": [],
+    "notes": "",
+    "unchanged": false
+  },
+  "modelFailure": "modelError",
+  "expected": {
+    "status": 502,
+    "body": {
+      "error": {
+        "class": "modelError",
+        "hadImage": true
+      }
+    }
+  }
+}

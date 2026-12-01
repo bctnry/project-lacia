@@ -1,0 +1,27 @@
+{
+  "name": "unparseable-reply",
+  "request": {
+    "protocol": 1,
+    "requestId": "fx-unparse-001",
+    "goal": "Open VLC and create a playlist called Late Night",
+    "originalUtterance": "帮我在 VLC 建一个叫 Late Night 的播放列表",
+    "today": "Tuesday, December 1, 2026",
+    "installedApps": [],
+    "browsers": [],
+    "step": 2,
+    "screen": "app=org.videolan.vlc\n[1] TextView \"Playlists\" center=(540,312) bounds=(74,175,1006,474)",
+    "screenshotJpeg": null,
+    "history": [],
+    "notes": "",
+    "unchanged": true
+  },
+  "modelReply": "I am sorry, but I cannot find anything called VLC on this screen.",
+  "expected": {
+    "status": 200,
+    "body": {
+      "actions": [],
+      "rawReply": "I am sorry, but I cannot find anything called VLC on this screen.",
+      "policyVersion": "*"
+    }
+  }
+}

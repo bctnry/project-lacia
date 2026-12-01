@@ -1,0 +1,27 @@
+{
+  "name": "error-model-unreachable",
+  "request": {
+    "protocol": 1,
+    "requestId": "fx-unreach-001",
+    "goal": "Open VLC and create a playlist called Late Night",
+    "originalUtterance": "帮我在 VLC 建一个叫 Late Night 的播放列表",
+    "today": "Tuesday, December 1, 2026",
+    "installedApps": [],
+    "browsers": [],
+    "step": 1,
+    "screen": "app=dev.lacia.app\n[1] TextView \"Talk\" center=(540,2000) bounds=(74,1935,1006,2065)",
+    "screenshotJpeg": null,
+    "history": [],
+    "notes": "",
+    "unchanged": false
+  },
+  "modelFailure": "modelUnreachable",
+  "expected": {
+    "status": 502,
+    "body": {
+      "error": {
+        "class": "modelUnreachable"
+      }
+    }
+  }
+}

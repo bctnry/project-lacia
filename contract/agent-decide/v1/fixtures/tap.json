@@ -1,0 +1,38 @@
+{
+  "name": "tap-from-listing",
+  "request": {
+    "protocol": 1,
+    "requestId": "fx-tap-001",
+    "goal": "Open VLC and create a playlist called Late Night",
+    "originalUtterance": "帮我在 VLC 建一个叫 Late Night 的播放列表",
+    "today": "Tuesday, December 1, 2026",
+    "installedApps": ["VLC", "Files", "Chrome"],
+    "browsers": ["Chrome"],
+    "step": 1,
+    "screen": "app=org.videolan.vlc\n[1] TextView \"Playlists\" center=(540,312) bounds=(74,175,1006,474)\n[2] Button \"New playlist\" center=(540,1800) bounds=(74,1731,1006,1869)",
+    "screenshotJpeg": null,
+    "history": [
+      "step 1: {\"action\":\"open\",\"app\":\"VLC\"} -> ok"
+    ],
+    "notes": "",
+    "unchanged": false
+  },
+  "modelReply": "{\"action\":\"tap\",\"x\":540,\"y\":1800,\"element\":\"New playlist\",\"note\":\"the playlist list is empty; create before adding\"}",
+  "expected": {
+    "status": 200,
+    "body": {
+      "actions": [
+        {
+          "kind": "tap",
+          "x": 540,
+          "y": 1800,
+          "element": "New playlist",
+          "note": "the playlist list is empty; create before adding",
+          "raw": "{\"action\":\"tap\",\"x\":540,\"y\":1800,\"element\":\"New playlist\",\"note\":\"the playlist list is empty; create before adding\"}"
+        }
+      ],
+      "rawReply": null,
+      "policyVersion": "*"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "name": "trailing-actions-cut-at-terminal",
+  "request": {
+    "protocol": 1,
+    "requestId": "fx-term-001",
+    "goal": "Open VLC and create a playlist called Late Night",
+    "originalUtterance": "帮我在 VLC 建一个叫 Late Night 的播放列表",
+    "today": "Tuesday, December 1, 2026",
+    "installedApps": [],
+    "browsers": [],
+    "step": 3,
+    "screen": "app=org.videolan.vlc\n[1] TextView \"Late Night\" center=(540,640) bounds=(74,575,1006,705)\n[2] TextView \"0 items\" center=(540,700) bounds=(74,665,1006,735)",
+    "screenshotJpeg": null,
+    "history": [
+      "step 1: {\"action\":\"open\",\"app\":\"VLC\"} -> ok",
+      "step 2: {\"action\":\"tap\",\"element\":\"New playlist\"} -> ok",
+      "step 3: {\"action\":\"type\",\"text\":\"Late Night\"} -> ok"
+    ],
+    "notes": "playlist name must be Late Night",
+    "unchanged": false
+  },
+  "modelReply": "{\"action\":\"note\",\"text\":\"the playlist row shows Late Night with 0 items\"} {\"action\":\"done\",\"reply\":\"Playlist created.\",\"proof\":\"Late Night\"} {\"action\":\"tap\",\"x\":540,\"y\":640,\"element\":\"Late Night\"}",
+  "expected": {
+    "status": 200,
+    "body": {
+      "actions": [
+        {
+          "kind": "note",
+          "text": "the playlist row shows Late Night with 0 items",
+          "raw": "{\"action\":\"note\",\"text\":\"the playlist row shows Late Night with 0 items\"}"
+        },
+        {
+          "kind": "done",
+          "reply": "Playlist created.",
+          "proof": "Late Night",
+          "raw": "{\"action\":\"done\",\"reply\":\"Playlist created.\",\"proof\":\"Late Night\"}"
+        }
+      ],
+      "rawReply": null,
+      "policyVersion": "*"
+    }
+  }
+}
