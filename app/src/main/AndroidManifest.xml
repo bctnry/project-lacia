@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Only needed once the in-process hotword path runs from a foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
+    <!--
+        Exact timers. SCHEDULE_EXACT_ALARM is user-grantable and defaults to denied on recent
+        Android, which silently turns a 20 s timer into a 35 s one. USE_EXACT_ALARM is granted at
+        install for alarm/timer apps and is the right declaration for this feature.
+    -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
+    <!-- Phone control: resolving an app name to a package needs the installed-app list. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <!--
+        Opening a file the user names, such as a download. Files another app downloaded are not
+        readable without this on Android 13; the user grants "All files access" in Settings.
+        READ_EXTERNAL_STORAGE covers the same need on devices before Android 11.
+    -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="true" />
+
+    <!--
+        Android 11 and later hide other packages unless they are declared here. Without this, the
+        platform refuses the binding from this app to the installed speech engine, TextToSpeech
+        reports ERROR from its constructor, and every reply is silent — while the rest of the
+        assistant appears to work.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <!--
+        Cleartext HTTP is enabled because an Ollama daemon on the local network serves plain
+        HTTP. Without this, http://192.168.x.y:11434 is blocked by the platform and the language
+        model appears unreachable. If you only ever talk to https endpoints, remove this and the
+        setting will be denied at runtime as the platform intends.
+    -->
+    <application
+        android:name=".LaciaApplication"
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".WakeWordSetupActivity"
+            android:exported="false"
+            android:label="@string/config_wake_listen"
+            android:parentActivityName=".ConfigActivity" />
+
+        <activity
+            android:name=".ConfigActivity"
+            android:exported="false"
+            android:label="@string/config_title"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings_title"
+            android:parentActivityName=".ConfigActivity" />
+
+        <!--
+            First-run onboarding (PROTOTYPE.svg). Not the launcher yet: the debug screen stays the
+            entry point of this build, and the flow is reachable from it. Rotation is handled in
+            place so turning the phone cannot interrupt an enrollment holding the microphone.
+        -->
+        <activity
+            android:name=".onboarding.OnboardingActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:label="@string/onb_title"
+            android:parentActivityName=".MainActivity" />
+
+        <!--
+            Declaring this service is what makes the app a candidate for the system assistant
+            slot. The user still has to choose it in Settings; nothing can force that.
+        -->
+        <service
+            android:name=".voice.LaciaVoiceInteractionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/interaction_service" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".voice.LaciaSessionService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionSessionService" />
+            </intent-filter>
+        </service>
+
+        <!--
+            Always-on listening. A foreground service with the microphone type is the only way a
+            non-privileged app may keep the microphone open, and it requires a visible notification.
+        -->
+        <service
+            android:name=".wake.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!--
+            Required, not optional: the system rejects the voice interaction service with
+            "No recognitionService specified" (and therefore hides the app from the assistant
+            picker) unless interaction_service.xml names one of these.
+        -->
+        <service
+            android:name=".voice.LaciaRecognitionService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_RECOGNITION_SERVICE">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
+
+        <!--
+            Android 12+ HotwordDetectionService is NOT declared here, and is not in the public
+            SDK at all (verified against android-35: unzip -l android.jar | grep service/voice
+            returns only VoiceInteractionService, VoiceInteractionSession and their siblings).
+
+            There is therefore no supported third-party path to screen-off hotword. Always-on
+            wake word means a foreground service with foregroundServiceType="microphone", an
+            in-process model, and a visible notification. See HotwordCapabilityProbe for the
+            runtime report a given device produces.
+
+            A privileged build can declare it with android:isolatedProcess="true" and
+            android:permission="android.permission.BIND_HOTWORD_DETECTION_SERVICE", but that
+            class is unavailable to a normal app.
+        -->
+        <receiver
+            android:name=".timer.TimerReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".accessibility.PhoneUseService"
+            android:exported="true"
+            android:label="@string/phone_control_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service" />
+        </service>
+
+    </application>
+</manifest>

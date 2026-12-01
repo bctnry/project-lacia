@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Debug-build overlay: onboarding is startable straight from adb so single screens can be
+    previewed while iterating on PROTOTYPE.svg. Pass the step name in the "step" string extra
+    (see the onCreate comment in OnboardingActivity for the exact command). The release manifest
+    keeps the activity non-exported.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity
+            android:name=".onboarding.OnboardingActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

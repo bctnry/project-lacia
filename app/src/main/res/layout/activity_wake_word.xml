@@ -1,0 +1,312 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Wake-word screen, redesigned from the debug-time form: a master switch up top, then one card
+    per topic (phrase, sensitivity, voice check) instead of an undifferentiated list of buttons,
+    with the status message living under the switch it describes.
+
+    Sensitivity is hidden while a custom phrase is in use: the threshold tunes the trained
+    "lacia" network only, and showing a control that has no effect invites mis-tuning.
+    Colours and the contrast budget are the onboarding palette (onboarding_colors.xml).
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/onb_background"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingBottom="32dp">
+
+        <TextView
+            android:id="@+id/wake_back"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/onb_cd_back"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/onb_ic_back"
+            android:gravity="center_vertical"
+            android:text="@string/config_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="20sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/wake_onboarding_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/wake_onboarding_body"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="15sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/config_card"
+            android:orientation="horizontal"
+            android:minHeight="56dp"
+            android:paddingHorizontal="16dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:minHeight="56dp"
+                android:text="@string/wake_switch_label"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="16sp" />
+
+            <Switch
+                android:id="@+id/wake_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/wake_switch_label"
+                android:minHeight="48dp"
+                android:thumbTint="@color/onb_primary"
+                android:trackTint="#4D000093" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="@color/onb_text_primary"
+            android:textIsSelectable="true"
+            android:textSize="15sp" />
+
+        <!-- What the last action did (started, stopped, denied, enrollment output). Separated
+             from the live status above so the two never overwrite each other: refresh follows the
+             switch, this follows what the user just did. -->
+        <TextView
+            android:id="@+id/result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textColor="@color/onb_text_primary"
+            android:textIsSelectable="true"
+            android:textSize="14sp" />
+
+        <!-- Phrase -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:labelFor="@id/phrase"
+            android:text="@string/wake_section_phrase"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/config_card"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:id="@+id/phrase"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/wake_phrase_value"
+                android:textColor="@color/onb_text_primary"
+                android:textIsSelectable="true"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/wake_onboarding_phrase_note"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/enroll"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/onb_button"
+                android:text="@string/wake_enroll_button"
+                android:textColor="@color/onb_on_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/reset_phrase"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/onb_button_outline"
+                android:text="@string/wake_reset_button"
+                android:textColor="@color/onb_primary"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Sensitivity: shown for the built-in phrase only -->
+        <LinearLayout
+            android:id="@+id/sensitivity_block"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:labelFor="@id/sensitivity"
+                android:text="@string/wake_section_sensitivity"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/sensitivity"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/config_card"
+                android:orientation="vertical"
+                android:paddingVertical="6dp">
+
+                <RadioButton
+                    android:id="@+id/sensitivity_strict"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:buttonTint="@color/onb_primary"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="@string/wake_sensitivity_strict"
+                    android:textColor="@color/onb_text_primary"
+                    android:textSize="15sp" />
+
+                <RadioButton
+                    android:id="@+id/sensitivity_balanced"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:buttonTint="@color/onb_primary"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="@string/wake_sensitivity_balanced"
+                    android:textColor="@color/onb_text_primary"
+                    android:textSize="15sp" />
+
+                <RadioButton
+                    android:id="@+id/sensitivity_far"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:buttonTint="@color/onb_primary"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="@string/wake_sensitivity_far"
+                    android:textColor="@color/onb_text_primary"
+                    android:textSize="15sp" />
+            </RadioGroup>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/sensitivity_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/wake_sensitivity_note"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/sensitivity_custom_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/wake_sensitivity_custom_note"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <!-- Voice check -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/wake_section_voice"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/config_card"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/voice_title"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/voice_body"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/enroll_voice"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/onb_button_outline"
+                android:text="@string/voice_enroll_button"
+                android:textColor="@color/onb_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/forget_voice"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/onb_button_outline"
+                android:text="@string/voice_forget_button"
+                android:textColor="@color/onb_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/voice_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/voice_status_off"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

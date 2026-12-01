@@ -1,0 +1,31 @@
+# Starting point, not gospel. When you open the project in Android Studio, let it
+# sync and then bump these to whatever that Studio version supports.
+
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+coreKtx = "1.15.0"
+activity = "1.9.3"
+lifecycle = "2.8.7"
+coroutines = "1.9.0"
+junit = "4.13.2"
+annotation = "1.9.1"
+json = "20250107"
+vosk = "0.3.75"
+sherpa = "6.25.21"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "annotation" }
+org-json = { group = "org.json", name = "json", version.ref = "json" }
+vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "vosk" }
+lib-sherpa-onnx = { group = "com.bihe0832.android", name = "lib-sherpa-onnx", version.ref = "sherpa" }
+androidx-activity-ktx = { group = "androidx.activity", name = "activity-ktx", version.ref = "activity" }
+androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

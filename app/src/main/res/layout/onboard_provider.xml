@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PROTOTYPE.svg page 3 (setup 1) and its error redrawing (page 5, setup 1-1b): the same screen
+    with the red connect-failure line visible and the button reading RETRY.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/onb_provider_back"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/onb_cd_back"
+        android:drawablePadding="8dp"
+        android:drawableStart="@drawable/onb_ic_back"
+        android:gravity="center_vertical"
+        android:text="@string/onb_back"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="20sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="40dp"
+        android:text="@string/onb_provider_title"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <RadioGroup
+        android:id="@+id/onb_provider_group"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp">
+
+        <RadioButton
+            android:id="@+id/onb_provider_official"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:buttonTint="@color/onb_primary"
+            android:minHeight="48dp"
+            android:text="@string/onb_provider_official"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
+
+        <RadioButton
+            android:id="@+id/onb_provider_selfhosted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:buttonTint="@color/onb_primary"
+            android:minHeight="48dp"
+            android:text="@string/onb_provider_selfhosted"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
+
+        <RadioButton
+            android:id="@+id/onb_provider_llm_only"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:buttonTint="@color/onb_primary"
+            android:minHeight="48dp"
+            android:text="@string/onb_provider_llm_only"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
+
+        <RadioButton
+            android:id="@+id/onb_provider_no_llm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:buttonTint="@color/onb_primary"
+            android:minHeight="48dp"
+            android:text="@string/onb_provider_no_llm"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
+    </RadioGroup>
+
+    <!-- The prototype's grey placeholder line under the options; filled with the option's own explanation. -->
+    <TextView
+        android:id="@+id/onb_provider_explain"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/onb_provider_error"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:text="@string/onb_failed"
+        android:textColor="@color/onb_error"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/onb_provider_wait"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="16dp"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/onb_provider_continue"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="24dp"
+        android:background="@drawable/onb_button"
+        android:enabled="false"
+        android:text="@string/onb_continue"
+        android:textColor="@color/onb_on_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+</LinearLayout>

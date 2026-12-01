@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PROTOTYPE.svg page 4 (setup 1-1a): the official server's login form.
+     No official server exists yet, so LOGIN can only end in the failure state the prototype
+     drew for it; the two buttons without defined behaviour stay disabled. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/onb_official_back"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/onb_cd_back"
+        android:drawablePadding="8dp"
+        android:drawableStart="@drawable/onb_ic_back"
+        android:gravity="center_vertical"
+        android:text="@string/onb_return"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="20sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="40dp"
+        android:text="@string/onb_provider_title"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <RadioButton
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:buttonTint="@color/onb_primary"
+        android:checked="true"
+        android:clickable="false"
+        android:enabled="false"
+        android:minHeight="48dp"
+        android:text="@string/onb_provider_official"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="18sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="28dp"
+        android:labelFor="@id/onb_official_user"
+        android:text="@string/onb_username"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="18sp" />
+
+    <EditText
+        android:id="@+id/onb_official_user"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/onb_field"
+        android:importantForAutofill="no"
+        android:inputType="text"
+        android:minHeight="48dp"
+        android:paddingHorizontal="12dp"
+        android:textColor="@color/onb_text_primary" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:labelFor="@id/onb_official_pass"
+        android:text="@string/onb_password"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="18sp" />
+
+    <EditText
+        android:id="@+id/onb_official_pass"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/onb_field"
+        android:importantForAutofill="no"
+        android:inputType="textPassword"
+        android:minHeight="48dp"
+        android:paddingHorizontal="12dp"
+        android:textColor="@color/onb_text_primary" />
+
+    <TextView
+        android:id="@+id/onb_official_error"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center"
+        android:text="@string/onb_failed"
+        android:textColor="@color/onb_error"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/onb_official_wait"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="16dp"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/onb_official_login"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="24dp"
+        android:background="@drawable/onb_button"
+        android:text="@string/onb_login"
+        android:textColor="@color/onb_on_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/onb_official_scan"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="12dp"
+        android:alpha="0.45"
+        android:background="@drawable/onb_button"
+        android:enabled="false"
+        android:text="@string/onb_scan_qr"
+        android:textColor="@color/onb_on_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/onb_official_gmail"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="12dp"
+        android:alpha="0.45"
+        android:background="@drawable/onb_button"
+        android:enabled="false"
+        android:text="@string/onb_login_gmail"
+        android:textColor="@color/onb_on_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+</LinearLayout>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The onboarding screens use the fixed palette of PROTOTYPE.svg (white, black, dark blue) rather
+    than the platform theme colours, so the flow looks the same in light and dark mode. Every
+    colour pair below was chosen for contrast on these screens:
+      black on white                  21.0:1
+      white on #000093 (primary)      14.7:1  (AAA)
+      #595959 on white (secondary)     7.0:1  (AAA)
+      #B71C1C on white (error)         6.6:1  (AA)
+    Disabled controls (greyed CONTINUE, the waiting state) dim through alpha in code; inactive
+    controls are exempt from the contrast minimums, and no text relies on those states to be read.
+-->
+<resources>
+    <color name="onb_background">#FFFFFF</color>
+    <color name="onb_text_primary">#000000</color>
+    <color name="onb_text_secondary">#595959</color>
+    <color name="onb_primary">#000093</color>
+    <color name="onb_on_primary">#FFFFFF</color>
+    <color name="onb_error">#B71C1C</color>
+</resources>

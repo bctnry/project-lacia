@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lacia</string>
+    <string name="talk">Talk</string>
+    <string name="open_assistant_settings">Open assistant settings</string>
+    <string name="clear_log">Clear log</string>
+    <string name="status_idle">Ready</string>
+    <string name="status_listening">Listening…</string>
+
+    <string name="open_llm_settings">Language model settings</string>
+
+    <string name="settings_title">Language model</string>
+    <string name="settings_provider">Where the model runs</string>
+    <string name="settings_provider_ollama_cloud">Ollama cloud at ollama.com (needs an API key)</string>
+    <string name="settings_provider_ollama_local">Ollama on a machine you run (no key)</string>
+    <string name="settings_provider_openai">OpenAI, or another service with the same interface</string>
+    <string name="settings_base_url">Address. Leave empty to use the address for the selected option.</string>
+    <string name="settings_base_url_hint">Provider default</string>
+    <string name="settings_model">Model name</string>
+    <string name="settings_model_hint">glm-5.3-flash</string>
+    <string name="settings_api_key">API key, only when the selected option needs one</string>
+    <string name="settings_api_key_hint">Leave empty if not needed</string>
+    <string name="settings_save">Save and use</string>
+    <string name="settings_test">Test these values</string>
+    <string name="settings_reset">Reset to build defaults</string>
+
+    <string name="open_wake_word">Wake word and onboarding</string>
+    <string name="record_wake_samples">Record 10 wake samples</string>
+    <string name="test_wake_phrase">Test wake phrase</string>
+    <string name="transcribe_only">Transcribe only: skip routing, language model and speech</string>
+
+    <string name="wake_onboarding_title">Always listening</string>
+    <string name="wake_onboarding_body">A wake word means the microphone stays open while the app runs. Android requires a permanent notification for that, and it costs battery continuously. Everything is processed on this device; no audio and no text leaves it, and no account is involved.</string>
+    <string name="wake_onboarding_phrase_label">Phrase</string>
+    <string name="wake_phrase_value">“lacia” or “hey lacia”</string>
+    <string name="wake_onboarding_phrase_note">The built-in phrase is a 20 KB neural network that listens for “lacia” and costs almost no battery. Say it “LAY-see-uh”, with the stress on the first syllable.\n\nYou can also record your own phrase in any language this phone recognises. That mode runs the speech recogniser over each short utterance instead of a small network, so it costs about a second of processor time whenever somebody speaks, and it needs the 240 MB speech model loaded while listening.</string>
+    <string name="wake_enroll_button">Use my own phrase (records three times)</string>
+    <string name="wake_reset_button">Go back to the built-in phrase</string>
+    <string name="wake_enroll_loading">Loading the speech model. The first time this takes about ten seconds.</string>
+    <string name="wake_enroll_speak">Say your phrase three times, pausing after each one.</string>
+    <string name="wake_enroll_progress">Listening… %1$d of 3 recorded.</string>
+    <string name="wake_enroll_heard">The recogniser heard:\n%1$s</string>
+    <string name="wake_enroll_saved">Saved. Listening for “%1$s”.\n\nOne word may be heard differently, as long as it sounds close — “marvin” for “martin”. Extra words after the phrase are allowed. A word that sounds nothing like it will not match.</string>
+    <string name="wake_enroll_single_unit">“%1$s” is a single unit, so it must be heard exactly: no word may differ. Two words are more reliable.</string>
+    <string name="wake_enroll_self_test">Each recording was also compared with the other two: %1$d of %2$d matched.</string>
+    <string name="wake_enroll_failed">Nothing was recognised. Move somewhere quieter, check that the microphone can hear you, and try again.</string>
+    <string name="wake_enroll_failed_short">That recording was too short to recognise. Try again and say the whole phrase.</string>
+    <string name="wake_enroll_stopped">Enrollment cancelled.</string>
+    <string name="wake_sensitivity_label">How sure before it wakes</string>
+    <string name="wake_sensitivity_strict">Strict — no false wakes measured; phone within arm’s reach</string>
+    <string name="wake_sensitivity_balanced">Balanced — under one false wake per hour of speech</string>
+    <string name="wake_sensitivity_far">Far field — about two per hour; phone across a car</string>
+    <string name="wake_sensitivity_note">These numbers come from 2.9 hours of speech the model never heard. If it wakes on the television, move one step towards Strict; if it misses when the phone is across the room, move one step towards Far field.</string>
+    <string name="voice_title">Who the assistant takes orders from</string>
+    <string name="voice_body">By default the assistant acts on any voice that reaches it, which is right for one person and wrong for a shared phone. Three recordings store a voiceprint of the speaker in the app\'s private storage, and a command from a different voice is refused. The check runs on the whole command, which is the only length at which a speaker model is reliable — a close imitation, or a recording of you, will still pass.</string>
+    <string name="voice_enroll_button">Enroll my voice (records three times)</string>
+    <string name="voice_forget_button">Forget my voice</string>
+    <string name="voice_enroll_speak">Say any sentence three times, pausing after each one. Use your normal voice at the distance you normally hold the phone.</string>
+    <string name="voice_enroll_done">Voice enrolled from %1$d recordings. The recordings agree to %2$.2f, and commands scoring below %3$.2f will be refused.</string>
+    <string name="voice_enroll_weak">The recordings agree only to %1$.2f, which is low. Enroll again from the same position, or accept that this check will be unreliable.</string>
+    <string name="voice_enroll_failed">Could not enroll the voice: %1$s</string>
+    <string name="voice_forgotten">Voice check off. Any voice can give commands again.</string>
+    <string name="voice_status_on">Voice check on. Only the enrolled voice\'s commands are acted on.</string>
+    <string name="voice_status_off">Voice check off. Any voice can give commands.</string>
+    <string name="wake_onboarding_enable">Start listening</string>
+    <string name="wake_onboarding_disable">Stop listening</string>
+    <string name="wake_onboarding_started">Listening for “%1$s”. The notification stays visible while it does.</string>
+    <string name="wake_onboarding_stopped">Stopped listening.</string>
+    <string name="wake_onboarding_permission_denied">The microphone permission is required to listen.</string>
+    <string name="wake_status_on">Listening for “%1$s”.</string>
+    <string name="wake_status_off">Not listening.</string>
+    <string name="wake_needs_microphone">Microphone permission is missing.</string>
+
+    <string name="timer_channel_name">Timers</string>
+    <string name="phone_control_label">Lacia phone control</string>
+    <string name="phone_control_description">Lets the assistant read the screen and tap inside other apps when you ask it to do something on the phone.</string>
+    <string name="phone_control_open">Enable phone control</string>
+    <string name="wake_channel_listening">Listening for the wake word</string>
+    <string name="wake_channel_detected">Wake word detected</string>
+    <string name="wake_channel_problem">Wake word problems</string>
+    <string name="wake_listening_title">Lacia is listening</string>
+    <string name="wake_listening_text">Say “%1$s”</string>
+    <string name="wake_listening_paused">Paused while the assistant listens; it resumes afterwards</string>
+    <string name="wake_detected_title">“%1$s” detected</string>
+    <string name="wake_detected_text">Tap to speak</string>
+    <string name="wake_problem_title">Wake word stopped</string>
+    <string name="wake_needs_key">No Picovoice access key.</string>
+
+    <!--
+        First-run onboarding, from PROTOTYPE.svg. Where the prototype has final-looking copy it is
+        kept nearly verbatim (including its lowercase error line and its parenthetical aside); its
+        placeholders were filled in with copy in the same voice as the rest of this file.
+    -->
+    <string name="onb_title">First-run setup</string>
+    <string name="onb_continue">CONTINUE</string>
+    <string name="onb_back">Back</string>
+    <string name="onb_return">Return</string>
+    <string name="onb_retry">RETRY</string>
+    <string name="onb_login">LOGIN</string>
+    <string name="onb_settings">SETTINGS</string>
+    <string name="onb_skip">SKIP</string>
+    <string name="onb_confirm">CONFIRM</string>
+    <string name="onb_finish">FINISH</string>
+    <string name="onb_cd_back">Go back</string>
+
+    <string name="onb_language_title">Select language:</string>
+    <string name="onb_language_search_hint">Search</string>
+    <string name="onb_cd_search">Search languages</string>
+
+    <string name="onb_mic_title">Voice assistants require microphone permission to function.</string>
+    <string name="onb_mic_aside">(or else what should it listen instructions with?...)</string>
+    <string name="onb_mic_body">We invite you to allow microphone usage for Project Lacia. It listens for your wake phrase and for your commands. Nothing is recorded or sent anywhere until you speak, and audio never leaves this phone.</string>
+    <string name="onb_mic_open_settings">PERMISSION SETTINGS</string>
+
+    <string name="onb_provider_title">Select your service provider:</string>
+    <string name="onb_provider_official">Official Project Lacia server</string>
+    <string name="onb_provider_selfhosted">Self-hosted server</string>
+    <string name="onb_provider_llm_only">LLM-only</string>
+    <string name="onb_provider_no_llm">No LLM</string>
+    <string name="onb_explain_official">Everything is served by the official Project Lacia server, including the language-model calls.</string>
+    <string name="onb_explain_selfhosted">The same routing as the official server, but you enter the address of the server you run.</string>
+    <string name="onb_explain_llm_only">All routing and every language-model call happens on this phone; you configure the model yourself.</string>
+    <string name="onb_explain_no_llm">No language model. The basic voice features still work, but complex actions that need language understanding are unlikely to.</string>
+    <string name="onb_failed">failed to connect to the server. please try again or select other options.</string>
+
+    <string name="onb_username">Username</string>
+    <string name="onb_password">Password</string>
+    <string name="onb_server_url">Server API URL</string>
+    <string name="onb_login_gmail">Login w/ GMail</string>
+    <string name="onb_scan_qr">SCAN QR</string>
+
+    <string name="onb_llm_type">LLM API Type</string>
+    <string name="onb_llm_base_url">LLM base URL</string>
+    <string name="onb_llm_base_url_hint">Leave empty to use the type\'s preset address</string>
+    <string name="onb_llm_model">Model name</string>
+    <string name="onb_llm_model_hint">glm-5.3-flash</string>
+    <string name="onb_llm_api_key">API Key</string>
+    <string-array name="onb_llm_api_types">
+        <item>OpenAI-like</item>
+        <item>Anthropic</item>
+    </string-array>
+
+    <string name="onb_no_llm_note">Note that without an LLM, Project Lacia could still function as a basic voice assistant, but certain complex tasks that require understanding natural language may not always succeed.</string>
+
+    <string name="onb_wake_title">Select your wake phrase:</string>
+    <string name="onb_wake_builtin">\u201CHey, Lacia!\u201D</string>
+    <string name="onb_wake_custom">Enter your own</string>
+    <string name="onb_register_voice">REGISTER YOUR VOICE</string>
+    <string name="onb_wake_phrase">Wake phrase</string>
+
+    <string name="onb_train_title">Please repeat the wake phrase to your phone %1$d times at the distance your phone would normally be.</string>
+    <string name="onb_train_say">Say \u201C%1$s\u201D three times, pausing after each one.</string>
+    <string name="onb_train_retry_hint">Not heard. Let\'s try that one again.</string>
+    <string name="onb_train_mismatch_hint">That was heard as \u201C%1$s\u201D, not the wake phrase. Try again.</string>
+    <string name="onb_train_done_hint">Heard three times. Press CONTINUE when ready.</string>
+    <string name="onb_verify_title">It should now be able to hear you. Feel free to call it!</string>
+    <string name="onb_verify_hint">Say \u201C%1$s\u201D once.</string>
+    <string name="onb_received">received!</string>
+
+    <string name="onb_phone_title">Enable phone control</string>
+    <string name="onb_phone_body">Phone control is what lets Lacia operate this phone for you: it can open apps, read what is on the screen and act on it while carrying out a command. Android keeps this behind accessibility access that you grant in the system settings and can revoke at any time; it applies only to this app. Without it the assistant still listens and talks, but it cannot act for you.</string>
+    <string name="onb_phone_open">ENABLE PHONE CONTROL</string>
+    <string name="onb_phone_already_on">Phone control is already enabled.</string>
+
+    <string name="onb_done_title">You\'re all set!</string>
+    <string name="onb_done_body">Choose Lacia as your voice assistant in settings and you\'re good to go!</string>
+    <string name="onb_open_settings_failed">Could not open the assistant settings on this device.</string>
+
+    <string name="open_settings">Settings</string>
+    <string name="open_onboarding">First-run onboarding (prototype)</string>
+</resources>

@@ -1,0 +1,196 @@
+package dev.lacia.app
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.widget.Switch
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
+import dev.lacia.app.onboarding.OnboardingStore
+import dev.lacia.app.voice.AssistSetup
+import dev.lacia.app.wake.WakeWordService
+import dev.lacia.app.wake.WakeWordSettings
+
+/**
+ * Settings hub: the screen the debug screen could never be.
+ *
+ * The app's configuration lived in two long forms reachable only from the debug harness, and the
+ * state of the assistant lived on yet another screen. This hub shows the state once, then routes
+ * to one sub-screen per topic. It holds the only toggle that runs without opening a sub-screen:
+ * the wake-word master switch, since turning listening on and off is the one change people will
+ * want without reading anything.
+ *
+ * Everything stateful is rebuilt in [onResume]: a sub-screen can change the very value shown
+ * here, and the system can grant the assistant role while this screen sits underneath the
+ * system picker.
+ */
+class ConfigActivity : ComponentActivity() {
+
+    private lateinit var statusView: TextView
+    private lateinit var noticeView: TextView
+    private lateinit var wakeSwitch: Switch
+    private lateinit var wakeSummary: TextView
+    private lateinit var llmSummary: TextView
+    private lateinit var assistantSummary: TextView
+    private lateinit var assistantHint: TextView
+    private lateinit var languageSummary: TextView
+    private lateinit var versionSummary: TextView
+
+    /**
+     * True while the switch is being set from stored state. [onResume] follows changes made in a
+     * sub-screen or by the system, and without this guard "following" a change would re-run the
+     * whole start/stop flow a second time with a stale notice to show for it.
+     */
+    private var syncingWakeSwitch = false
+
+    private val permissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        if (results[Manifest.permission.RECORD_AUDIO] == true) {
+            enableAndStart()
+        } else {
+            // Reverting the switch quietly, then stating why.
+            syncingWakeSwitch = true
+            wakeSwitch.isChecked = false
+            syncingWakeSwitch = false
+            notice(getString(R.string.config_wake_needs_mic))
+        }
+        updateViews()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_config)
+
+        statusView = findViewById(R.id.config_status)
+        noticeView = findViewById(R.id.config_notice)
+        wakeSwitch = findViewById(R.id.config_wake_switch)
+        wakeSummary = findViewById(R.id.config_wake_summary)
+        llmSummary = findViewById(R.id.config_llm_summary)
+        assistantSummary = findViewById(R.id.config_assistant_summary)
+        assistantHint = findViewById(R.id.config_assistant_hint)
+        languageSummary = findViewById(R.id.config_language_summary)
+        versionSummary = findViewById(R.id.config_version_summary)
+
+        findViewById<View>(R.id.config_back).setOnClickListener { finish() }
+        findViewById<View>(R.id.config_wake_row).setOnClickListener {
+            startActivity(Intent(this, WakeWordSetupActivity::class.java))
+        }
+        findViewById<View>(R.id.config_llm_row).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        findViewById<View>(R.id.config_assistant_row).setOnClickListener {
+            AssistSetup.openAssistantSettings(this)
+        }
+
+        versionSummary.text = runCatching {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        }.getOrDefault("").ifEmpty { "?" }
+
+        wakeSwitch.setOnCheckedChangeListener { _, checked -> onWakeChecked(checked) }
+
+        updateViews()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Follow changes made in a sub-screen or by the system, quietly.
+        syncingWakeSwitch = true
+        wakeSwitch.isChecked = WakeWordSettings(this).enabled
+        syncingWakeSwitch = false
+        updateViews()
+    }
+
+    /** The one action this screen performs directly: master-switching the wake service. */
+    private fun onWakeChecked(checked: Boolean) {
+        if (syncingWakeSwitch) return
+        if (checked) {
+            val wanted = buildList {
+                if (!granted(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !granted(Manifest.permission.POST_NOTIFICATIONS)
+                ) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            if (wanted.isEmpty()) {
+                enableAndStart()
+            } else {
+                permissions.launch(wanted.toTypedArray())
+            }
+        } else {
+            val settings = WakeWordSettings(this)
+            if (settings.enabled) {
+                settings.enabled = false
+                WakeWordService.stop(this)
+                notice(getString(R.string.config_wake_stopped))
+            }
+        }
+        updateViews()
+    }
+
+    private fun enableAndStart() {
+        if (!granted(Manifest.permission.RECORD_AUDIO)) {
+            wakeSwitch.isChecked = false
+            notice(getString(R.string.config_wake_needs_mic))
+            return
+        }
+        val settings = WakeWordSettings(this)
+        settings.enabled = true
+        WakeWordService.start(this)
+        notice(getString(R.string.config_wake_started, settings.phraseForDisplay()))
+        updateViews()
+    }
+
+    /** Transient result of the last action here; the state block above stays pure state. */
+    private fun notice(message: String) {
+        noticeView.text = message
+        noticeView.isVisible = true
+    }
+
+    private fun updateViews() {
+        val application = application as LaciaApplication
+        val wake = WakeWordSettings(this)
+
+        statusView.text = buildString {
+            append("model:     ").append(
+                application.llm.status.lineSequence().firstOrNull().orEmpty(),
+            )
+            append("\nwake:      ").append(
+                if (wake.enabled) "on — “${wake.phraseForDisplay()}”" else "off",
+            )
+            append("\nspeech:    ").append(application.speechStatus)
+            append("\nassistant: ").append(
+                if (AssistSetup.isDefaultAssistant(this@ConfigActivity)) "yes" else "no",
+            )
+        }
+
+        wakeSummary.text = if (wake.enabled) {
+            getString(R.string.config_wake_summary_on, wake.phraseForDisplay())
+        } else {
+            getString(R.string.config_wake_summary_off)
+        }
+
+        // LlmRuntime.status is "model via provider" plus the address, or the reason it is off.
+        llmSummary.text = application.llm.status
+
+        val isDefault = AssistSetup.isDefaultAssistant(this)
+        assistantSummary.text = getString(
+            if (isDefault) R.string.config_assistant_yes else R.string.config_assistant_no,
+        )
+        assistantHint.isVisible = !isDefault
+
+        languageSummary.text = OnboardingStore(this).languageLabel
+            ?: getString(R.string.config_language_not_chosen)
+    }
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+}

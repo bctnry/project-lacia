@@ -1,0 +1,92 @@
+package dev.lacia.app.accessibility
+
+/**
+ * The bridge between the assistant and the accessibility service.
+ *
+ * One service instance exists per process while the user has it enabled; this holder is what lets
+ * the rest of the app ask whether phone control is available without binding to the service.
+ */
+object Phone {
+
+    @Volatile
+    private var service: PhoneUseService? = null
+
+    val available: Boolean get() = service != null
+
+    fun attach(instance: PhoneUseService) {
+        service = instance
+    }
+
+    fun detach(instance: PhoneUseService) {
+        if (service === instance) service = null
+    }
+
+    fun describeScreen(): String = service?.describeScreen() ?: "phone control is not enabled"
+
+    suspend fun tap(x: Int, y: Int): Boolean = service?.tap(x, y) ?: false
+
+    suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long = 300): Boolean =
+        service?.swipe(x1, y1, x2, y2, durationMs) ?: false
+
+    fun type(text: String): Boolean = service?.type(text) ?: false
+
+    suspend fun paste(x: Int, y: Int, text: String): Boolean = service?.paste(x, y, text) ?: false
+
+    fun insert(text: String): Boolean = service?.insert(text) ?: false
+
+    suspend fun pressEnter(): Boolean = service?.pressEnter() ?: false
+
+    suspend fun screenshotJpeg(maxWidth: Int, quality: Int): ByteArray? =
+        service?.screenshotJpeg(maxWidth, quality)
+
+    suspend fun writeStepDump(step: Int, screen: String, frame: ByteArray?): Boolean =
+        service?.writeStepDump(step, screen, frame) ?: false
+
+    fun labelledBounds(label: String): Pair<IntArray?, Int> =
+        service?.labelledBounds(label) ?: null to 0
+
+    fun boundsOfLabelAt(label: String, x: Int, y: Int): IntArray? =
+        service?.boundsOfLabelAt(label, x, y)
+
+    fun boundsOfLabel(label: String): IntArray? = service?.boundsOfLabel(label)
+
+    suspend fun clickElement(label: String): Boolean = service?.clickElement(label) ?: false
+
+    suspend fun setSlider(label: String, percent: Int): Boolean =
+        service?.setSlider(label, percent) ?: false
+
+    suspend fun scrollAt(label: String, direction: String): Boolean =
+        service?.scrollAt(label, direction) ?: false
+
+    fun readText(label: String): String? = service?.readText(label)
+
+    fun setClipboard(text: String): Boolean = service?.setClipboardText(text) ?: false
+
+    suspend fun pasteClipboard(x: Int, y: Int): Boolean = service?.pasteClipboard(x, y) ?: false
+
+    suspend fun pickDate(month: Int, day: Int, label: String?): Boolean = service?.pickDate(month, day, label) ?: false
+
+    /** Deterministic Google Clock alarm write (see [PhoneUseService.alarmSet]). */
+    suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean =
+        service?.alarmSet(hour, minute, days, vibrate, ringtone) ?: false
+
+    suspend fun vlcAddToPlaylist(file: String, playlist: String): Boolean =
+        service?.vlcAddToPlaylist(file, playlist) ?: false
+
+    fun clickAt(x: Int, y: Int): Boolean = service?.clickAt(x, y) ?: false
+
+    fun editableAt(x: Int, y: Int): Boolean = service?.editableAt(x, y) ?: false
+
+    suspend fun typeInto(label: String, text: String): Boolean =
+        service?.typeInto(label, text) ?: false
+
+    suspend fun longPress(x: Int, y: Int): Boolean = service?.longPress(x, y) ?: false
+
+    fun longPressElement(label: String): Boolean = service?.longPressElement(label) ?: false
+
+    fun back(): Boolean = service?.back() ?: false
+
+    fun home(): Boolean = service?.home() ?: false
+
+    fun openApp(packageName: String): Boolean = service?.openApp(packageName) ?: false
+}

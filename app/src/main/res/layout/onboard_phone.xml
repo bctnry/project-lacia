@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Added on request, between setup 4 and the finish screen: phone control is granted through the
+    system accessibility settings, like the microphone notice grants through the app info panel.
+    The secondary CONTINUE keeps the screen from trapping a user who declines the grant.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/onb_phone_back"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/onb_cd_back"
+        android:drawablePadding="8dp"
+        android:drawableStart="@drawable/onb_ic_back"
+        android:gravity="center_vertical"
+        android:text="@string/onb_back"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="20sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="56dp"
+        android:text="@string/onb_phone_title"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="@string/onb_phone_body"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/onb_phone_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="15sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <Button
+        android:id="@+id/onb_phone_open"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:background="@drawable/onb_button"
+        android:text="@string/onb_phone_open"
+        android:textColor="@color/onb_on_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/onb_phone_continue"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="12dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:text="@string/onb_continue"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="14sp" />
+</LinearLayout>

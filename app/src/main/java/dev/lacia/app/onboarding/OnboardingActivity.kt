@@ -1,0 +1,1022 @@
+package dev.lacia.app.onboarding
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.widget.AdapterView
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.Spinner
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import dev.lacia.app.LaciaApplication
+import dev.lacia.app.BuildConfig
+import dev.lacia.app.R
+import dev.lacia.app.accessibility.PhoneUseService
+import dev.lacia.app.settings.LlmSettings
+import dev.lacia.app.voice.AssistSetup
+import dev.lacia.app.wake.WakeSampleRecorder
+import dev.lacia.app.wake.WakeWordService
+import dev.lacia.app.wake.WakeWordSettings
+import dev.lacia.core.asr.AsrEvent
+import dev.lacia.core.audio.AdaptiveVad
+import dev.lacia.core.audio.AudioCapture
+import dev.lacia.core.router.ChatMessage
+import dev.lacia.core.router.LlmConfig
+import dev.lacia.core.router.LlmDelta
+import dev.lacia.core.router.LlmProvider
+import dev.lacia.core.router.LlmRequest
+import dev.lacia.core.router.OpenAiCompatibleClient
+import dev.lacia.core.wake.PhraseGateHotwordDetector
+import dev.lacia.core.wake.PhraseMatcher
+import dev.lacia.core.wake.TrainedHotwordDetector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * The first-run onboarding of PROTOTYPE.svg, wired to what the app already has.
+ *
+ * One activity hosts every screen; the twelve screens are separate layouts inflated into one
+ * container, so transitions can follow the sketch's choreography (a screen slides up while it
+ * fades in, and slides back down when returning) without stacking activities.
+ *
+ * Parts of the sketch are wired to real machinery:
+ * - LLM-only saves through [dev.lacia.app.settings.LlmSettingsStore] and probes the entered
+ *   endpoint with the same client the assistant uses, like the settings screen's "test".
+ * - Self-hosted probes the typed address for plain reachability; no server API exists yet, so any
+ *   response at all counts as reachable.
+ * - Wake training runs the three-recording phrase enrolment the wake settings screen runs: a
+ *   custom phrase is recorded with [WakeSampleRecorder] and stored as what the recogniser heard,
+ *   the built-in phrase is checked with the trained detector itself.
+ * - Verification ("feel free to call it") runs the matching detector in-process.
+ * - The final screen hands off to the system assistant picker, then starts the real wake service,
+ *   so leaving onboarding leaves a running assistant.
+ *
+ * Parts the sketch specifies but nothing can answer yet stay visibly dead ends rather than being
+ * faked: there is no official server address (its reachability check therefore always lands in
+ * the failure state the sketch drew for exactly that case), SCAN QR has no pairing protocol, and
+ * no account system exists to log into — those buttons stay disabled.
+ */
+class OnboardingActivity : ComponentActivity() {
+
+    private enum class Step {
+        LANGUAGE, MIC_NOTICE, PROVIDER,
+        OFFICIAL_LOGIN, SELF_HOSTED_LOGIN, LLM_ONLY, NO_LLM,
+        WAKE_SELECT, WAKE_CUSTOM, WAKE_TRAIN, WAKE_VERIFY, PHONE_CONTROL, DONE,
+    }
+
+    private enum class Provider { OFFICIAL, SELF_HOSTED, LLM_ONLY, NO_LLM }
+
+    private enum class WakeRoute { BUILT_IN, CUSTOM }
+
+    private val screens = HashMap<Step, View>()
+    private var step: Step? = null
+    private var provider: Provider? = null
+    private var wakeRoute: WakeRoute? = null
+
+    /** The phrase typed on setup 2-1a; every training attempt is judged against it. */
+    private var wakePhraseDraft = ""
+    private var providerErrorMode = false
+    private var openedAssistantSettings = false
+
+    private var listenJob: Job? = null
+    private var checkJob: Job? = null
+
+    private lateinit var container: FrameLayout
+    private lateinit var store: OnboardingStore
+
+    private var selectedLanguage: OnboardingLanguage? = null
+    private val languageRows = ArrayList<Pair<OnboardingLanguage, RadioButton>>()
+
+    private val micPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            when (step) {
+                Step.WAKE_TRAIN -> startTraining()
+                Step.WAKE_VERIFY -> startVerify()
+                else -> {}
+            }
+        } else {
+            statusMessage(getString(R.string.wake_needs_microphone))
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_onboarding)
+        container = findViewById(R.id.onb_container)
+        store = OnboardingStore(this)
+
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (!goBack()) finish()
+                }
+            },
+        )
+
+        show(
+            when {
+                // Debug affordance: jump straight to one screen for previewing, e.g.
+                //   adb root; am start -n dev.lacia.app/.onboarding.OnboardingActivity \
+                //     --es step PHONE_CONTROL
+                // A release build ignores the extra entirely.
+                BuildConfig.DEBUG -> intent?.getStringExtra(EXTRA_STEP)?.let { wanted ->
+                    Step.entries.firstOrNull { it.name == wanted }
+                } ?: Step.LANGUAGE
+                else -> Step.LANGUAGE
+            },
+        )
+    }
+
+    public override fun onResume() {
+        super.onResume()
+        when (step) {
+            Step.MIC_NOTICE -> if (hasMicrophone()) show(Step.PROVIDER)
+            Step.WAKE_TRAIN -> if (listenJob == null) {
+                resetTrainingUi()
+                startTraining()
+            }
+            Step.WAKE_VERIFY -> if (listenJob == null) {
+                resetVerifyUi()
+                startVerify()
+            }
+            Step.PHONE_CONTROL -> if (phoneControlEnabled()) show(Step.DONE)
+            Step.DONE -> if (openedAssistantSettings) completeAndExit()
+            else -> {}
+        }
+    }
+
+    public override fun onStop() {
+        // The microphone must not stay captured while the app is in the background.
+        cancelListening()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        listenJob?.cancel()
+        checkJob?.cancel()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------- navigation
+
+    /** The prototype's own back graph; false means the flow has no earlier screen. */
+    private fun goBack(): Boolean {
+        val current = step ?: return false
+        return when (current) {
+            Step.LANGUAGE -> false
+            Step.MIC_NOTICE, Step.PROVIDER -> show(Step.LANGUAGE)
+            Step.OFFICIAL_LOGIN, Step.SELF_HOSTED_LOGIN, Step.LLM_ONLY, Step.NO_LLM, Step.WAKE_SELECT ->
+                show(Step.PROVIDER)
+            Step.WAKE_CUSTOM -> show(Step.WAKE_SELECT)
+            // The prototype notes that setup 4 and even the last screen return to setup 3. The
+            // phone-control screen sits between setup 4 and the end: back goes to setup 4, whose
+            // SKIP makes coming forward again cost nothing.
+            Step.WAKE_TRAIN, Step.DONE -> show(Step.WAKE_TRAIN)
+            Step.WAKE_VERIFY -> show(Step.WAKE_TRAIN)
+            Step.PHONE_CONTROL -> show(Step.WAKE_VERIFY)
+        }
+    }
+
+    private fun show(target: Step): Boolean {
+        if (target == step) return true
+        cancelListening()
+
+        val previous = step?.let { screens[it] }
+        val view = screen(target)
+        step = target
+
+        when (target) {
+            // Only fill the address the first time; a value already typed survives a Return.
+            Step.SELF_HOSTED_LOGIN -> {
+                val field = view.findViewById<EditText>(R.id.onb_self_url)
+                if (field.text.isNullOrBlank()) field.setText(store.selfHostedUrl.orEmpty())
+            }
+            Step.WAKE_TRAIN -> {
+                resetTrainingUi()
+                startTraining()
+            }
+            Step.WAKE_VERIFY -> {
+                resetVerifyUi()
+                startVerify()
+            }
+            else -> {}
+        }
+
+        crossfade(previous, view)
+        return true
+    }
+
+    /** Entering a screen slides it up while it fades in, as the prototype's choreography asks. */
+    private fun crossfade(previous: View?, target: View) {
+        previous?.animate()?.alpha(0f)?.setDuration(160)?.withEndAction {
+            previous.visibility = View.GONE
+            previous.alpha = 1f
+        }?.start()
+
+        target.visibility = View.VISIBLE
+        target.alpha = 0f
+        target.translationY = 48f
+        target.animate().alpha(1f).translationY(0f).setDuration(220).start()
+    }
+
+    // ------------------------------------------------------------- screen construction
+
+    private fun screen(target: Step): View {
+        screens[target]?.let { return it }
+        val view = layoutInflater.inflate(LAYOUTS.getValue(target), container, false)
+        container.addView(view)
+        screens[target] = view
+        when (target) {
+            Step.LANGUAGE -> bindLanguage(view)
+            Step.MIC_NOTICE -> bindMicNotice(view)
+            Step.PROVIDER -> bindProvider(view)
+            Step.OFFICIAL_LOGIN -> bindOfficialLogin(view)
+            Step.SELF_HOSTED_LOGIN -> bindSelfHostedLogin(view)
+            Step.LLM_ONLY -> bindLlmOnly(view)
+            Step.NO_LLM -> bindNoLlm(view)
+            Step.WAKE_SELECT -> bindWakeSelect(view)
+            Step.WAKE_CUSTOM -> bindWakeCustom(view)
+            Step.WAKE_TRAIN -> bindWakeTrain(view)
+            Step.WAKE_VERIFY -> bindWakeVerify(view)
+            Step.PHONE_CONTROL -> bindPhoneControl(view)
+            Step.DONE -> bindDone(view)
+        }
+        return view
+    }
+
+    private fun bindLanguage(view: View) {
+        val list = view.findViewById<LinearLayout>(R.id.onb_lang_list)
+        val continueButton = view.findViewById<Button>(R.id.onb_language_continue)
+        // Unavailable until a row is chosen; the greyed-out look must match, so the visual state
+        // is set here rather than trusted to the XML's enabled flag alone.
+        setEnabledLooks(continueButton, false)
+
+        for (language in OnboardingLanguage.ALL) {
+            val row = RadioButton(this)
+            row.text = language.label
+            row.textSize = 18f
+            row.minimumHeight = dp(48f).toInt()
+            row.setPadding(dp(4f).toInt(), 0, 0, 0)
+            row.setTextColor(ContextCompat.getColor(this@OnboardingActivity, R.color.onb_text_primary))
+            row.buttonTintList = android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(this@OnboardingActivity, R.color.onb_primary),
+            )
+            row.setOnClickListener {
+                // The tap already flipped this row (CompoundButton toggles on click), and a
+                // RadioGroup would fight with manual clearing; the plain layout plus a forced
+                // end-state is what keeps a selection standing. Exactly one row ends checked.
+                languageRows.forEach { (_, other) -> other.isChecked = other === row }
+                selectedLanguage = language
+                setEnabledLooks(continueButton, true)
+            }
+            languageRows.add(language to row)
+            list.addView(row)
+        }
+
+        view.findViewById<EditText>(R.id.onb_search).doAfterTextChanged { text ->
+            languageRows.forEach { (language, row) ->
+                row.isVisible = language.matches(text.toString())
+            }
+            // A selection the query no longer matches is not a selection on screen.
+            val chosen = selectedLanguage
+            if (chosen != null && !chosen.matches(text.toString())) {
+                languageRows.forEach { (_, row) -> row.isChecked = false }
+                selectedLanguage = null
+                setEnabledLooks(continueButton, false)
+            }
+        }
+
+        continueButton.setOnClickListener {
+            val language = selectedLanguage ?: return@setOnClickListener
+            store.language = language.tag
+            store.languageLabel = language.label
+            show(if (hasMicrophone()) Step.PROVIDER else Step.MIC_NOTICE)
+        }
+    }
+
+    private fun bindMicNotice(view: View) {
+        view.findViewById<Button>(R.id.onb_mic_open_settings).setOnClickListener {
+            // The prototype's PERMISSION SETTINGS: the phone's own panel for this app.
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun bindProvider(view: View) {
+        view.findViewById<TextView>(R.id.onb_provider_back).setOnClickListener { show(Step.LANGUAGE) }
+        val group = view.findViewById<RadioGroup>(R.id.onb_provider_group)
+        val explain = view.findViewById<TextView>(R.id.onb_provider_explain)
+        val error = view.findViewById<TextView>(R.id.onb_provider_error)
+        val continueButton = view.findViewById<Button>(R.id.onb_provider_continue)
+
+        setEnabledLooks(continueButton, false)
+        group.setOnCheckedChangeListener { _, checked ->
+            val chosen = when (checked) {
+                R.id.onb_provider_official -> Provider.OFFICIAL
+                R.id.onb_provider_selfhosted -> Provider.SELF_HOSTED
+                R.id.onb_provider_llm_only -> Provider.LLM_ONLY
+                R.id.onb_provider_no_llm -> Provider.NO_LLM
+                else -> null
+            } ?: return@setOnCheckedChangeListener
+            provider = chosen
+
+            explain.setText(
+                when (chosen) {
+                    Provider.OFFICIAL -> R.string.onb_explain_official
+                    Provider.SELF_HOSTED -> R.string.onb_explain_selfhosted
+                    Provider.LLM_ONLY -> R.string.onb_explain_llm_only
+                    Provider.NO_LLM -> R.string.onb_explain_no_llm
+                },
+            )
+            // The sketch: after a failure, RETRY turns back into CONTINUE when another option
+            // is selected.
+            if (providerErrorMode) {
+                providerErrorMode = false
+                error.isVisible = false
+                continueButton.setText(R.string.onb_continue)
+            }
+            setEnabledLooks(continueButton, true)
+        }
+
+        continueButton.setOnClickListener {
+            when (provider) {
+                Provider.OFFICIAL -> checkOfficialProvider(view)
+                Provider.SELF_HOSTED -> show(Step.SELF_HOSTED_LOGIN)
+                Provider.LLM_ONLY -> show(Step.LLM_ONLY)
+                Provider.NO_LLM -> {
+                    configureNoLlm()
+                    show(Step.WAKE_SELECT)
+                }
+                null -> {}
+            }
+        }
+    }
+
+    private fun bindOfficialLogin(view: View) {
+        view.findViewById<TextView>(R.id.onb_official_back).setOnClickListener { show(Step.PROVIDER) }
+        view.findViewById<Button>(R.id.onb_official_login).setOnClickListener { checkOfficialLogin(view) }
+    }
+
+    private fun bindSelfHostedLogin(view: View) {
+        view.findViewById<TextView>(R.id.onb_self_back).setOnClickListener { show(Step.PROVIDER) }
+        val login = view.findViewById<Button>(R.id.onb_self_login)
+        login.setOnClickListener {
+            val url = view.findViewById<EditText>(R.id.onb_self_url)
+                .text?.toString()?.trim().orEmpty()
+            if (url.isEmpty()) {
+                view.findViewById<TextView>(R.id.onb_self_error).isVisible = true
+                login.setText(R.string.onb_retry)
+                return@setOnClickListener
+            }
+            checkSelfHosted(view, url)
+        }
+    }
+
+    private fun bindLlmOnly(view: View) {
+        view.findViewById<TextView>(R.id.onb_llm_back).setOnClickListener { show(Step.PROVIDER) }
+        val type = view.findViewById<Spinner>(R.id.onb_llm_type)
+        val urlField = view.findViewById<EditText>(R.id.onb_llm_url)
+
+        type.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                // Preset addresses, the way the settings screen hints its providers.
+                urlField.hint = when (position) {
+                    TYPE_ANTHROPIC -> ANTHROPIC_PRESET
+                    else -> LlmProvider.OPENAI.defaultBaseUrl
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        view.findViewById<Button>(R.id.onb_llm_continue).setOnClickListener {
+            configureLlmOnly(view)
+        }
+    }
+
+    private fun bindNoLlm(view: View) {
+        view.findViewById<TextView>(R.id.onb_nollm_back).setOnClickListener { show(Step.PROVIDER) }
+        view.findViewById<Button>(R.id.onb_nollm_continue).setOnClickListener {
+            configureNoLlm()
+            show(Step.WAKE_SELECT)
+        }
+    }
+
+    private fun bindWakeSelect(view: View) {
+        view.findViewById<TextView>(R.id.onb_wake_back).setOnClickListener { show(Step.PROVIDER) }
+        val group = view.findViewById<RadioGroup>(R.id.onb_wake_group)
+        val continueButton = view.findViewById<Button>(R.id.onb_wake_continue)
+
+        setEnabledLooks(continueButton, false)
+        group.setOnCheckedChangeListener { _, checked ->
+            setEnabledLooks(continueButton, true)
+            // The sketch: with the built-in phrase chosen, the button registers the voice.
+            when (checked) {
+                R.id.onb_wake_builtin -> continueButton.setText(R.string.onb_register_voice)
+                else -> continueButton.setText(R.string.onb_continue)
+            }
+        }
+
+        continueButton.setOnClickListener {
+            when (group.checkedRadioButtonId) {
+                R.id.onb_wake_builtin -> {
+                    wakeRoute = WakeRoute.BUILT_IN
+                    show(Step.WAKE_TRAIN)
+                }
+                R.id.onb_wake_custom -> show(Step.WAKE_CUSTOM)
+                else -> {}
+            }
+        }
+    }
+
+    private fun bindWakeCustom(view: View) {
+        view.findViewById<TextView>(R.id.onb_wakecustom_back)
+            .setOnClickListener { show(Step.WAKE_SELECT) }
+        val phraseField = view.findViewById<EditText>(R.id.onb_wakecustom_phrase)
+        val confirm = view.findViewById<Button>(R.id.onb_wakecustom_confirm)
+        setEnabledLooks(confirm, false)
+        phraseField.doAfterTextChanged { text ->
+            setEnabledLooks(confirm, !text.isNullOrEmpty())
+        }
+        confirm.setOnClickListener {
+            // The typed phrase is what every attempt below is judged against.
+            wakePhraseDraft = phraseField.text?.toString()?.trim().orEmpty()
+            wakeRoute = WakeRoute.CUSTOM
+            show(Step.WAKE_TRAIN)
+        }
+    }
+
+    private fun bindWakeTrain(view: View) {
+        view.findViewById<TextView>(R.id.onb_train_back)
+            .setOnClickListener { show(Step.WAKE_SELECT) }
+        view.findViewById<Button>(R.id.onb_train_continue).setOnClickListener {
+            show(Step.WAKE_VERIFY)
+        }
+    }
+
+    private fun bindWakeVerify(view: View) {
+        view.findViewById<TextView>(R.id.onb_verify_back)
+            .setOnClickListener { show(Step.WAKE_TRAIN) }
+        view.findViewById<Button>(R.id.onb_verify_continue).setOnClickListener {
+            show(Step.PHONE_CONTROL)
+        }
+        view.findViewById<Button>(R.id.onb_verify_skip).setOnClickListener {
+            show(Step.PHONE_CONTROL)
+        }
+    }
+
+    private fun bindPhoneControl(view: View) {
+        view.findViewById<TextView>(R.id.onb_phone_back)
+            .setOnClickListener { show(Step.WAKE_VERIFY) }
+        view.findViewById<Button>(R.id.onb_phone_open).setOnClickListener {
+            // The prototype's mic notice pattern: the system panel does the granting, and the
+            // flow advances on return when this device reports the service as enabled.
+            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .onFailure {
+                    statusMessage("could not open accessibility settings: ${it.message.orEmpty()}")
+                }
+        }
+        view.findViewById<Button>(R.id.onb_phone_continue).setOnClickListener {
+            show(Step.DONE)
+        }
+        if (phoneControlEnabled()) {
+            view.findViewById<TextView>(R.id.onb_phone_status)
+                .setText(R.string.onb_phone_already_on)
+        }
+    }
+
+    /**
+     * True while [PhoneUseService] is switched on. The setting stores the component list in
+     * different spellings across builds, so both full and short forms are checked.
+     */
+    private fun phoneControlEnabled(): Boolean {
+        val component = ComponentName(this, PhoneUseService::class.java)
+        val wanted = setOf(component.flattenToString(), component.flattenToShortString())
+        val services = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ).orEmpty()
+        return services.split(':', ',', '\n')
+            .map { it.trim() }
+            .any { it in wanted }
+    }
+
+    private fun bindDone(view: View) {
+        view.findViewById<TextView>(R.id.onb_done_back)
+            .setOnClickListener { show(Step.WAKE_TRAIN) }
+        view.findViewById<Button>(R.id.onb_done_settings).setOnClickListener {
+            openedAssistantSettings = true
+            if (!AssistSetup.openAssistantSettings(this)) {
+                statusMessage(getString(R.string.onb_open_settings_failed))
+            }
+        }
+        view.findViewById<Button>(R.id.onb_done_finish).setOnClickListener { completeAndExit() }
+    }
+
+    // ------------------------------------------------------------- provider checks
+
+    /**
+     * The sketch's reachability check for the official server, on the provider screen itself.
+     * Nothing answers at an official address yet, so this lands in the failure state of setup
+     * 1-1b after the sketch's waiting moment.
+     */
+    private fun checkOfficialProvider(view: View) {
+        val wait = view.findViewById<ProgressBar>(R.id.onb_provider_wait)
+        val button = view.findViewById<Button>(R.id.onb_provider_continue)
+        val error = view.findViewById<TextView>(R.id.onb_provider_error)
+        checkJob?.cancel()
+        wait.isVisible = true
+        button.isEnabled = false
+        button.alpha = 0.45f
+
+        checkJob = lifecycleScope.launch {
+            delay(WAIT_FOR_FEEL_MS)
+            wait.isVisible = false
+            button.setText(R.string.onb_retry)
+            button.isEnabled = true
+            button.alpha = 1f
+            error.isVisible = true
+            providerErrorMode = true
+        }
+    }
+
+    /** The same check from the official server's login form (setup 1-1a). */
+    private fun checkOfficialLogin(view: View) {
+        val wait = view.findViewById<ProgressBar>(R.id.onb_official_wait)
+        val button = view.findViewById<Button>(R.id.onb_official_login)
+        val error = view.findViewById<TextView>(R.id.onb_official_error)
+        checkJob?.cancel()
+        wait.isVisible = true
+        button.isEnabled = false
+        button.alpha = 0.45f
+
+        checkJob = lifecycleScope.launch {
+            delay(WAIT_FOR_FEEL_MS)
+            wait.isVisible = false
+            button.setText(R.string.onb_retry)
+            button.isEnabled = true
+            button.alpha = 1f
+            error.isVisible = true
+        }
+    }
+
+    /** Self-hosted server: one plain HTTP round trip of the typed address. */
+    private fun checkSelfHosted(view: View, url: String) {
+        val button = view.findViewById<Button>(R.id.onb_self_login)
+        checkJob?.cancel()
+        view.findViewById<ProgressBar>(R.id.onb_self_wait).isVisible = true
+        button.isEnabled = false
+        button.alpha = 0.45f
+
+        checkJob = lifecycleScope.launch {
+            val reachable = withContext(Dispatchers.IO) { probeReachable(url) }
+            view.findViewById<ProgressBar>(R.id.onb_self_wait).isVisible = false
+            button.isEnabled = true
+            button.alpha = 1f
+            if (reachable) {
+                store.selfHostedUrl = url
+                show(Step.WAKE_SELECT)
+            } else {
+                view.findViewById<TextView>(R.id.onb_self_error).isVisible = true
+                button.setText(R.string.onb_retry)
+            }
+        }
+    }
+
+    /** Any response at all (even 404) proves something answers at the address. */
+    private fun probeReachable(urlText: String): Boolean = runCatching {
+        val connection = URL(urlText).openConnection() as HttpURLConnection
+        connection.connectTimeout = PROBE_TIMEOUT_MS
+        connection.readTimeout = PROBE_TIMEOUT_MS
+        connection.requestMethod = "GET"
+        try {
+            connection.responseCode > 0
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrDefault(false)
+
+    // ------------------------------------------------------------- LLM configuration
+
+    private fun configureLlmOnly(view: View) {
+        val type = view.findViewById<Spinner>(R.id.onb_llm_type)
+            ?.selectedItemPosition ?: TYPE_OPENAI_LIKE
+        val url = view.findViewById<EditText>(R.id.onb_llm_url)
+            .text?.toString()?.trim().orEmpty()
+        val model = view.findViewById<EditText>(R.id.onb_llm_model)
+            .text?.toString()?.trim().orEmpty()
+        val key = view.findViewById<EditText>(R.id.onb_llm_key)
+            .text?.toString()?.trim().orEmpty()
+        val error = view.findViewById<TextView>(R.id.onb_llm_error)
+        val continueButton = view.findViewById<Button>(R.id.onb_llm_continue)
+
+        // Persisted through the existing settings store. A blank key selects the only keyless
+        // provider, which keeps typed Ollama addresses workable; a key selects the matching
+        // preset, or the OpenAI-shaped one for anything else. Anthropic has no runtime provider
+        // yet, so its choice is stored as a custom address on the OpenAI-shaped provider — the
+        // probe below still checks the combination before anything is saved.
+        val providerId = when {
+            type == TYPE_ANTHROPIC -> LlmProvider.OPENAI.id
+            key.isBlank() -> LlmProvider.OLLAMA_LOCAL.id
+            else -> LlmProvider.entries
+                .firstOrNull { it.defaultBaseUrl.equals(url, ignoreCase = true) }
+                ?.id
+                ?: LlmProvider.OPENAI.id
+        }
+
+        when (val config = LlmConfig.resolve(providerId, url, model, key)) {
+            is LlmConfig.Disabled -> {
+                error.text = config.reason
+                error.isVisible = true
+                continueButton.setText(R.string.onb_retry)
+            }
+
+            is LlmConfig.Ready -> {
+                checkJob?.cancel()
+                view.findViewById<ProgressBar>(R.id.onb_llm_wait).isVisible = true
+                continueButton.isEnabled = false
+                continueButton.alpha = 0.45f
+
+                checkJob = lifecycleScope.launch {
+                    val outcome = probeLlm(config)
+                    view.findViewById<ProgressBar>(R.id.onb_llm_wait).isVisible = false
+                    continueButton.isEnabled = true
+                    continueButton.alpha = 1f
+                    outcome.fold(
+                        onSuccess = {
+                            val application = application as LaciaApplication
+                            application.llmSettings.save(LlmSettings(providerId, url, model, key))
+                            application.llm.refresh()
+                            show(Step.WAKE_SELECT)
+                        },
+                        onFailure = {
+                            error.setText(R.string.onb_failed)
+                            error.isVisible = true
+                            continueButton.setText(R.string.onb_retry)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    /** A one-word request against the typed endpoint — the settings screen's test, shortened. */
+    private suspend fun probeLlm(config: LlmConfig.Ready): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            OpenAiCompatibleClient(
+                baseUrl = config.baseUrl,
+                apiKey = config.apiKey,
+                model = config.model,
+                timeoutMs = PROBE_TIMEOUT_MS,
+            ).stream(
+                LlmRequest(
+                    system = "Reply with exactly one word.",
+                    messages = listOf(ChatMessage.user("Say OK")),
+                ),
+            )
+                .toList()
+                .filterIsInstance<LlmDelta.Text>()
+                .joinToString("") { it.value }
+        }
+    }
+
+    /** "No LLM": blank model and key resolve the runtime to off, with its own reason line. */
+    private fun configureNoLlm() {
+        val application = application as LaciaApplication
+        val settings = application.llmSettings.load()
+        application.llmSettings.save(
+            LlmSettings(
+                providerId = settings.providerId,
+                baseUrl = "",
+                model = "",
+                apiKey = "",
+            ),
+        )
+        application.llm.refresh()
+    }
+
+    // ------------------------------------------------------------- wake training and verification
+
+    private fun resetTrainingUi() {
+        val view = screens[Step.WAKE_TRAIN] ?: return
+        view.findViewById<TextView>(R.id.onb_train_title).text =
+            getString(R.string.onb_train_title, ATTEMPTS)
+        listOf(R.id.onb_train_dot1, R.id.onb_train_dot2, R.id.onb_train_dot3).forEach { id ->
+            view.findViewById<TextView>(id).setText(PENDING_DOTS)
+        }
+        view.findViewById<TextView>(R.id.onb_train_status).text = ""
+        view.findViewById<OnboardingWaveform>(R.id.onb_train_wave).active = false
+        setEnabledLooks(view.findViewById(R.id.onb_train_continue), false)
+    }
+
+    private fun resetVerifyUi() {
+        val view = screens[Step.WAKE_VERIFY] ?: return
+        view.findViewById<TextView>(R.id.onb_verify_dot).setText(PENDING_DOTS)
+        view.findViewById<OnboardingWaveform>(R.id.onb_verify_wave).active = false
+        view.findViewById<TextView>(R.id.onb_verify_status).text =
+            getString(R.string.onb_verify_hint, WakeWordSettings(this).phraseForDisplay())
+        setEnabledLooks(view.findViewById(R.id.onb_verify_continue), false)
+    }
+
+    /**
+     * Three repeats of the phrase, each attempt one row of dots that turns to OK.
+     *
+     * The custom route records once per attempt, and the attempt only counts when what the
+     * recogniser heard matches the phrase the user configured — heard-but-different is reported
+     * and retried. The built-in route asks the trained detector itself, which cannot fire on
+     * anything but "Lacia", so the user verifies the phrase their phone will actually listen
+     * for.
+     */
+    private fun startTraining() {
+        listenJob?.cancel()
+        listenJob = lifecycleScope.launch {
+            val application = application as LaciaApplication
+            val wake = WakeWordSettings(this@OnboardingActivity)
+            val view = screens[Step.WAKE_TRAIN] ?: return@launch
+            val status = view.findViewById<TextView>(R.id.onb_train_status)
+            val wave = view.findViewById<OnboardingWaveform>(R.id.onb_train_wave)
+
+            if (!hasMicrophone()) {
+                status.setText(R.string.wake_needs_microphone)
+                micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                return@launch
+            }
+
+            // One capture at a time on this HAL: hand the always-on service's microphone back.
+            WakeWordService.stop(this@OnboardingActivity)
+
+            if (wakeRoute == WakeRoute.BUILT_IN) {
+                // The built-in choice is authoritative: drop any custom phrase recorded before,
+                // so verification below checks what the user selected on this run.
+                wake.useBuiltInPhrase()
+            } else {
+                // A custom phrase runs the 240 MB recogniser; the trained one needs no model.
+                status.setText(R.string.wake_enroll_loading)
+                application.transcriber.warmUp()
+            }
+            status.text = getString(
+                R.string.onb_train_say,
+                if (wakeRoute == WakeRoute.CUSTOM) wakePhraseDraft else wake.phraseForDisplay(),
+            )
+
+            val heard = ArrayList<String>()
+            for (attempt in 0 until ATTEMPTS) {
+                if (!currentCoroutineContext().isActive) return@launch
+                wave.active = true
+                var attemptSucceeded = false
+                while (!attemptSucceeded) {
+                    val heardText = withTimeoutOrNull(ATTEMPT_TIMEOUT_MS) {
+                        when (wakeRoute) {
+                            WakeRoute.BUILT_IN -> if (listenOnce(trainedDetector(wake))) "" else null
+                            else -> recordOnceTranscript()
+                        }
+                    }
+                    attemptSucceeded = when {
+                        // Nothing came through at all in the attempt window.
+                        heardText == null -> false
+                        // The trained detector only reports the configured phrase.
+                        wakeRoute == WakeRoute.BUILT_IN -> true
+                        // The prototype's gate: what was heard must match the phrase the user
+                        // configured, with the tolerance the wake matcher applies at runtime.
+                        else -> PhraseMatcher.matches(
+                            heardText,
+                            listOf(wakePhraseDraft),
+                            PhraseMatcher.toleranceFor(wakePhraseDraft),
+                        )
+                    }
+                    if (attemptSucceeded) heardText?.takeIf { it.isNotEmpty() }?.let { heard.add(it) }
+                    if (!attemptSucceeded && currentCoroutineContext().isActive) {
+                        status.text = if (heardText == null) {
+                            getString(R.string.onb_train_retry_hint)
+                        } else {
+                            getString(R.string.onb_train_mismatch_hint, heardText)
+                        }
+                    }
+                }
+                wave.active = false
+                setDot(view, attempt, OK_TEXT)
+            }
+
+            if (wakeRoute == WakeRoute.CUSTOM) wake.useCustomPhrase(heard)
+            status.setText(R.string.onb_train_done_hint)
+            setEnabledLooks(view.findViewById(R.id.onb_train_continue), true)
+        }
+    }
+
+    /** One utterance through the trained detector; true when it is recognised. */
+    private suspend fun listenOnce(detector: TrainedHotwordDetector): Boolean {
+        try {
+            detector.attach(AudioCapture().blocks()).first()
+            return true
+        } finally {
+            detector.release()
+        }
+    }
+
+    private fun trainedDetector(wake: WakeWordSettings): TrainedHotwordDetector =
+        TrainedHotwordDetector(
+            context = this,
+            vad = AdaptiveVad(),
+            threshold = wake.threshold,
+        )
+
+    /**
+     * Records one utterance and returns what the recogniser heard, or null when nothing came
+     * through; the training loop decides per attempt whether the transcript matches the phrase
+     * the user configured.
+     */
+    private suspend fun recordOnceTranscript(): String? {
+        val files = WakeSampleRecorder(this).record(1) { _, _ -> }
+        val pcm = files.firstOrNull()?.let { WakeSampleRecorder.readPcm(it) } ?: return null
+        val text = transcribe(pcm)
+        return text.ifEmpty { null }
+    }
+
+    private suspend fun transcribe(pcm: ShortArray): String {
+        val text = StringBuilder()
+        runCatching {
+            (application as LaciaApplication).transcriber.transcribe(listOf(pcm).asFlow())
+                .collect { event ->
+                    if (event is AsrEvent.Final) text.append(event.text)
+                }
+        }
+        return text.toString().trim()
+    }
+
+    /**
+     * The prototype's verification screen: the assistant is listening, and one wake call flips
+     * the dots to "received!". The same detector pair the real service would run is used here,
+     * in-process, so nothing new is being listened to in this test.
+     */
+    private fun startVerify() {
+        listenJob?.cancel()
+        listenJob = lifecycleScope.launch {
+            val application = application as LaciaApplication
+            val wake = WakeWordSettings(this@OnboardingActivity)
+            val view = screens[Step.WAKE_VERIFY] ?: return@launch
+            val wave = view.findViewById<OnboardingWaveform>(R.id.onb_verify_wave)
+            val status = view.findViewById<TextView>(R.id.onb_verify_status)
+
+            if (!hasMicrophone()) {
+                status.setText(R.string.wake_needs_microphone)
+                micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                return@launch
+            }
+
+            wave.active = true
+            try {
+                val detector = if (wake.usesCustomPhrase) {
+                    PhraseGateHotwordDetector(
+                        phrases = wake.customPhrases,
+                        transcriber = application.transcriber,
+                        vad = AdaptiveVad(),
+                    )
+                } else {
+                    trainedDetector(wake)
+                }
+                try {
+                    detector.attach(AudioCapture().blocks()).first()
+                } finally {
+                    detector.release()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (throwable: Throwable) {
+                wave.active = false
+                status.text = throwable.message ?: getString(R.string.onb_failed)
+                return@launch
+            }
+
+            wave.active = false
+            view.findViewById<TextView>(R.id.onb_verify_dot).setText(RECEIVED_TEXT)
+            status.text = ""
+            setEnabledLooks(view.findViewById(R.id.onb_verify_continue), true)
+        }
+    }
+
+    private fun cancelListening() {
+        listenJob?.cancel()
+        listenJob = null
+        screens[Step.WAKE_TRAIN]?.findViewById<OnboardingWaveform>(R.id.onb_train_wave)
+            ?.active = false
+        screens[Step.WAKE_VERIFY]?.findViewById<OnboardingWaveform>(R.id.onb_verify_wave)
+            ?.active = false
+    }
+
+    // ------------------------------------------------------------- completion
+
+    /**
+     * Leaves onboarding the way the prototype implies: with a running assistant. The phrase
+     * chosen here is what the service listens for from now on.
+     */
+    private fun completeAndExit() {
+        store.completed = true
+        val wake = WakeWordSettings(this)
+        if (wakeRoute == WakeRoute.BUILT_IN) wake.useBuiltInPhrase()
+        wake.enabled = true
+        WakeWordService.start(this)
+        finish()
+    }
+
+    // ------------------------------------------------------------- small helpers
+
+    private fun setDot(view: View?, attempt: Int, text: String) {
+        val dotId = when (attempt) {
+            0 -> R.id.onb_train_dot1
+            1 -> R.id.onb_train_dot2
+            else -> R.id.onb_train_dot3
+        }
+        view?.findViewById<TextView>(dotId)?.text = text
+    }
+
+    private fun statusMessage(message: String) {
+        val (screen, statusId) = when (step) {
+            Step.WAKE_TRAIN -> Step.WAKE_TRAIN to R.id.onb_train_status
+            Step.WAKE_VERIFY -> Step.WAKE_VERIFY to R.id.onb_verify_status
+            Step.PHONE_CONTROL -> Step.PHONE_CONTROL to R.id.onb_phone_status
+            else -> return
+        }
+        screens[screen]?.findViewById<TextView>(statusId)?.text = message
+    }
+
+    private fun hasMicrophone(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun setEnabledLooks(button: Button, enabled: Boolean) {
+        button.isEnabled = enabled
+        button.alpha = if (enabled) 1f else 0.45f
+    }
+
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    private companion object {
+        const val ATTEMPTS = 3
+        const val ATTEMPT_TIMEOUT_MS = 20_000L
+        const val PROBE_TIMEOUT_MS = 20_000
+        const val WAIT_FOR_FEEL_MS = 800L
+        const val TYPE_OPENAI_LIKE = 0
+        const val TYPE_ANTHROPIC = 1
+        const val ANTHROPIC_PRESET = "https://api.anthropic.com/v1"
+        const val PENDING_DOTS = "···"
+        const val OK_TEXT = "OK"
+        const val RECEIVED_TEXT = "received!"
+
+        /** Debug-build screen jump for previews; see onCreate. */
+        const val EXTRA_STEP = "step"
+
+        val LAYOUTS = mapOf(
+            Step.LANGUAGE to R.layout.onboard_language,
+            Step.MIC_NOTICE to R.layout.onboard_mic,
+            Step.PROVIDER to R.layout.onboard_provider,
+            Step.OFFICIAL_LOGIN to R.layout.onboard_official_login,
+            Step.SELF_HOSTED_LOGIN to R.layout.onboard_selfhosted_login,
+            Step.LLM_ONLY to R.layout.onboard_llm_only,
+            Step.NO_LLM to R.layout.onboard_no_llm,
+            Step.WAKE_SELECT to R.layout.onboard_wake_select,
+            Step.WAKE_CUSTOM to R.layout.onboard_wake_custom,
+            Step.WAKE_TRAIN to R.layout.onboard_wake_train,
+            Step.WAKE_VERIFY to R.layout.onboard_wake_verify,
+            Step.PHONE_CONTROL to R.layout.onboard_phone,
+            Step.DONE to R.layout.onboard_done,
+        )
+    }
+}

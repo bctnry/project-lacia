@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PROTOTYPE.svg page 12 (setup 4): one real wake call must be received before continuing. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/onb_verify_back"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/onb_cd_back"
+        android:drawablePadding="8dp"
+        android:drawableStart="@drawable/onb_ic_back"
+        android:gravity="center_vertical"
+        android:text="@string/onb_back"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="20sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="48dp"
+        android:text="@string/onb_verify_title"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <dev.lacia.app.onboarding.OnboardingWaveform
+        android:id="@+id/onb_verify_wave"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="40dp" />
+
+    <TextView
+        android:id="@+id/onb_verify_dot"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start"
+        android:layout_marginTop="48dp"
+        android:paddingStart="16dp"
+        android:text="···"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="22sp" />
+
+    <TextView
+        android:id="@+id/onb_verify_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="15sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <Button
+        android:id="@+id/onb_verify_continue"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:background="@drawable/onb_button"
+        android:enabled="false"
+        android:text="@string/onb_continue"
+        android:textColor="@color/onb_on_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/onb_verify_skip"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/onb_button_outline"
+        android:text="@string/onb_skip"
+        android:textColor="@color/onb_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+</LinearLayout>

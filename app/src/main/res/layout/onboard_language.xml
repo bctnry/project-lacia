@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PROTOTYPE.svg page 1: language selection, "first time onboarding (no local data)". -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="48dp"
+        android:text="@string/onb_language_title"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <!-- The prototype draws the search row with a magnifier at its right end. -->
+    <EditText
+        android:id="@+id/onb_search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:contentDescription="@string/onb_cd_search"
+        android:drawableEnd="@drawable/onb_ic_search"
+        android:drawablePadding="12dp"
+        android:hint="@string/onb_language_search_hint"
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:singleLine="true"
+        android:textColor="@color/onb_text_primary"
+        android:textColorHint="@color/onb_text_secondary" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="16dp"
+        android:layout_weight="1"
+        android:scrollbars="vertical">
+
+    <!-- Rows are built in code so the search can filter them by several names. Selection state is
+         managed by the activity, not a RadioGroup: the radio group's automatic clearing is what
+         made a tap flick back to unselected. -->
+    <LinearLayout
+        android:id="@+id/onb_lang_list"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+    </ScrollView>
+
+    <Button
+        android:id="@+id/onb_language_continue"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/onb_button"
+        android:enabled="false"
+        android:text="@string/onb_continue"
+        android:textColor="@color/onb_on_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+</LinearLayout>

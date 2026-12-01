@@ -1,0 +1,14 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Model weights are fetched, not committed. See models/README.md and scripts/fetch-sensevoice-model.sh.
+*.onnx
+app/src/main/assets/model-*/
+.kotlin/

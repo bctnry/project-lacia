@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The settings hub (ConfigActivity) and the redesigned config screens. Kept in a separate file
+    rather than appended to strings.xml so the older debug-screen and wake-word strings stay where
+    they are. The palette and its contrast budget live in onboarding_colors.xml.
+-->
+<resources>
+
+    <!-- Settings hub -->
+    <string name="config_title">Settings</string>
+    <string name="config_status_heading">Current state</string>
+    <string name="config_status_language">Language</string>
+    <string name="config_language_not_chosen">Not chosen (onboarding not run)</string>
+    <string name="config_section_wake">Wake word</string>
+    <string name="config_wake_listen">Listen for the wake word</string>
+    <string name="config_wake_detail">Phrase, sensitivity and voice check</string>
+    <string name="config_wake_summary_off">Not listening</string>
+    <string name="config_wake_summary_on">Listening for \u201C%1$s\u201D</string>
+    <string name="config_section_llm">Language model</string>
+    <string name="config_llm_detail">Model, provider and connection</string>
+    <string name="config_section_system">System</string>
+    <string name="config_assistant_detail">Default voice assistant</string>
+    <string name="config_assistant_yes">Lacia is the default assistant</string>
+    <string name="config_assistant_no">Another assistant is set as default</string>
+    <string name="config_assistant_hint">Only you can grant this, in the system settings that open here.</string>
+    <string name="config_version">Version</string>
+    <string name="config_wake_needs_mic">The microphone permission is required to listen.</string>
+    <string name="config_wake_stopped">Stopped listening.</string>
+    <string name="config_wake_started">Listening for \u201C%1$s\u201D. The notification stays visible while it does.</string>
+    <string name="config_cd_open">Open</string>
+
+    <!-- Language model screen -->
+    <string name="settings2_status_label">Current state</string>
+    <string name="settings2_test_save">TEST AND SAVE</string>
+    <string name="settings2_save_untested">Save without testing</string>
+    <string name="settings2_key_not_needed">No key is needed for the selected option; the field is dimmed and ignored.</string>
+    <string name="settings2_saving">Saving once the test answers \u2026</string>
+    <string name="settings2_saved">Saved. Now using %1$s via %2$s.</string>
+    <string name="settings2_test_ok">OK — the service answered: %1$s</string>
+    <string name="settings2_test_empty">The service answered, but returned no text.</string>
+    <string name="settings2_test_failed">Test failed: %1$s</string>
+    <string name="settings2_cannot_test">Cannot test: %1$s</string>
+    <string name="settings2_reset_done">Reset to the values compiled in at build time.</string>
+    <string name="settings2_untested_saved">Saved without testing. The next turn will use it.</string>
+
+    <!-- Wake screen -->
+    <string name="wake_switch_label">Listen for the wake word</string>
+    <string name="wake_section_phrase">Phrase</string>
+    <string name="wake_section_sensitivity">How sure before it wakes</string>
+    <string name="wake_sensitivity_custom_note">Sensitivity applies to the built-in phrase only. A custom phrase is matched by what the recogniser hears, so it has no threshold to tune.</string>
+    <string name="wake_section_voice">Voice check</string>
+</resources>

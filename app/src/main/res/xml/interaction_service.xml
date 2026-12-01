@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Points the system at the session service and declares which assistant features this app can
+    handle. Without this file the VoiceInteractionService is declared but the system treats it as
+    incomplete and will not offer it as the assistant.
+
+    `sessionService` and `recognitionService` are both required. A missing recognition service is
+    reported as "NOT VALID: No recognitionService specified" and the app silently fails to appear
+    in the assistant picker, which is a confusing way to learn that a field is mandatory.
+
+    Deliberately absent: android:supportsLocalInteraction — add it when the session handles the
+    assist structure locally instead of handing off.
+-->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.lacia.app/.voice.LaciaSessionService"
+    android:recognitionService="dev.lacia.app/.voice.LaciaRecognitionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />
