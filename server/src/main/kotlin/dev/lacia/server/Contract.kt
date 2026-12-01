@@ -16,6 +16,8 @@ class InvalidRequest(message: String) : Exception(message)
 /** The per-step observation a client sends. */
 data class DecideRequest(
     val requestId: String,
+    /** Client-generated, stable across the steps of one episode; groups server-side logs. Empty = one-step episode. */
+    val episodeId: String,
     val goal: String,
     val originalUtterance: String,
     val today: String,
@@ -67,6 +69,7 @@ fun parseDecideRequest(body: String): DecideRequest {
 
     return DecideRequest(
         requestId = json.optString("requestId"),
+        episodeId = json.optString("episodeId"),
         goal = goal,
         originalUtterance = json.optString("originalUtterance"),
         today = today,

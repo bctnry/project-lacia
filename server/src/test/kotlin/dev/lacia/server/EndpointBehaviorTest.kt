@@ -5,7 +5,9 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -17,12 +19,20 @@ import java.net.http.HttpResponse
  */
 class EndpointBehaviorTest {
 
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     private val client = HttpClient.newHttpClient()
     private lateinit var server: com.sun.net.httpserver.HttpServer
     private lateinit var base: String
 
     private fun startEngine(engine: DecideEngine) {
-        server = DecideServer(port = 0, token = "test-token", engine = engine).start()
+        server = DecideServer(
+            port = 0,
+            token = "test-token",
+            engine = engine,
+            episodeLogger = EpisodeLogger(tmp.root.toPath()),
+        ).start()
         base = "http://127.0.0.1:${server.address.port}"
     }
 
@@ -48,12 +58,13 @@ class EndpointBehaviorTest {
     }
 
     @Test
-    fun `a request without a goal is an invalidRequest`() {
+    fun `a request without a goal is an invalidRequest and stays unlogged`() {
         startEngine(ModelDecideEngine(StubModelClient("{\"action\":\"home\"}")))
         val bad = validRequest().remove("goal")
         val response = post(body = bad.toString(), token = "test-token")
         assertEquals(400, response.statusCode())
         assertEquals("invalidRequest", response.errorClass())
+        assertEquals(0, tmp.root.listFiles()!!.size)
     }
 
     @Test
@@ -67,21 +78,23 @@ class EndpointBehaviorTest {
     @Test
     fun `a model status error without an image is not an outage of the vision path`() {
         startEngine(ModelDecideEngine(ThrowingModelClientWrapper(ModelHttpError(401, "bad key"))))
-        val response = post(body = validRequest(screenshot = null).toString(), token = "test-token")
+        val response = post(body = validRequest(screenshot = null, requestId = "beh-image-no").toString(), token = "test-token")
         assertEquals(502, response.statusCode())
         val error = JSONObject(response.body()).getJSONObject("error")
         assertEquals("modelError", error.getString("class"))
         assertEquals(false, error.getBoolean("hadImage"))
+        assertRecorded("beh-image-no", outcome = "modelError")
     }
 
     @Test
     fun `a model status error with an image flips the vision path`() {
         startEngine(ModelDecideEngine(ThrowingModelClientWrapper(ModelHttpError(422, "refused"))))
-        val response = post(body = validRequest(screenshot = "aGVsbG8=").toString(), token = "test-token")
+        val response = post(body = validRequest(screenshot = "aGVsbG8=", requestId = "beh-image-yes").toString(), token = "test-token")
         assertEquals(502, response.statusCode())
         val error = JSONObject(response.body()).getJSONObject("error")
         assertEquals("modelError", error.getString("class"))
         assertEquals(true, error.getBoolean("hadImage"))
+        assertRecorded("beh-image-yes", outcome = "modelError")
     }
 
     @Test
@@ -99,9 +112,10 @@ class EndpointBehaviorTest {
         assertEquals("invalidRequest", response.errorClass())
     }
 
-    private fun validRequest(screenshot: String? = null): JSONObject = JSONObject()
+    private fun validRequest(screenshot: String? = null, requestId: String = "beh-001"): JSONObject = JSONObject()
         .put("protocol", 1)
-        .put("requestId", "beh-001")
+        .put("requestId", requestId)
+        .put("episodeId", requestId)
         .put("goal", "Open VLC and create a playlist called Late Night")
         .put("originalUtterance", "帮我在 VLC 建一个叫 Late Night 的播放列表")
         .put("today", "Tuesday, December 1, 2026")
@@ -126,6 +140,13 @@ class EndpointBehaviorTest {
         val error = JSONObject(body()).getJSONObject("error")
         assertTrue(error.has("class"))
         return error.getString("class")
+    }
+
+    /** The step record for [requestId] exists, exactly once, with the expected outcome. */
+    private fun assertRecorded(requestId: String, outcome: String) {
+        val steps = EpisodeLogger(tmp.root.toPath()).episodeSteps(requestId)
+        assertEquals(1, steps.size)
+        assertEquals(outcome, JSONObject(steps[0].toFile().readText()).getString("outcome"))
     }
 
     private class StubModelClient(private val reply: String) : ModelClient {

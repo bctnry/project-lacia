@@ -1,0 +1,114 @@
+package dev.lacia.server
+
+import org.json.JSONObject
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.time.Instant
+
+/**
+ * Server-side episode logging (HOSTED_LOOP_PLAN.md §4): one JSON file per decide call,
+ * grouped into `episodes/<episodeId>/`, carrying the verbatim prompt, the model's reply,
+ * the actions as decided, both latencies, and the request as received.
+ *
+ * Opt-in and, for now, plaintext: episode logs are the iteration/dataset surface, and
+ * they contain exactly the personal content the rest of this plan treats carefully.
+ * They exist only when [episodesDir] is set (`LACIA_EPISODES_DIR`), the personal
+ * self-host mode; Hosted-mode logging switches to Layer B ciphertext at Phase 2d, and
+ * Layer B's user-held keys make even the operator unable to read these files silently.
+ * Clients that want nothing stored simply do not get an episode-logging server.
+ */
+class EpisodeLogger(private val episodesDir: Path) {
+
+    fun writeEpisodeStep(episodeId: String, requestId: String, step: Int, record: JSONObject) {
+        val dir = episodesDir.resolve(safePathComponent(episodeId.ifBlank { requestId }).ifBlank { "unattributed" })
+        val fileName = "step-%04d-%d.json".format(step, System.currentTimeMillis())
+        Files.createDirectories(dir)
+        Files.write(dir.resolve(fileName), record.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    /** Lists the episode's step files in step order, for tests and the future dashboard. */
+    fun episodeSteps(episodeId: String): List<Path> {
+        val dir = episodesDir.resolve(safePathComponent(episodeId).ifBlank { "unattributed" })
+        if (!Files.isDirectory(dir)) return emptyList()
+        return Files.list(dir).use { stream -> stream.sorted().map { it }.toList() }
+    }
+
+    companion object {
+        /**
+         * Episode and request ids are client-provided and land in filesystem paths, so the
+         * component is restricted to a safe alphabet and length; anything else is replaced
+         * by its SHA-256 digest, which keeps grouping intact without becoming an attack.
+         */
+        fun safePathComponent(raw: String): String {
+            val cleaned = raw.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+            return when {
+                cleaned.isEmpty() -> ""
+                cleaned == raw && cleaned.length <= 64 -> cleaned
+                else -> {
+                    val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+                    digest.joinToString("") { "%02x".format(it) }.take(32)
+                }
+            }
+        }
+    }
+}
+
+/** Assembles one step record from the request, the engine trace, and the decision. */
+object EpisodeStepRecord {
+
+    fun build(
+        request: DecideRequest,
+        trace: EngineTrace?,
+        decided: Decided?,
+        outcome: String,
+        detail: String?,
+        totalMs: Long,
+        modelDescription: String?,
+        errorClass: String?,
+    ): JSONObject {
+        val requestEcho = JSONObject()
+            .put("requestId", request.requestId)
+            .put("episodeId", request.episodeId)
+            .put("goal", request.goal)
+            .put("originalUtterance", request.originalUtterance)
+            .put("today", request.today)
+            .put("installedApps", request.installedApps ?: JSONObject.NULL)
+            .put("browsers", request.browsers ?: JSONObject.NULL)
+            .put("step", request.step)
+            .put("screen", request.screen)
+            .put("screenshotJpeg", request.screenshotJpeg ?: JSONObject.NULL)
+            .put("history", request.history)
+            .put("notes", request.notes)
+            .put("unchanged", request.unchanged)
+
+        val json = JSONObject()
+            .put("schema", "lacia-server-episode-step/1")
+            .put("at", Instant.now().toString())
+            .put("policyVersion", DecideServer.POLICY_VERSION)
+            .putOpt("model", modelDescription)
+            .put("outcome", outcome)
+            .put("totalMs", totalMs)
+            .put("request", requestEcho)
+        trace?.let {
+            json.put("prompt", it.prompt)
+            it.reply?.let { reply -> json.put("reply", reply) }
+            it.modelMs?.let { ms -> json.put("modelMs", ms) }
+            it.detail?.let { d -> json.put("detail", d) }
+        }
+        decided?.let {
+            val actions = org.json.JSONArray()
+            it.actions.forEach { action -> actions.put(action.toJson()) }
+            json.put("actions", actions)
+            it.rawReply?.let { raw -> json.put("rawReply", raw) }
+        }
+        if (errorClass != null) {
+            json.put("error", JSONObject().put("class", errorClass))
+        }
+        return json
+    }
+
+    /** Model description for the record header: name + host, never the key. */
+    fun modelDescription(model: String, baseUrl: String): String =
+        "$model via " + runCatching { java.net.URI(baseUrl.trimEnd('/')).host ?: baseUrl }.getOrDefault(baseUrl)
+}

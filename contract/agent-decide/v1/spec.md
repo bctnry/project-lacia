@@ -10,6 +10,12 @@ Endpoint: `POST /v1/agent/decide`
 Auth: a bearer device token (the account layer is `HOSTED_LOOP_PLAN.md` §5; this contract
 does not repeat it). Scope: `agent:decide`.
 
+Evolution rule, recorded explicitly so it is not re-decided per change: **adding an
+optional field or response member keeps `protocol` at 1**, because existing servers ignore
+unknown request fields and existing clients ignore unknown response members — only an
+incompatible change (a required field, a removed member, redefined semantics) bumps the
+protocol.
+
 ## Vocabulary note
 
 The model's own JSON — what the upstream language model answers with — names the action
@@ -23,6 +29,7 @@ characters), which is the debugging record.
 |---|---|---|
 | `protocol` | integer | 1 |
 | `requestId` | string | client-generated; lets the server de-duplicate a retried decide call in its logs |
+| `episodeId` | string, optional | client-generated and stable across one episode's steps; groups the server's episode logs. Optional so a single-step caller can omit it |
 | `goal` | string | the task, in the user's words |
 | `originalUtterance` | string | the user's full spoken sentence (verbatim-value restoration uses it) |
 | `today` | string | the client's clock, English format; the date anchor for the whole episode |

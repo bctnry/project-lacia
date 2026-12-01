@@ -6,18 +6,26 @@ instead of calling language models itself. `HOSTED_LOOP_PLAN.md` §4 is the desi
 `contract/agent-decide/v1/spec.md` is the wire contract this serves.
 
 Status of this directory: the Phase 2a minimum. It has no accounts, no dashboard, no
-episode persistence yet — those are Phase 2b/2c. What it has:
+subscription enforcement yet — those are Phase 2b/2c. What it has:
 
 - `POST /v1/agent/decide` — bearer-token auth, the stateless decide contract, error
   classes, a root `GET /` health line.
 - One seeded device token per run: `LACIA_SERVER_TOKEN`, or a random token printed at
   startup.
+- **Episode logging** (`LACIA_EPISODES_DIR`, opt-in): one JSON per decide call under
+  `episodes/<episodeId>/` — the verbatim request (screen, screenshot as received), the
+  prompt built from it, the model's reply, the actions as decided, both latencies, and
+  the outcome. Plaintext on purpose for the personal mode; Hosted-mode logging turns into
+  Layer B ciphertext at Phase 2d (`HOSTED_LOOP_PLAN.md` §7). Unset means nothing is
+  stored. `episodeId` is the client's stable id for the episode; when absent, the request
+  id groups a single-step episode.
 - The interim engine: the app loop's prompt (byte-identical, extracted; see
   `InterimSystemPrompt.kt`), a non-streaming OpenAI-compatible model call with the app's
   retry semantics (3 attempts, 600 ms / 1 500 ms, status errors never retried), and the
   app parser's batch/truncation semantics.
 - The contract test: every fixture under `../contract/agent-decide/v1/fixtures/` runs
-  through this real endpoint with the model stubbed.
+  through this real endpoint with the model stubbed — and now also asserts the step was
+  logged verbatim.
 
 Marked interim (`HOSTED_LOOP_PLAN.md` §12.4): `InterimPrompt.kt`, `InterimSystemPrompt.kt`,
 `Actions.kt`, and the model client in `Model.kt` are replaced by the shared `core/agent`

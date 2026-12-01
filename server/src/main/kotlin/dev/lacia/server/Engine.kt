@@ -4,6 +4,9 @@ package dev.lacia.server
  * The hosted decision engine: one decide call in, actions out.
  *
  * Errors typed exactly as the contract's classes, so the handler's mapping is one-to-one.
+ * Every decide call emits an [EngineTrace] through its trace hook — prompt, reply and
+ * model latency — which is what episode logging reads; the engine itself writes nothing
+ * to disk, so tests can run it without a filesystem.
  */
 sealed class DecideError(message: String) : Exception(message) {
     /** The model did not answer at the transport level after the server's own 3 attempts. */
@@ -13,8 +16,31 @@ sealed class DecideError(message: String) : Exception(message) {
     class ModelError(val hadImage: Boolean) : DecideError("model returned an HTTP status error")
 }
 
+/** What a decide call actually did: the observation for one episode step, verbatim. */
+data class EngineTrace(
+    val prompt: String,
+    /** The model's content, when an answer with content arrived at all. */
+    val reply: String?,
+    /** Duration of the model call that settled the attempt; null on failure. */
+    val modelMs: Long?,
+    val outcome: Outcome,
+    /** A short error context for the non-OK outcomes. */
+    val detail: String?,
+) {
+    enum class Outcome {
+        /** Parsed or not, the model answered and the server returned 200. */
+        OK,
+        /** The model returned an HTTP status error (contract class modelError). */
+        MODEL_ERROR,
+        /** The model was unreachable after the server's own 3 attempts. */
+        MODEL_UNREACHABLE,
+        /** An unexpected bug somewhere between prompt and parse (contract class serverError). */
+        INTERNAL,
+    }
+}
+
 interface DecideEngine {
-    fun decide(request: DecideRequest): Decided
+    fun decide(request: DecideRequest, trace: ((EngineTrace) -> Unit)? = null): Decided
 }
 
 /**
@@ -25,7 +51,7 @@ interface DecideEngine {
  */
 class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
 
-    override fun decide(request: DecideRequest): Decided {
+    override fun decide(request: DecideRequest, trace: ((EngineTrace) -> Unit)?): Decided {
         val installed = request.installedApps.orEmpty()
             .distinct()
             .sorted()
@@ -45,9 +71,26 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
             screenshotAttached = request.screenshotJpeg != null,
         )
 
-        val reply = completeWithRetry(prompt, request.screenshotJpeg)
-        val parsed = ActionsInterim().parseModelReply(reply)
-        return Decided(parsed.actions, parsed.rawReply)
+        var reply: String? = null
+        var modelMs: Long? = null
+        var outcome = EngineTrace.Outcome.INTERNAL
+        var detail: String? = null
+        try {
+            reply = completeWithRetry(prompt, request.screenshotJpeg) { settledMs -> modelMs = settledMs }
+            outcome = EngineTrace.Outcome.OK
+            val parsed = ActionsInterim().parseModelReply(reply)
+            return Decided(parsed.actions, parsed.rawReply)
+        } catch (http: ModelHttpError) {
+            outcome = EngineTrace.Outcome.MODEL_ERROR
+            detail = "HTTP ${http.status}: ${http.message?.take(160)}"
+            throw DecideError.ModelError(hadImage = request.screenshotJpeg != null)
+        } catch (transport: ModelTransportError) {
+            outcome = EngineTrace.Outcome.MODEL_UNREACHABLE
+            detail = transport.message?.take(200) ?: "unreachable after 3 attempts"
+            throw DecideError.ModelUnreachable
+        } finally {
+            trace?.invoke(EngineTrace(prompt = prompt, reply = reply, modelMs = modelMs, outcome = outcome, detail = detail))
+        }
     }
 
     /**
@@ -55,16 +98,18 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
      * 600 ms before the second and 1 500 ms before the third, and an HTTP status error
      * fails immediately without a retry.
      */
-    private fun completeWithRetry(prompt: String, screenshot: String?): String {
+    private fun completeWithRetry(prompt: String, screenshot: String?, onSettled: (Long) -> Unit): String {
         var reply: String? = null
         for (tryIndex in 1..3) {
+            val callStart = System.nanoTime()
             try {
                 reply = client.complete(INTERIM_SYSTEM_PROMPT, prompt, screenshot)
+                onSettled((System.nanoTime() - callStart) / 1_000_000)
                 break
             } catch (http: ModelHttpError) {
-                throw DecideError.ModelError(hadImage = screenshot != null)
+                throw http
             } catch (transport: ModelTransportError) {
-                if (tryIndex == 3) throw DecideError.ModelUnreachable
+                if (tryIndex == 3) throw transport
                 Thread.sleep(if (tryIndex == 1) 600L else 1_500L)
             }
         }

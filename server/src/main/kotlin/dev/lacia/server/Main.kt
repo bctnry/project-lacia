@@ -1,5 +1,7 @@
 package dev.lacia.server
 
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 
 fun main() {
@@ -23,10 +25,16 @@ fun main() {
         kotlin.system.exitProcess(1)
     }
 
+    // Opt-in episode logging (plaintext, personal mode): unset = nothing is stored.
+    val episodesDir: Path? = System.getenv("LACIA_EPISODES_DIR")?.takeIf { it.isNotBlank() }
+        ?.let { Path.of(it).also { dir -> Files.createDirectories(dir) } }
+
     DecideServer(
         port = port,
         token = token,
         engine = ModelDecideEngine(OpenAiCompatibleModelClient(baseUrl = baseUrl, apiKey = apiKey, model = model)),
+        episodeLogger = episodesDir?.let { EpisodeLogger(it) },
+        modelDescription = EpisodeStepRecord.modelDescription(model, baseUrl),
     ).start()
-    println("decide v1 listening on :$port")
+    println("decide v1 listening on :$port" + if (episodesDir != null) ", episodes at $episodesDir" else ", episode logging off")
 }

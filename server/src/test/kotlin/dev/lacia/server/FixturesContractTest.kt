@@ -4,7 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.URI
 import java.net.http.HttpClient
@@ -21,6 +23,9 @@ import java.net.http.HttpResponse
  */
 class FixturesContractTest {
 
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     private val client = HttpClient.newHttpClient()
 
     @Test
@@ -29,20 +34,28 @@ class FixturesContractTest {
         val files = fixturesDir.listFiles { file -> file.name.endsWith(".json") }!!
             .sortedBy { it.name }
         assertTrue("no fixtures found under $fixturesDir", files.isNotEmpty())
+        val logger = EpisodeLogger(tmp.root.toPath())
 
         for (file in files) {
             val fixture = JSONObject(file.readText())
             val engine = engineFor(fixture)
-            val server = DecideServer(port = 0, token = "test-token", engine = engine).start()
+            val server = DecideServer(
+                port = 0,
+                token = "test-token",
+                engine = engine,
+                episodeLogger = logger,
+                modelDescription = "stub-model via test",
+            ).start()
 
             try {
                 val port = server.address.port
+                val request = fixture.getJSONObject("request")
                 val response = client.send(
                     HttpRequest.newBuilder()
                         .uri(URI.create("http://127.0.0.1:$port/v1/agent/decide"))
                         .header("Authorization", "Bearer test-token")
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(fixture.getJSONObject("request").toString()))
+                        .POST(HttpRequest.BodyPublishers.ofString(request.toString()))
                         .build(),
                     HttpResponse.BodyHandlers.ofString(),
                 )
@@ -51,6 +64,24 @@ class FixturesContractTest {
                 val message = "fixture ${fixture.optString("name", file.name)}"
                 assertEquals(message, expected.getInt("status"), response.statusCode())
                 assertJsonEquals(expected.getJSONObject("body"), JSONObject(response.body()), message)
+
+                // The episode log must carry the step verbatim: one file under the request's
+                // episode group, with the prompt, the reply, and the outcome as decided.
+                val episodeId = request.optString("episodeId").ifBlank { request.optString("requestId") }
+                val steps = logger.episodeSteps(episodeId)
+                assertEquals("$message: one step logged", 1, steps.size)
+                val record = JSONObject(steps[0].toFile().readText())
+                val expectedOutcome =
+                    if (expected.getInt("status") == 200) "ok"
+                    else expected.getJSONObject("body").getJSONObject("error").getString("class")
+                assertEquals("$message: outcome", expectedOutcome, record.getString("outcome"))
+                // The request echo is verbatim; grouping is computed from it.
+                assertEquals("$message: request echo verbatim", request.optString("episodeId"), record.getJSONObject("request").optString("episodeId"))
+                assertEquals("$message: grouped under the episode", request.optString("episodeId").ifBlank { request.optString("requestId") }, steps[0].parent.toFile().name)
+                assertTrue("$message: prompt recorded verbatim", record.getString("prompt").startsWith("Goal: "))
+                if (fixture.has("modelReply")) {
+                    assertEquals("$message: reply verbatim", fixture.getString("modelReply"), record.getString("reply"))
+                }
             } finally {
                 server.stop(0)
             }
