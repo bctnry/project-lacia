@@ -1,0 +1,275 @@
+package dev.lacia.server
+
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator
+import org.bouncycastle.crypto.params.Argon2Parameters
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.Instant
+import java.util.Base64
+
+class AccountsException(message: String) : Exception(message)
+
+/** Which device a pairing or a device-token issuance produced. */
+data class DeviceGrant(
+    val deviceId: Long,
+    val deviceToken: String,
+    val scopes: List<String>,
+)
+
+data class DeviceAuth(
+    val deviceId: Long,
+    val userId: Long,
+    val scopes: List<String>,
+)
+
+/**
+ * Argon2id password hashing in the PHC string form
+ * `$argon2id$v=19$m=…,t=…,p=…$salt$hash`, so stored hashes stay verifiable and
+ * upgradable without a migration note anywhere else.
+ */
+object Passwords {
+    private const val MEMORY_KB = 16_384
+    private const val ITERATIONS = 2
+    private const val PARALLELISM = 1
+
+    private fun generatorFor(salt: ByteArray): Argon2BytesGenerator = Argon2BytesGenerator().apply {
+        init(
+            Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+                .withVersion(Argon2Parameters.ARGON2_VERSION_13)
+                .withSalt(salt)
+                .withParallelism(PARALLELISM)
+                .withMemoryAsKB(MEMORY_KB)
+                .withIterations(ITERATIONS)
+                .build(),
+        )
+    }
+
+    fun hash(password: String): String {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val hash = ByteArray(32).also { output -> generatorFor(salt).generateBytes(password.toCharArray(), output, 0, output.size) }
+        val encoded = Base64.getUrlEncoder().withoutPadding()
+        return "\$argon2id\$v=19\$m=$MEMORY_KB,t=$ITERATIONS,p=$PARALLELISM\$${encoded.encodeToString(salt)}\$${encoded.encodeToString(hash)}"
+    }
+
+    fun verify(password: String, encoded: String): Boolean {
+        val parts = encoded.split('$')
+        if (parts.size != 6 || parts[1] != "argon2id") return false
+        return runCatching {
+            val salt = Base64.getUrlDecoder().decode(parts[4])
+            val expected = Base64.getUrlDecoder().decode(parts[5])
+            val candidate = ByteArray(expected.size)
+            generatorFor(salt).generateBytes(password.toCharArray(), candidate, 0, candidate.size)
+            MessageDigest.isEqual(expected, candidate)
+        }.getOrDefault(false)
+    }
+}
+
+/** Secret material: pairing codes for humans on a phone keyboard, tokens for machines. */
+object Secrets {
+    /** No I, O, 0 or 1: the code is typed on a phone, and those four lie. */
+    private const val PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+    fun newPairingCode(): String {
+        val random = SecureRandom()
+        return buildString { repeat(8) { append(PAIRING_ALPHABET[random.nextInt(PAIRING_ALPHABET.length)]) } }
+    }
+
+    fun newDeviceToken(): String =
+        "lt_" + Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(24).also { SecureRandom().nextBytes(it) })
+
+    fun sha256Hex(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    fun now(): String = Instant.now().toString()
+
+    fun nowPlusMinutes(minutes: Long): String = Instant.now().plusSeconds(minutes * 60).toString()
+}
+
+/**
+ * Users, devices, pairing codes and device tokens over both dialects (SQLite personal
+ * mode, PostgreSQL hosted). Subscriptions and usage metering belong to Phase 2c and do
+ * not exist here yet; the schema bootstraps with IF NOT EXISTS so they can join without
+ * a destructive migration.
+ */
+class AccountsStore(private val data: Db) {
+
+    fun createUser(email: String, password: String, displayName: String): Long {
+        val normalized = email.trim().lowercase()
+        if (password.length < 8) throw AccountsException("password needs at least 8 characters")
+        data.use { connection ->
+            val hashed = Passwords.hash(password)
+            try {
+                connection.prepareStatement("INSERT INTO users(email, password_hash, status, created_at) VALUES (?, ?, 'active', ?)").use {
+                    it.setString(1, normalized)
+                    it.setString(2, hashed)
+                    it.setString(3, Secrets.now())
+                    it.executeUpdate()
+                }
+            } catch (conflict: java.sql.SQLException) {
+                if (conflict.message?.contains("UNIQUE", ignoreCase = true) == true || conflict.sqlState == "23505") {
+                    throw AccountsException("email already registered: $normalized")
+                }
+                throw conflict
+            }
+            connection.prepareStatement("SELECT id FROM users WHERE email = ?").use {
+                it.setString(1, normalized)
+                it.executeQuery().use { rows ->
+                    if (!rows.next()) throw AccountsException("insert vanished")
+                    return rows.getLong(1)
+                }
+            }
+        }
+    }
+
+    fun verifyUserPassword(email: String, password: String): Boolean = data.use { connection ->
+        connection.prepareStatement("SELECT password_hash, status FROM users WHERE email = ?").use {
+            it.setString(1, email.trim().lowercase())
+            it.executeQuery().use { rows ->
+                if (!rows.next()) return false
+                return rows.getString(2) == "active" && Passwords.verify(password, rows.getString(1))
+            }
+        }
+    }
+
+    fun idByEmail(email: String): Long? = data.use { connection ->
+        connection.prepareStatement("SELECT id FROM users WHERE email = ? AND status = 'active'").use {
+            it.setString(1, email.trim().lowercase())
+            it.executeQuery().use { rows -> if (rows.next()) rows.getLong(1) else null }
+        }
+    }
+
+    /** Returns the plaintext code once; only its hash is stored. Ten minutes to redeem. */
+    fun issuePairingCode(email: String): String {
+        val userId = idByEmail(email) ?: throw AccountsException("no such user: ${email.trim().lowercase()}")
+        val code = Secrets.newPairingCode()
+        data.use { connection ->
+            connection.prepareStatement("INSERT INTO pairing_codes(code_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").use {
+                it.setString(1, Secrets.sha256Hex(code))
+                it.setLong(2, userId)
+                it.setString(3, Secrets.now())
+                it.setString(4, Secrets.nowPlusMinutes(10))
+                it.executeUpdate()
+            }
+        }
+        return code
+    }
+
+    /**
+     * Single-use redemption: the consumed check runs in the same transaction as the
+     * update, so two devices presenting the same code at once get one grant and one
+     * rejection, whatever the dialect's write interleaving does.
+     */
+    fun redeemPairingCode(code: String, deviceName: String, platform: String): DeviceGrant = data.transaction { connection ->
+        val codeHash = Secrets.sha256Hex(code)
+        connection.prepareStatement("SELECT user_id, expires_at, used_at FROM pairing_codes WHERE code_hash = ?").use {
+            it.setString(1, codeHash)
+            it.executeQuery().use { rows ->
+                if (!rows.next()) throw AccountsException("pairing code is invalid, expired or already used")
+                if (rows.getString(3) != null) throw AccountsException("pairing code is invalid, expired or already used")
+                if (rows.getString(2) < Secrets.now()) throw AccountsException("pairing code is invalid, expired or already used")
+            }
+        }
+        connection.prepareStatement("UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?").use {
+            it.setString(1, Secrets.now())
+            it.setString(2, codeHash)
+            it.setString(3, Secrets.now())
+            if (it.executeUpdate() != 1) throw AccountsException("pairing code is invalid, expired or already used")
+        }
+        val userId = connection.prepareStatement("SELECT user_id FROM pairing_codes WHERE code_hash = ?").use {
+            it.setString(1, codeHash)
+            it.executeQuery().use { rows -> if (!rows.next()) throw AccountsException("pairing code is invalid, expired or already used"); rows.getLong(1) }
+        }
+        grant(deviceName, platform, userId, connection)
+    }
+
+    /** Admin-issued token for harnesses and CLIs: a device is registered without pairing. */
+    fun issueDeviceToken(email: String, deviceName: String, platform: String = "cli"): DeviceGrant {
+        val userId = idByEmail(email) ?: throw AccountsException("no such user: ${email.trim().lowercase()}")
+        return data.transaction { connection -> grant(deviceName, platform, userId, connection) }
+    }
+
+    /** Revocation takes the raw token; the token's hash is all the store ever held. */
+    fun revokeDeviceToken(rawToken: String): Boolean = data.use { connection ->
+        connection.prepareStatement("UPDATE device_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL").use {
+            it.setString(1, Secrets.now())
+            it.setString(2, Secrets.sha256Hex(rawToken))
+            return it.executeUpdate() == 1
+        }
+    }
+
+    /**
+     * Token verification on the decide path: hash lookup, then device and revocation
+     * state, then a last_seen touch. The write rides the same connection; at personal
+     * and early-hosted scale it is free, and it is what the dashboard's device list reads.
+     */
+    fun authenticateDeviceToken(token: String, scope: String): DeviceAuth? = data.use { connection ->
+        connection.prepareStatement(
+            "SELECT d.id, d.user_id, d.status, t.scopes, t.revoked_at FROM device_tokens t JOIN devices d ON t.device_id = d.id WHERE t.token_hash = ?",
+        ).use {
+            it.setString(1, Secrets.sha256Hex(token))
+            it.executeQuery().use { rows ->
+                if (!rows.next()) return null
+                val scopes = rows.getString(4).split(' ').filter { s -> s.isNotBlank() }
+                if (scope !in scopes) return null
+                if (rows.getString(5) != null) return null
+                if (rows.getString(3) != "active") return null
+                val auth = DeviceAuth(deviceId = rows.getLong(1), userId = rows.getLong(2), scopes = scopes)
+                connection.prepareStatement("UPDATE devices SET last_seen_at = ? WHERE id = ?").use { seen ->
+                    seen.setString(1, Secrets.now())
+                    seen.setLong(2, auth.deviceId)
+                    seen.executeUpdate()
+                }
+                return auth
+            }
+        }
+    }
+
+    fun listUsers(): List<String> = data.use { connection ->
+        connection.prepareStatement("SELECT email, status, created_at FROM users ORDER BY id").use {
+            it.executeQuery().use { rows ->
+                val out = ArrayList<String>()
+                while (rows.next()) out.add("${rows.getString(1)} status=${rows.getString(2)} since=${rows.getString(3)}")
+                out
+            }
+        }
+    }
+
+    fun listDevices(email: String): List<String> {
+        val userId = idByEmail(email) ?: throw AccountsException("no such user: ${email.trim().lowercase()}")
+        return data.use { connection ->
+            connection.prepareStatement("SELECT id, name, platform, status, created_at, last_seen_at FROM devices WHERE user_id = ? ORDER BY id").use {
+                it.setLong(1, userId)
+                it.executeQuery().use { rows ->
+                    val out = ArrayList<String>()
+                    while (rows.next()) {
+                        out.add(
+                            "device=${rows.getLong(1)} \"${rows.getString(2)}\" ${rows.getString(3)} status=${rows.getString(4)} created=${rows.getString(5)} seen=${rows.getString(6)}",
+                        )
+                    }
+                    out
+                }
+            }
+        }
+    }
+
+    private fun grant(deviceName: String, platform: String, userId: Long, connection: java.sql.Connection): DeviceGrant {
+        connection.prepareStatement("INSERT INTO devices(user_id, name, platform, status, created_at) VALUES (?, ?, ?, 'active', ?)").use {
+            it.setLong(1, userId)
+            it.setString(2, deviceName)
+            it.setString(3, platform)
+            it.setString(4, Secrets.now())
+            it.executeUpdate()
+        }
+        val deviceId = data.lastId(connection)
+        val token = Secrets.newDeviceToken()
+        connection.prepareStatement("INSERT INTO device_tokens(token_hash, device_id, scopes, created_at) VALUES (?, ?, ?, ?)").use {
+            it.setString(1, Secrets.sha256Hex(token))
+            it.setLong(2, deviceId)
+            it.setString(3, "agent:decide agent:self")
+            it.setString(4, Secrets.now())
+            it.executeUpdate()
+        }
+        return DeviceGrant(deviceId = deviceId, deviceToken = token, scopes = listOf("agent:decide", "agent:self"))
+    }
+}

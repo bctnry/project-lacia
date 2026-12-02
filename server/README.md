@@ -5,8 +5,9 @@ screenshot) into the next JSON action, so the phone can ask a server for decisio
 instead of calling language models itself. `HOSTED_LOOP_PLAN.md` §4 is the design;
 `contract/agent-decide/v1/spec.md` is the wire contract this serves.
 
-Status of this directory: the Phase 2a minimum. It has no accounts, no dashboard, no
-subscription enforcement yet — those are Phase 2b/2c. What it has:
+Status of this directory: the Phase 2a decision API plus the Phase 2b accounts skeleton
+(database-backed users, devices, pairing). The dashboard, subscription enforcement and
+token rotation are Phase 2c; the crypto layers are Phase 2d. What it has:
 
 - `POST /v1/agent/decide` — bearer-token auth, the stateless decide contract, error
   classes, a root `GET /` health line.
@@ -26,6 +27,10 @@ subscription enforcement yet — those are Phase 2b/2c. What it has:
 - The contract test: every fixture under `../contract/agent-decide/v1/fixtures/` runs
   through this real endpoint with the model stubbed — and now also asserts the step was
   logged verbatim.
+
+Dependencies note for the next person: sqlite-jdbc 3.54.x dropped the Linux/x86_64 native
+library from its main jar, so the catalog pins 3.47.1.0; bump only after checking the
+native directory inside the jar.
 
 Marked interim (`HOSTED_LOOP_PLAN.md` §12.4): `InterimPrompt.kt`, `InterimSystemPrompt.kt`,
 `Actions.kt`, and the model client in `Model.kt` are replaced by the shared `core/agent`
@@ -58,10 +63,52 @@ scaffold applies to every pure-Kotlin JVM module and will be revisited with Phas
 2.1+, or a JDK change for the whole build) touch app-visible build behavior and are
 therefore coordinated decisions, not server-stream ones.
 
-Environment: `LACIA_SERVER_PORT` (8080), `LACIA_SERVER_TOKEN` (random when absent,
-printed), `LACIA_MODEL_BASE_URL`, `LACIA_MODEL_MODEL`, `LACIA_MODEL_API_KEY`. The same
-provider presets the app's language-model settings screen holds (ollama-cloud,
-ollama-local, any OpenAI-compatible endpoint).
+Environment:
+- `LACIA_SERVER_PORT` (8080), `LACIA_SERVER_TOKEN` (seeded device token; random when
+  absent, printed), `LACIA_MODEL_BASE_URL`, `LACIA_MODEL_MODEL`, `LACIA_MODEL_API_KEY`
+  (the same provider presets the app's language-model settings screen holds),
+  `LACIA_EPISODES_DIR` (opt-in episode logging).
+- Accounts (Phase 2b): `LACIA_DB_PATH` (a SQLite file; the personal zero-infra mode) or
+  `LACIA_DB_URL` + `LACIA_DB_USER` + `LACIA_DB_PASSWORD` (PostgreSQL; the multi-user
+  target). With no database configured the server is single-token and `/v1/pair` answers
+  `pairingDisabled`.
+
+## Accounts and the admin CLI
+
+The dashboard (2c) does not exist yet; the accounts layer is drivable from the same
+binary against the database above:
+
+```
+bin/server add-user <email> [password]       # password printed random when absent
+bin/server pair-code <email>                 # 8 chars, single use, 10 minutes
+bin/server device-token <email> [name]       # a personal access token for harness/CLI
+bin/server revoke-device <token>             # revokes the device token's hash
+bin/server list-users                        # email / status / since
+bin/server list-devices <email>              # id / name / platform / status / last seen
+```
+
+Pairing from any client:
+
+```
+POST /v1/pair   { "code": "ABCD2345", "name": "Pixel 6", "platform": "android" }
+→ 200 { "deviceId": 7, "deviceToken": "lt_…", "scopes": ["agent:decide", "agent:self"] }
+→ 403 { "error": { "class": "pairingRejected" } }   # unknown / expired / already used
+→ 404 { "error": { "class": "pairingDisabled" } }   # no database configured
+```
+
+Auth on `agent:decide` accepts the seeded static token, or any active, unrevoked device
+token in scope; a scope-missing token answers 403 `forbidden`. Both dialects run the same
+portable SQL — timestamps as ISO-8601 text, identity columns as the only dialect
+difference — and the PostgreSQL smoke test in `AccountFlowTest` runs the identical
+user/pair/authenticate/revoke flow against a real server when one is provided
+(`-Dlacia.test.postgres.url` or `LACIA_TEST_POSTGRES_URL`).
+
+Dependencies note for the next person: sqlite-jdbc 3.54.x dropped the Linux/x86_64 native
+library from its main jar, so the catalog pins 3.47.1.0; bump only after checking the
+native directory inside the jar. Note also that `/tmp` on this machine is mounted
+`noexec`, which breaks the driver's own native extraction (it extracts into `java.io.tmpdir`
+and loads); `Db.kt` extracts the native to `~/.lacia/native-cache/` and points the driver
+at it via `org.sqlite.lib.path`. Update that bootstrap when the driver version changes.
 
 ## Try it
 

@@ -5,8 +5,20 @@ plugins {
 
 dependencies {
     implementation(libs.org.json)
+    implementation(libs.sqlite.jdbc)
+    implementation(libs.postgresql)
+    implementation(libs.hikaricp)
+    implementation(libs.bouncycastle)
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
+}
+
+tasks.test {
+    // The Postgres smoke test points at a real server when one is provided, either as an
+    // environment variable or as -Dlacia.test.postgres.url on the invoking Gradle.
+    systemProperty("lacia.test.postgres.url", System.getenv("LACIA_TEST_POSTGRES_URL") ?: System.getProperty("lacia.test.postgres.url"))
+    systemProperty("lacia.test.postgres.user", System.getenv("LACIA_TEST_POSTGRES_USER") ?: "postgres")
+    systemProperty("lacia.test.postgres.password", System.getenv("LACIA_TEST_POSTGRES_PASSWORD") ?: System.getProperty("lacia.test.postgres.password") ?: "testpw")
 }
 
 java {

@@ -1,0 +1,163 @@
+package dev.lacia.server
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.sql.DriverManager
+
+/**
+ * The accounts layer over SQLite (file-backed, every test a fresh database), and one
+ * smoke test that runs the identical flow against PostgreSQL when a server is provided
+ * through the `lacia.test.postgres.url` system property or the
+ * LACIA_TEST_POSTGRES_URL environment. The store's SQL is written portable; the smoke
+ * test is what keeps that claim honest per dialect.
+ */
+class AccountFlowTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private lateinit var db: Db
+    private lateinit var accounts: AccountsStore
+    private var server: com.sun.net.httpserver.HttpServer? = null
+
+    @Before
+    fun openStore() {
+        db = Db.sqlite(tmp.root.resolve("accounts.db").toPath())
+        accounts = AccountsStore(db)
+    }
+
+    @After
+    fun tearDown() {
+        server?.stop(0)
+        db.close()
+    }
+
+    @Test
+    fun `argon2 hashes round-trip and reject wrong passwords`() {
+        val hash = Passwords.hash("correct horse battery staple")
+        assertTrue(Passwords.verify("correct horse battery staple", hash))
+        assertFalse(Passwords.verify("incorrect horse battery staple", hash))
+        // A malformed or foreign-hash string must read as "no match", never throw.
+        assertFalse(Passwords.verify("anything", "not-a-phc-string"))
+    }
+
+    @Test
+    fun `duplicate emails are rejected`() {
+        accounts.createUser("user@example.com", "a-long-password", "display")
+        runCatching { accounts.createUser("User@example.com", "a-long-password", "display") }
+            .exceptionOrNull()
+            .let { exception -> assertNotNull(exception); assertTrue(exception!!.message!!.contains("already registered")) }
+    }
+
+    @Test
+    fun `pairing issues, redeems once, authenticates, and revokes`() {
+        val email = "driver@example.com"
+        accounts.createUser(email, "a-long-password", "Driver")
+        val code = accounts.issuePairingCode(email)
+        val server = startDecideServer()
+        val port = server.address.port
+
+        val paired = TestHttp.post(port, "/v1/pair", JSONObject().put("code", code).put("name", "Pixel 6").put("platform", "android").toString())
+        assertEquals(200, paired.statusCode())
+        val grant = JSONObject(paired.body())
+        val deviceToken = grant.getString("deviceToken")
+        assertTrue(deviceToken.startsWith("lt_"))
+        assertTrue(grant.getLong("deviceId") > 0)
+        assertEquals(listOf("agent:decide", "agent:self"), grant.getJSONArray("scopes").toList())
+
+        // The fresh device token decides; an unknown one does not.
+        val decided = TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken)
+        assertEquals(200, decided.statusCode())
+        assertEquals(401, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = "lt_unknown").statusCode())
+
+        // Single use: the same code again is refused.
+        assertEquals(403, TestHttp.post(port, "/v1/pair", JSONObject().put("code", code).put("name", "again").toString()).statusCode())
+
+        // Revocation: the same token that worked goes 401.
+        assertTrue(accounts.revokeDeviceToken(deviceToken))
+        assertEquals(401, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
+    }
+
+    @Test
+    fun `an expired pairing code is refused`() {
+        val email = "expired@example.com"
+        accounts.createUser(email, "a-long-password", "Late")
+        val code = accounts.issuePairingCode(email)
+        DriverManager.getConnection("jdbc:sqlite:${tmp.root.resolve("accounts.db").absolutePath}").use { connection ->
+            connection.createStatement().use { it.execute("UPDATE pairing_codes SET expires_at = '2020-01-01T00:00:00Z'") }
+        }
+        val server = startDecideServer()
+        assertEquals(403, TestHttp.post(server.address.port, "/v1/pair", JSONObject().put("code", code).put("name", "phone").toString()).statusCode())
+    }
+
+    @Test
+    fun `passwords verify on the store path`() {
+        accounts.createUser("verifier@example.com", "a-long-password", "V")
+        assertTrue(accounts.verifyUserPassword("verifier@example.com", "a-long-password"))
+        assertFalse(accounts.verifyUserPassword("verifier@example.com", "wrong password entirely"))
+    }
+
+    @Test
+    fun `pairing is disabled without an accounts store`() {
+        val server = startDecideServer(withAccounts = false)
+        assertEquals(404, TestHttp.post(server.address.port, "/v1/pair", JSONObject().put("code", "AAAAAAAA").put("name", "x").toString()).statusCode())
+    }
+
+    @Test
+    fun `the same flow end-to-end on PostgreSQL as on SQLite`() {
+        val url = System.getProperty("lacia.test.postgres.url") ?: System.getenv("LACIA_TEST_POSTGRES_URL")
+        Assume.assumeTrue("no postgres server provided; smoke test skipped", url != null)
+        val pg = Db.postgres(url!!, System.getProperty("lacia.test.postgres.user"), System.getProperty("lacia.test.postgres.password"))
+        try {
+            val store = AccountsStore(pg)
+            // Unique per run: this database persists across smoke runs.
+            val email = "smoke-${System.currentTimeMillis()}@example.com"
+            val password = "a-long-password"
+            assertNotNull(store.createUser(email, password, "Smoke"))
+            assertTrue(store.verifyUserPassword(email, password))
+            val code = store.issuePairingCode(email)
+            val grant = store.redeemPairingCode(code, "smoke phone", "android")
+            assertTrue(grant.deviceToken.startsWith("lt_"))
+            assertNotNull(store.authenticateDeviceToken(grant.deviceToken, scope = "agent:decide"))
+            // Single use, dialect-independent.
+            runCatching { store.redeemPairingCode(code, "again", "android") }
+                .onSuccess { throw AssertionError("the code redeemed twice") }
+        } finally {
+            pg.close()
+        }
+    }
+
+    private class StubModelClient(private val reply: String) : ModelClient {
+        override fun complete(system: String, prompt: String, imageBase64: String?): String = reply
+    }
+
+    private fun startDecideServer(withAccounts: Boolean = true): com.sun.net.httpserver.HttpServer =
+        DecideServer(
+            port = 0,
+            token = "",
+            engine = ModelDecideEngine(StubModelClient("{\"action\":\"home\"}")),
+            accounts = if (withAccounts) accounts else null,
+        ).start().also { server = it }
+
+    private fun decideBody(): String = JSONObject()
+        .put("protocol", 1)
+        .put("requestId", "acct-001")
+        .put("goal", "Open VLC and create a playlist called Late Night")
+        .put("today", "Wednesday, December 2, 2026")
+        .put("step", 0)
+        .put("screen", "app=dev.lacia.app\n[1] TextView \"Talk\" center=(540,2000)")
+        .put("history", JSONArray())
+        .put("notes", "")
+        .put("unchanged", false)
+        .toString()
+    }

@@ -4,7 +4,60 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 
-fun main() {
+fun main(args: Array<String>) {
+    when (val command = args.firstOrNull() ?: "serve") {
+        "serve" -> serve()
+        "add-user" -> admin { accounts ->
+            val email = adminArg(command, args, 1)
+            val password = args.getOrNull(2)?.takeIf { it.isNotBlank() }
+                ?: UUID.randomUUID().toString().replace("-", "").also { println("generated password: $it") }
+            println("user ${accounts.createUser(email, password, email)} created for $email")
+        }
+        "pair-code" -> admin { accounts ->
+            val code = accounts.issuePairingCode(adminArg(command, args, 1))
+            println("pairing code: $code (10 minutes, single use)")
+        }
+        "device-token" -> admin { accounts ->
+            val grant = accounts.issueDeviceToken(
+                email = adminArg(command, args, 1),
+                deviceName = args.getOrNull(2)?.takeIf { it.isNotBlank() } ?: "cli",
+            )
+            println("device ${grant.deviceId} -> ${grant.deviceToken}")
+        }
+        "revoke-device" -> admin { accounts ->
+            val raw = adminArg(command, args, 1)
+            println(if (accounts.revokeDeviceToken(raw)) "token revoked" else "no such token (never issued, or already revoked)")
+        }
+        "list-users" -> admin { accounts -> accounts.listUsers().forEach { println(it) } }
+        "list-devices" -> admin { accounts -> accounts.listDevices(adminArg(command, args, 1)).forEach { println(it) } }
+        else -> {
+            System.err.println(
+                "unknown command: $command — serve (default), add-user <email> [password], " +
+                    "pair-code <email>, device-token <email> [name], revoke-device <token>, " +
+                    "list-users, list-devices <email>",
+            )
+            kotlin.system.exitProcess(2)
+        }
+    }
+}
+
+private fun admin(block: (AccountsStore) -> Unit) {
+    val db = Db.forEnv()
+    if (db == null) {
+        System.err.println("no accounts store: set LACIA_DB_PATH (sqlite) or LACIA_DB_URL/LACIA_DB_USER/LACIA_DB_PASSWORD (postgres)")
+        kotlin.system.exitProcess(1)
+    }
+    block(AccountsStore(db))
+}
+
+private fun adminArg(command: String, args: Array<String>, index: Int): String =
+    args.getOrNull(index)?.takeIf { it.isNotBlank() } ?: run {
+        System.err.println("$command needs argument ${index + 1}")
+        kotlin.system.exitProcess(2)
+        @Suppress("UNREACHABLE_CODE") ""
+    }
+
+private fun serve() {
     val port = System.getenv("LACIA_SERVER_PORT")?.toIntOrNull() ?: 8080
 
     val token = System.getenv("LACIA_SERVER_TOKEN").takeUnless { it.isNullOrBlank() }
@@ -29,12 +82,23 @@ fun main() {
     val episodesDir: Path? = System.getenv("LACIA_EPISODES_DIR")?.takeIf { it.isNotBlank() }
         ?.let { Path.of(it).also { dir -> Files.createDirectories(dir) } }
 
+    // The accounts layer: absent in pure personal mode (seeded token only), present from
+    // the moment a database is configured, which is what enables /v1/pair.
+    val accounts: AccountsStore? = Db.forEnv()?.let { db ->
+        println("accounts: ${if (db.dialect == DbDialect.POSTGRES) "postgres" else "sqlite"} — /v1/pair enabled")
+        AccountsStore(db)
+    }
+
     DecideServer(
         port = port,
         token = token,
         engine = ModelDecideEngine(OpenAiCompatibleModelClient(baseUrl = baseUrl, apiKey = apiKey, model = model)),
         episodeLogger = episodesDir?.let { EpisodeLogger(it) },
         modelDescription = EpisodeStepRecord.modelDescription(model, baseUrl),
+        accounts = accounts,
     ).start()
-    println("decide v1 listening on :$port" + if (episodesDir != null) ", episodes at $episodesDir" else ", episode logging off")
+    println(
+        "decide v1 listening on :$port" +
+            if (episodesDir != null) ", episodes at $episodesDir" else ", episode logging off",
+    )
 }

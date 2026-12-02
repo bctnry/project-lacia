@@ -1,0 +1,251 @@
+package dev.lacia.server
+
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.sql.Connection
+import kotlin.PublishedApi
+
+/**
+ * The accounts data layer's connection source, speaking both dialects the hosted server
+ * runs on: SQLite for the zero-infra personal mode (one file, no daemon) and PostgreSQL
+ * for the hosted service (the plan's multi-user target, the user's stated intent).
+ *
+ * The rest of the store writes deliberately portable SQL — timestamps as ISO-8601 text,
+ * no native date functions, no RETURNING — so the two dialects differ only in their
+ * identity-column DDL, split here into two schema constants. The schema bootstrap is
+ * idempotent (`IF NOT EXISTS`); migrations beyond v1 will grow a versioned table when
+ * the schema first changes.
+ */
+enum class DbDialect { SQLITE, POSTGRES }
+
+class Db private constructor(
+    /** The connection pool. @PublishedApi: the inline [use] below touches it. */
+    @PublishedApi
+    internal val pool: HikariDataSource,
+    val dialect: DbDialect,
+) {
+
+    /**
+     * Inline, so the store's non-local returns inside `use { }` work like Kotlin's own
+     * `Closeable.use`. The pool must be exposed through the published-API mechanism for
+     * the same reason.
+     */
+    inline fun <T> use(block: (Connection) -> T): T = pool.connection.use(block)
+
+    fun close() {
+        pool.close()
+    }
+
+    inline fun <T> transaction(block: (Connection) -> T): T = use { connection ->
+        val previous = connection.autoCommit
+        connection.autoCommit = false
+        try {
+            val result = block(connection)
+            connection.commit()
+            result
+        } catch (throwable: Throwable) {
+            connection.rollback()
+            throw throwable
+        } finally {
+            connection.autoCommit = previous
+        }
+    }
+
+    /** The row id an INSERT just produced, per dialect. Only valid right after that insert. */
+    fun lastId(connection: Connection): Long {
+        val sql = when (dialect) {
+            DbDialect.SQLITE -> "SELECT last_insert_rowid()"
+            DbDialect.POSTGRES -> "SELECT lastval()"
+        }
+        connection.prepareStatement(sql).use { it.executeQuery().use { rows ->
+            if (!rows.next()) throw IllegalStateException("no generated id available")
+            return rows.getLong(1)
+        } }
+    }
+
+    companion object {
+
+        /**
+         * Environment resolution, called by `serve` and by the admin CLI:
+         * `LACIA_DB_URL` (a `jdbc:postgresql://…` URL) means PostgreSQL;
+         * `LACIA_DB_PATH` (a file) means SQLite; neither set returns null, which is the
+         * personal single-token mode with no accounts at all.
+         */
+        fun forEnv(): Db? {
+            val url = System.getenv("LACIA_DB_URL")?.trim().orEmpty()
+            val path = System.getenv("LACIA_DB_PATH")?.trim().orEmpty()
+            return when {
+                url.isNotEmpty() -> postgres(
+                    url,
+                    System.getenv("LACIA_DB_USER") ?: "",
+                    System.getenv("LACIA_DB_PASSWORD") ?: "",
+                )
+                path.isNotEmpty() -> sqlite(Path.of(path))
+                else -> null
+            }
+        }
+
+        fun sqlite(path: Path): Db {
+            val config = HikariConfig().apply {
+                jdbcUrl = "jdbc:sqlite:${path.toAbsolutePath()}"
+                // One connection: a personal instance serializes anyway, and it sidesteps
+                // write-lock contention entirely. WAL keeps the data safe anyway.
+                maximumPoolSize = 1
+            }
+            return open(DbDialect.SQLITE, config)
+        }
+
+        fun postgres(url: String, user: String, password: String): Db {
+            val config = HikariConfig().apply {
+                this.jdbcUrl = url
+                this.username = user
+                this.password = password
+                maximumPoolSize = 8
+            }
+            return open(DbDialect.POSTGRES, config)
+        }
+
+        private fun open(dialect: DbDialect, config: HikariConfig): Db {
+            if (dialect == DbDialect.SQLITE) SqliteNative.pointLoaderAtExtractedNative()
+            val pool = HikariDataSource(config)
+            val source = Db(pool, dialect)
+            val schema = if (dialect == DbDialect.SQLITE) SqliteSchema.STATEMENTS else PostgresSchema.STATEMENTS
+            source.use { connection ->
+                connection.createStatement().use { statement ->
+                    schema.forEach { sql -> statement.execute(sql) }
+                }
+            }
+            return source
+        }
+    }
+}
+
+private object SqliteNative {
+    @Volatile
+    private var attempted = false
+
+    /**
+     * Xerial's loader extracts the native into `java.io.tmpdir` and `System.load`s it —
+     * which breaks outright on this machine, because `/tmp` is mounted `noexec`
+     * (`NativeLibraryNotFoundException` with the native plainly on the classpath, and a
+     * follow-up `_open_utf8` link error on later connections in the same JVM). The
+     * loader honors an explicit `org.sqlite.lib.path`, so the library is extracted once
+     * into the user's home (a location that executes — the JDKs under it run), keyed by
+     * the library's own SHA-256 so a driver upgrade replaces the file, and the property
+     * points the driver at it. A caller's own setting wins; non-x86_64 platforms skip
+     * and fall back to the driver's usual behavior.
+     */
+    fun pointLoaderAtExtractedNative() {
+        if (attempted || System.getProperty("org.sqlite.lib.path") != null) return
+        attempted = true
+        val resource = "org/sqlite/native/Linux/x86_64/libsqlitejdbc.so"
+        val bytes = Db::class.java.classLoader.getResourceAsStream(resource)?.use { it.readAllBytes() } ?: return
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }.take(16)
+        val dir = Path.of(System.getProperty("user.home"), ".lacia", "native-cache", "sqlite-$digest")
+        try {
+            Files.createDirectories(dir)
+            val target = dir.resolve("libsqlitejdbc.so")
+            if (!Files.exists(target) || Files.size(target) != bytes.size.toLong() || !Files.isExecutable(target)) {
+                val part = dir.resolve("libsqlitejdbc.so.part-${ProcessHandle.current().pid()}")
+                Files.write(part, bytes)
+                // The loader's candidate check requires the library executable.
+                Files.setPosixFilePermissions(part, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"))
+                Files.move(part, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            }
+            System.setProperty("org.sqlite.lib.path", dir.toString())
+            System.setProperty("org.sqlite.lib.name", "libsqlitejdbc.so")
+        } catch (io: Throwable) {
+            System.err.println("sqlite native bootstrap fell back to the driver's own loader: ${io.message}")
+        }
+    }
+}
+
+private object SqliteSchema {
+    val STATEMENTS = listOf(
+        "PRAGMA journal_mode=WAL",
+        """
+        CREATE TABLE IF NOT EXISTS users (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          email TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active',
+          created_at TEXT NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS pairing_codes (
+          code_hash TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          used_at TEXT
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS devices (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          name TEXT NOT NULL,
+          platform TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'active',
+          last_seen_at TEXT,
+          created_at TEXT NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS device_tokens (
+          token_hash TEXT PRIMARY KEY,
+          device_id INTEGER NOT NULL REFERENCES devices(id),
+          scopes TEXT NOT NULL DEFAULT 'agent:decide agent:self',
+          created_at TEXT NOT NULL,
+          revoked_at TEXT
+        )
+        """.trimIndent(),
+    )
+}
+
+private object PostgresSchema {
+    val STATEMENTS = listOf(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+          id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          email TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active',
+          created_at TEXT NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS pairing_codes (
+          code_hash TEXT PRIMARY KEY,
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          used_at TEXT
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS devices (
+          id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          name TEXT NOT NULL,
+          platform TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'active',
+          last_seen_at TEXT,
+          created_at TEXT NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS device_tokens (
+          token_hash TEXT PRIMARY KEY,
+          device_id BIGINT NOT NULL REFERENCES devices(id),
+          scopes TEXT NOT NULL DEFAULT 'agent:decide agent:self',
+          created_at TEXT NOT NULL,
+          revoked_at TEXT
+        )
+        """.trimIndent(),
+    )
+}
