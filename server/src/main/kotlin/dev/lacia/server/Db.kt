@@ -228,6 +228,27 @@ private object SqliteSchema {
           expires_at TEXT NOT NULL
         )
         """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS subscriptions (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id),
+          plan TEXT NOT NULL DEFAULT 'default',
+          status TEXT NOT NULL DEFAULT 'active',
+          period_start TEXT,
+          period_end TEXT
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS episode_steps (
+          episode_id TEXT NOT NULL,
+          step INTEGER NOT NULL,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          device_id INTEGER NOT NULL REFERENCES devices(id),
+          request_id TEXT NOT NULL,
+          outcome TEXT NOT NULL,
+          at TEXT NOT NULL,
+          PRIMARY KEY (episode_id, step)
+        )
+        """.trimIndent(),
     )
 }
 
@@ -293,6 +314,27 @@ private object PostgresSchema {
           user_id BIGINT NOT NULL REFERENCES users(id),
           created_at TEXT NOT NULL,
           expires_at TEXT NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS subscriptions (
+          user_id BIGINT PRIMARY KEY REFERENCES users(id),
+          plan TEXT NOT NULL DEFAULT 'default',
+          status TEXT NOT NULL DEFAULT 'active',
+          period_start TEXT,
+          period_end TEXT
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS episode_steps (
+          episode_id TEXT NOT NULL,
+          step BIGINT NOT NULL,
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          device_id BIGINT NOT NULL REFERENCES devices(id),
+          request_id TEXT NOT NULL,
+          outcome TEXT NOT NULL,
+          at TEXT NOT NULL,
+          PRIMARY KEY (episode_id, step)
         )
         """.trimIndent(),
     )

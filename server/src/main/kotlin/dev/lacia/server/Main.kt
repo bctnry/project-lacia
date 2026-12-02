@@ -28,13 +28,21 @@ fun main(args: Array<String>) {
             val raw = adminArg(command, args, 1)
             println(if (accounts.revokeDeviceToken(raw)) "token revoked" else "no such token (never issued, or already revoked)")
         }
+        "set-subscription" -> admin { accounts ->
+            val status = args.getOrNull(2)?.takeIf { it.isNotBlank() } ?: run {
+                System.err.println("set-subscription needs <email> <status>")
+                kotlin.system.exitProcess(2)
+                ""
+            }
+            println(if (accounts.setSubscription(adminArg(command, args, 1), status)) "subscription set to $status" else "no subscription row (a user without one heals on next use)")
+        }
         "list-users" -> admin { accounts -> accounts.listUsers().forEach { println(it) } }
         "list-devices" -> admin { accounts -> accounts.listDevices(adminArg(command, args, 1)).forEach { println(it) } }
         else -> {
             System.err.println(
                 "unknown command: $command — serve (default), add-user <email> [password], " +
                     "pair-code <email>, device-token <email> [name], revoke-device <token>, " +
-                    "list-users, list-devices <email>",
+                    "set-subscription <email> <active|paused>, list-users, list-devices <email>",
             )
             kotlin.system.exitProcess(2)
         }
@@ -97,6 +105,7 @@ private fun serve() {
         modelDescription = EpisodeStepRecord.modelDescription(model, baseUrl),
         modelName = model,
         accounts = accounts,
+        signupsOpen = System.getenv("LACIA_SIGNUP_OPEN") != "false",
     ).start()
     println(
         "decide v1 listening on :$port" +

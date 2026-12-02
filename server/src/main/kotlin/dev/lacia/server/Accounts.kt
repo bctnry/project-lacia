@@ -113,13 +113,19 @@ class AccountsStore(private val data: Db) {
                 }
                 throw conflict
             }
-            connection.prepareStatement("SELECT id FROM users WHERE email = ?").use {
+            val userId = connection.prepareStatement("SELECT id FROM users WHERE email = ?").use {
                 it.setString(1, normalized)
                 it.executeQuery().use { rows ->
                     if (!rows.next()) throw AccountsException("insert vanished")
-                    return rows.getLong(1)
+                    rows.getLong(1)
                 }
             }
+            // The subscription stub seeds the default plan with the account.
+            connection.prepareStatement("INSERT INTO subscriptions(user_id, plan, status, period_start, period_end) VALUES (?, 'default', 'active', NULL, NULL)").use {
+                it.setLong(1, userId)
+                it.executeUpdate()
+            }
+            return userId
         }
     }
 
@@ -321,6 +327,168 @@ class AccountsStore(private val data: Db) {
         connection.prepareStatement("SELECT email FROM users WHERE id = ?").use {
             it.setLong(1, userId)
             it.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+        }
+    }
+
+    fun episodeIdsOfUser(userId: Long): List<String> = data.use { connection ->
+        connection.prepareStatement("SELECT DISTINCT episode_id FROM episode_steps WHERE user_id = ?").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows ->
+                val out = ArrayList<String>()
+                while (rows.next()) out.add(rows.getString(1))
+                out
+            }
+        }
+    }
+
+    // ---- Subscriptions: the stub ---------------------------------------------
+    // A row per user seeded at creation (plan "default", status "active") and
+    // self-healed on read for pre-existing users, so the decide path's enforcement
+    // point is real from today while billing integration (plans, invoices, a
+    // payment provider) stays out of it. Deny = paused or deleted.
+
+    private fun healSubscription(connection: java.sql.Connection, userId: Long) {
+        connection.prepareStatement("SELECT status FROM subscriptions WHERE user_id = ?").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows -> if (rows.next()) return }
+        }
+        // Self-heal: seed the default plan for users created before this table existed.
+        connection.prepareStatement("INSERT INTO subscriptions(user_id, plan, status, period_start, period_end) VALUES (?, 'default', 'active', NULL, NULL)").use {
+            it.setLong(1, userId)
+            it.executeUpdate()
+        }
+    }
+
+    fun subscriptionAllowsDecide(userId: Long): Boolean = data.use { connection ->
+        healSubscription(connection, userId)
+        connection.prepareStatement("SELECT status FROM subscriptions WHERE user_id = ?").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows ->
+                if (!rows.next()) throw AccountsException("subscription heal did not stick")
+                rows.getString(1) == "active"
+            }
+        }
+    }
+
+    fun setSubscription(email: String, status: String): Boolean {
+        require(status in setOf("active", "paused")) { "status is active or paused in the stub" }
+        val userId = idByEmail(email) ?: throw AccountsException("no such user: ${email.trim().lowercase()}")
+        return data.use { connection ->
+            connection.prepareStatement("UPDATE subscriptions SET status = ? WHERE user_id = ?").use {
+                it.setString(1, status)
+                it.setLong(2, userId)
+                it.executeUpdate() == 1
+            }
+        }
+    }
+
+    fun subscriptionInfo(userId: Long): Pair<String, String>? = data.use { connection ->
+        // Heal and read on ONE connection: with the SQLite pool of one, a nested
+        // acquisition deadlocks (see the pool's note on maximumPoolSize).
+        healSubscription(connection, userId)
+        connection.prepareStatement("SELECT plan, status FROM subscriptions WHERE user_id = ?").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows ->
+                if (rows.next()) rows.getString(1) to rows.getString(2) else null
+            }
+        }
+    }
+
+    // ---- Account deletion ------------------------------------------------------
+    // The user's rows go in one transaction, children before parents so the Postgres
+    // foreign keys stay on. Episode artifacts on disk are a handler concern (they need
+    // the logger); episode index rows for this user drop here.
+
+    public fun deleteAccount(userId: Long): Boolean = data.transaction { connection ->
+        connection.prepareStatement("DELETE FROM episode_steps WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM usage_records WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM device_tokens WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM devices WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM pairing_codes WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM sessions WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM subscriptions WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM users WHERE id = ?").use {
+            it.setLong(1, userId); it.executeUpdate() == 1
+        }
+    }
+
+    // ---- Step index for the episode artifacts the logger writes on disk --------
+    // Only store-backed decide calls are indexed (the personal seeded token belongs to
+    // nobody in the database); the rows are what makes episodes listable, exportable
+    // and deletable per user.
+
+    public fun indexEpisodeStep(
+        userId: Long,
+        deviceId: Long,
+        episodeId: String,
+        requestId: String,
+        step: Int,
+        outcome: String,
+    ) {
+        data.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO episode_steps(episode_id, step, user_id, device_id, request_id, outcome, at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+                    "ON CONFLICT (episode_id, step) DO NOTHING",
+            ).use {
+                it.setString(1, episodeId)
+                it.setInt(2, step)
+                it.setLong(3, userId)
+                it.setLong(4, deviceId)
+                it.setString(5, requestId)
+                it.setString(6, outcome)
+                it.setString(7, Secrets.now())
+                it.executeUpdate()
+            }
+        }
+    }
+
+    public fun episodesOfUser(userId: Long): List<String> = data.use { connection ->
+        connection.prepareStatement(
+            "SELECT episode_id, COUNT(*) AS steps, MIN(at) AS began, MAX(at) AS last_seen, MIN(outcome) AS any_outcome " +
+                "FROM episode_steps WHERE user_id = ? GROUP BY episode_id ORDER BY last_seen DESC",
+        ).use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows ->
+                val out = ArrayList<String>()
+                while (rows.next()) {
+                    out.add(
+                        "${rows.getString(1)} steps=${rows.getInt(2)} began=${rows.getString(3)} last=${rows.getString(4)} outcome=${rows.getString(5)}",
+                    )
+                }
+                out
+            }
+        }
+    }
+
+    /** Tenancy check before the logger touches the episode's files: did this user write it? */
+    public fun userOwnsEpisode(userId: Long, episodeId: String): Boolean = data.use { connection ->
+        connection.prepareStatement("SELECT 1 FROM episode_steps WHERE episode_id = ? AND user_id = ? LIMIT 1").use {
+            it.setString(1, episodeId)
+            it.setLong(2, userId)
+            it.executeQuery().use { rows -> rows.next() }
+        }
+    }
+
+    public fun dropEpisodeIndex(episodeId: String) {
+        data.use { connection ->
+            connection.prepareStatement("DELETE FROM episode_steps WHERE episode_id = ?").use {
+                it.setString(1, episodeId)
+                it.executeUpdate()
+            }
         }
     }
 

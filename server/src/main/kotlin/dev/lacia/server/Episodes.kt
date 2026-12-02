@@ -29,9 +29,48 @@ class EpisodeLogger(private val episodesDir: Path) {
 
     /** Lists the episode's step files in step order, for tests and the future dashboard. */
     fun episodeSteps(episodeId: String): List<Path> {
-        val dir = episodesDir.resolve(safePathComponent(episodeId).ifBlank { "unattributed" })
+        val dir = episodeDirectory(episodeId) ?: return emptyList()
         if (!Files.isDirectory(dir)) return emptyList()
         return Files.list(dir).use { stream -> stream.sorted().map { it }.toList() }
+    }
+
+    /** The episode's directory, or null when the id sanitizes to nothing. */
+    fun episodeDirectory(episodeId: String): Path? {
+        val safe = safePathComponent(episodeId).ifBlank { return null }
+        return episodesDir.resolve(safe)
+    }
+
+    /** Whether the episode's artifact directory exists. */
+    fun hasEpisode(episodeId: String): Boolean {
+        val dir = episodeDirectory(episodeId) ?: return false
+        return Files.isDirectory(dir)
+    }
+
+    /**
+     * Removes the episode's artifacts. Used only through deletion flows that verified
+     * tenancy at the store layer first.
+     */
+    fun deleteEpisode(episodeId: String): Boolean {
+        val dir = episodeDirectory(episodeId) ?: return false
+        if (!Files.isDirectory(dir)) return false
+        Files.walk(dir).use { stream -> stream.sorted(java.util.Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+        return true
+    }
+
+    /** The episode's artifact files as one zip; null when nothing is on disk to zip. */
+    fun zipEpisode(episodeId: String): ByteArray? {
+        val dir = episodeDirectory(episodeId) ?: return null
+        val steps = episodeSteps(episodeId)
+        if (steps.isEmpty()) return null
+        val output = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(output).use { zip ->
+            steps.forEach { file ->
+                zip.putNextEntry(java.util.zip.ZipEntry(dir.relativize(file).toString()))
+                file.toFile().inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+        return output.toByteArray()
     }
 
     companion object {

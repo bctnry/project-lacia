@@ -26,11 +26,20 @@ vault, 2d). The crypto layers are 2d. What it has:
   it reports them, byte sizes, outcome, model name. The seeded personal token meters
   nothing. This is the input the dashboard's usage table and any Phase 2c billing read.
 - **The dashboard console** (served at `/`, bundled in the jar): sign-in with the same
-  accounts (HttpOnly session cookie, `users`-backed), devices panel (list, revoke, new
-  pairing code), and a 14-day usage rollup. The JSON API lives under `/v1/dashboard/`
-  (`login`, `logout`, `me`, `devices`, `pair-code`, `revoke-device`, `usage`) and answers
-  `dashboardDisabled` when no database is configured. No webfonts: system Archivo/Plex
-  Mono stacks, matching the site's paper-and-ink palette.
+  accounts (HttpOnly session cookie, `users`-backed), self-service sign-up
+  (`LACIA_SIGNUP_OPEN`, default open), account deletion (confirm-gated; wipes devices,
+  tokens, sessions, pairing codes, usage, subscription and episode artifacts in one
+  transaction), devices panel (list, revoke, new pairing code), episodes list / purge /
+  zip-export (tenancy-checked against the step index), and a 14-day usage rollup. The
+  JSON API lives under `/v1/dashboard/`; no webfonts — system Archivo/Plex Mono stacks,
+  matching the site's paper-and-ink palette.
+- **The subscription stub** (`subscriptions`): a row per user seeded at creation
+  (plan `default`, status `active`) and self-healed on read for pre-existing users.
+  The decide path enforces it — a paused owner answers 402 `quota` — and the admin CLI's
+  `set-subscription <email> <active|paused>` is the control. Billing integration, real
+  plan definitions and the payment provider are the Phase 2c decision still open
+  (open decision 5: pooled vs BYO vs both); this stub exists so the enforcement point,
+  the metering input and the code path around them are all real today.
 - The interim engine: the app loop's prompt (byte-identical, extracted; see
   `InterimSystemPrompt.kt`), a non-streaming OpenAI-compatible model call with the app's
   retry semantics (3 attempts, 600 ms / 1 500 ms, status errors never retried), and the

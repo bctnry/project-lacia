@@ -23,6 +23,7 @@ class DecideServer(
     private val modelDescription: String? = null,
     private val modelName: String? = null,
     private val accounts: AccountsStore? = null,
+    private val signupsOpen: Boolean = true,
 ) {
 
     companion object {
@@ -112,6 +113,14 @@ class DecideServer(
                 respondError(exchange, 401, "auth")
                 return
             }
+            // The subscription stub's enforcement point (§5): a store-backed device whose
+            // owner lacks an active subscription answers 402 quota. Self-heals a missing
+            // row, so pre-stub users keep working.
+            val storeBacked = principal as? Principal.Device
+            if (storeBacked != null && accounts?.subscriptionAllowsDecide(storeBacked.auth.userId) == false) {
+                respondError(exchange, 402, "quota")
+                return
+            }
             val bodyBytes = exchange.requestBody.readBytes()
             requestBytesIn = bodyBytes.size.toLong()
             val parsed = parseDecideRequest(bodyBytes.toString(Charsets.UTF_8))
@@ -131,16 +140,30 @@ class DecideServer(
             log(parsed, engineTrace, decided, outcome = "ok", detail = null, errorClass = null, handlerStart = handlerStart)
             // Usage metering, the billing input (§5): only for store-backed devices; the
             // seeded personal token has no user to meter. Also precedes the response.
-            val principalMetered = principal as? Principal.Device
-            if (principalMetered != null) {
+            if (storeBacked != null) {
                 meterUsage(
-                    principalMetered.auth,
+                    storeBacked.auth,
                     parsed,
                     engineTrace,
                     outcome = "ok",
                     requestBytesIn = requestBytesIn,
                     responseBytesOut = responseBytes.size.toLong(),
                 )
+                // The step index for the episode artifacts (tenancy for purge/export).
+                if (episodeLogger != null) {
+                    try {
+                        accounts?.indexEpisodeStep(
+                            userId = storeBacked.auth.userId,
+                            deviceId = storeBacked.auth.deviceId,
+                            episodeId = parsed.episodeId.ifBlank { parsed.requestId },
+                            requestId = parsed.requestId,
+                            step = parsed.step,
+                            outcome = "ok",
+                        )
+                    } catch (io: Throwable) {
+                        System.err.println("episode indexing failed: ${io.message}")
+                    }
+                }
             }
             sendBytes(exchange, 200, responseBytes)
         } catch (bad: InvalidRequest) {
@@ -149,12 +172,14 @@ class DecideServer(
             respondError(exchange, 400, "invalidRequest")
         } catch (unreachable: DecideError.ModelUnreachable) {
             log(request, engineTrace, null, outcome = "modelUnreachable", detail = engineTrace?.detail, errorClass = "modelUnreachable", handlerStart = handlerStart)
-            meterOnFailure(principal, request, engineTrace, requestBytesIn, errorClass = "modelUnreachable")
+            val storeBackedFail = principal as? Principal.Device
+            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, errorClass = "modelUnreachable")
             respondError(exchange, 502, "modelUnreachable")
         } catch (modelError: DecideError.ModelError) {
             // The record precedes the response bytes, exactly like the success path.
             log(request, engineTrace, null, outcome = "modelError", detail = engineTrace?.detail, errorClass = "modelError", handlerStart = handlerStart)
-            meterOnFailure(principal, request, engineTrace, requestBytesIn, errorClass = "modelError")
+            val storeBackedFail = principal as? Principal.Device
+            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, errorClass = "modelError")
             val body = JSONObject()
                 .put("error", JSONObject().put("class", "modelError").put("hadImage", modelError.hadImage))
             respond(exchange, 502, body)
@@ -162,7 +187,8 @@ class DecideServer(
             // A bug, not a model condition: say so rather than reclassifying into an
             // error class that would make the client retry or distrust its key.
             log(request, engineTrace, null, outcome = "serverError", detail = throwable.message?.take(200), errorClass = "serverError", handlerStart = handlerStart)
-            meterOnFailure(principal, request, engineTrace, requestBytesIn, errorClass = "serverError")
+            val storeBackedFail = principal as? Principal.Device
+            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, errorClass = "serverError")
             respondError(exchange, 500, "serverError")
             throwable.printStackTrace()
         } finally {
@@ -200,16 +226,14 @@ class DecideServer(
     }
 
     private fun meterOnFailure(
-        principal: Principal?,
+        auth: DeviceAuth?,
         request: DecideRequest?,
         engineTrace: EngineTrace?,
         requestBytesIn: Long,
         errorClass: String,
     ) {
-        val metered = principal as? Principal.Device
-        val parsed = request
-        if (metered != null && parsed != null) {
-            meterUsage(metered.auth, parsed, engineTrace, outcome = errorClass, requestBytesIn = requestBytesIn, responseBytesOut = 0)
+        if (auth != null && request != null) {
+            meterUsage(auth, request, engineTrace, outcome = errorClass, requestBytesIn = requestBytesIn, responseBytesOut = 0)
         }
     }
 
@@ -299,8 +323,17 @@ class DecideServer(
             when (exchange.requestURI.path.removePrefix("/v1/dashboard")) {
                 "/login" -> dashboardLogin(exchange, store)
                 "/logout" -> dashboardLogout(exchange, store)
+                "/signup" -> dashboardSignup(exchange, store)
+                "/delete-account" -> dashboardDeleteAccount(exchange, store)
                 "/me" -> dashboardScoped(exchange, store) { _, user, _ ->
-                    JSONObject().put("email", store.emailById(user) ?: "")
+                    val subscription = store.subscriptionInfo(user)
+                    JSONObject()
+                        .put("email", store.emailById(user) ?: "")
+                        .put(
+                            "subscription",
+                            if (subscription == null) JSONObject.NULL
+                            else JSONObject().put("plan", subscription.first).put("status", subscription.second),
+                        )
                 }
                 "/devices" -> dashboardScoped(exchange, store) { _, user, _ ->
                     JSONObject().put("devices", JSONArray(store.devicesOf(user)))
@@ -311,6 +344,64 @@ class DecideServer(
                 "/revoke-device" -> dashboardScoped(exchange, store, method = "POST", withBody = true) { _, user, body ->
                     val deviceId = body?.optLongOrNull("deviceId") ?: -1L
                     JSONObject().put("revoked", store.revokeDevice(user, deviceId))
+                }
+                "/episodes" -> dashboardScoped(exchange, store) { _, user, _ ->
+                    val rows = JSONArray()
+                    store.episodesOfUser(user).forEach { line -> rows.put(line) }
+                    JSONObject().put("episodes", rows)
+                }
+                "/episodes/purge" -> {
+                    if (exchange.requestMethod != "POST") {
+                        respondError(exchange, 405, "invalidRequest")
+                        return
+                    }
+                    val session = sessionFrom(exchange)
+                    val userId = session?.let { store.userBySession(it) } ?: run {
+                        respondError(exchange, 401, "auth")
+                        return
+                    }
+                    val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+                    val episodeId = body?.optString("episodeId")?.trim().orEmpty()
+                    if (episodeId.isEmpty()) {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    if (!store.userOwnsEpisode(userId, episodeId)) {
+                        respondError(exchange, 404, "invalidRequest")
+                        return
+                    }
+                    store.dropEpisodeIndex(episodeId)
+                    respond(exchange, 200, JSONObject().put("purged", episodeLogger?.deleteEpisode(episodeId) ?: false))
+                }
+                "/episodes/export" -> {
+                    // The one dashboard response that is not JSON: the episode's artifact
+                    // files as a zip, after a tenancy check against the step index.
+                    if (exchange.requestMethod != "GET") {
+                        respondError(exchange, 405, "invalidRequest")
+                        return@handleDashboard
+                    }
+                    val session = sessionFrom(exchange)
+                    val userId = session?.let { store.userBySession(it) } ?: run {
+                        respondError(exchange, 401, "auth")
+                        return@handleDashboard
+                    }
+                    val query = exchange.requestURI.rawQuery?.let { raw ->
+                        raw.split('&').filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
+                    } ?: emptyMap()
+                    val episodeId = query["episodeId"]?.trim().orEmpty()
+                    if (episodeId.isEmpty() || !store.userOwnsEpisode(userId, episodeId)) {
+                        respondError(exchange, 404, "invalidRequest")
+                        return@handleDashboard
+                    }
+                    val zip = episodeLogger?.zipEpisode(episodeId)
+                    if (zip == null) {
+                        respondError(exchange, 404, "invalidRequest")
+                        return@handleDashboard
+                    }
+                    exchange.responseHeaders.set("Content-Type", "application/zip")
+                    exchange.responseHeaders.set("Content-Disposition", "attachment; filename=\"episode.zip\"")
+                    exchange.sendResponseHeaders(200, zip.size.toLong())
+                    exchange.responseBody.use { it.write(zip) }
                 }
                 "/usage" -> dashboardScoped(exchange, store) { query, user, _ ->
                     val days = query["days"]?.toIntOrNull()?.coerceIn(1, 90) ?: 7
@@ -357,6 +448,70 @@ class DecideServer(
             "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax",
         )
         respond(exchange, 200, JSONObject().put("email", email.trim().lowercase()))
+    }
+
+    private fun dashboardSignup(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        if (!signupsOpen) {
+            respondError(exchange, 403, "signupClosed")
+            return
+        }
+        val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        val email = body?.optString("email")?.trim().orEmpty()
+        val password = body?.optString("password") ?: ""
+        if (email.isEmpty() || password.isEmpty()) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        val userId = try {
+            store.createUser(email, password, email)
+        } catch (taken: AccountsException) {
+            if (taken.message?.contains("already registered", ignoreCase = true) == true) {
+                respond(exchange, 403, JSONObject().put("error", JSONObject().put("class", "emailTaken")))
+            } else {
+                respond(exchange, 400, JSONObject().put("error", JSONObject().put("class", "invalidRequest")))
+            }
+            return
+        }
+        val session = store.createSession(userId)
+        exchange.responseHeaders.add("Set-Cookie", "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax")
+        respond(exchange, 200, JSONObject().put("email", email.trim().lowercase()))
+    }
+
+    /**
+     * Account deletion (the dashboard's job 1): every owned row goes in one store
+     * transaction, the session is ended, and the episode artifacts the user's device
+     * tokens wrote are removed best-effort afterwards.
+     */
+    private fun dashboardDeleteAccount(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val session = sessionFrom(exchange)
+        val userId = session?.let { store.userBySession(it) } ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        if (body?.optBoolean("confirm") != true) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        // The episode artifacts first (they need the still-alive index), then the rows.
+        val episodeIds = store.episodeIdsOfUser(userId)
+        val deleted = store.deleteAccount(userId)
+        if (!deleted) {
+            respondError(exchange, 500, "serverError")
+            return
+        }
+        episodeIds.forEach { runCatching { episodeLogger?.deleteEpisode(it) } }
+        store.endSession(session)
+        exchange.responseHeaders.add("Set-Cookie", "$SESSION_COOKIE=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax")
+        respond(exchange, 200, JSONObject().put("deleted", true))
     }
 
     private fun dashboardLogout(exchange: HttpExchange, store: AccountsStore) {

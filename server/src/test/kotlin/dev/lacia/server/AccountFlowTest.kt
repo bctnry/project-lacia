@@ -60,6 +60,91 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `the subscription stub gates decide and self-heals pre-stub users`() {
+        val email = "subscribed@example.com"
+        accounts.createUser(email, "a-long-password", "S")
+        val server = startDecideServer()
+        val port = server.address.port
+        val code = accounts.issuePairingCode(email)
+        val deviceToken = JSONObject(
+            TestHttp.post(port, "/v1/pair", JSONObject().put("code", code).put("name", "phone").toString()).body(),
+        ).getString("deviceToken")
+
+        // Creation seeds the default plan; deciding is allowed and meters.
+        assertEquals(200, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
+
+        // The stub's control: paused owners are refused at the decide gate (402 quota)…
+        assertTrue(accounts.setSubscription(email, "paused"))
+        val paused = TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken)
+        assertEquals(402, paused.statusCode())
+        assertEquals("quota", TestHttp.errorClass(paused))
+
+        // …and active again lets work continue.
+        assertTrue(accounts.setSubscription(email, "active"))
+        assertEquals(200, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
+    }
+
+    @Test
+    fun `self-service signup opens a working account and honours the closed switch`() {
+        val server = startDecideServer()
+        val port = server.address.port
+        val signup = TestHttp.post(
+            port, "/v1/dashboard/signup",
+            JSONObject().put("email", "selfserve@example.com").put("password", "a-long-password").toString(),
+        )
+        assertEquals(200, signup.statusCode())
+        val cookie = signup.headers().allValues("set-cookie").firstOrNull { it.startsWith("lacia_session=") }!!
+            .split(';').first().substringAfter('=')
+        assertEquals("selfserve@example.com", JSONObject(TestHttp.get(port, "/v1/dashboard/me", cookie = cookie).body()).getString("email"))
+
+        // Duplicate email: refused explicitly, not with a generic error.
+        assertEquals(403, TestHttp.post(
+            port, "/v1/dashboard/signup",
+            JSONObject().put("email", "selfserve@example.com").put("password", "other password").toString(),
+        ).statusCode())
+
+        // A deployment can close signups; the switch answers signupClosed.
+        server.stop(0)
+        val closed = startDecideServer(signupsOpen = false)
+        val response = TestHttp.post(
+            closed.address.port, "/v1/dashboard/signup",
+            JSONObject().put("email", "later@example.com").put("password", "a-long-password").toString(),
+        )
+        assertEquals(403, response.statusCode())
+        assertEquals("signupClosed", TestHttp.errorClass(response))
+    }
+
+    @Test
+    fun `account deletion wipes rows, artifacts, and the token's access`() {
+        val email = "gone@example.com"
+        accounts.createUser(email, "a-long-password", "Gone")
+        val logger = EpisodeLogger(tmp.root.toPath())
+        val server = startDecideServer(episodeLogger = logger)
+        val port = server.address.port
+
+        val login = TestHttp.post(port, "/v1/dashboard/login", JSONObject().put("email", email).put("password", "a-long-password").toString())
+        val cookie = login.headers().allValues("set-cookie").firstOrNull { it.startsWith("lacia_session=") }!!
+            .split(';').first().substringAfter('=')
+        val code = JSONObject(TestHttp.post(port, "/v1/dashboard/pair-code", "", cookie = cookie).body()).getString("code")
+        val deviceToken = JSONObject(
+            TestHttp.post(port, "/v1/pair", JSONObject().put("code", code).put("name", "doomed phone").toString()).body(),
+        ).getString("deviceToken")
+
+        // One deciding step, so an episode index and an artifact exist.
+        assertEquals(200, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
+        assertTrue(logger.hasEpisode("acct-001"))
+
+        // Deletion is confirm-gated, then rows, access and artifacts go.
+        assertEquals(400, TestHttp.post(port, "/v1/dashboard/delete-account", "", cookie = cookie).statusCode())
+        assertEquals(200, TestHttp.post(port, "/v1/dashboard/delete-account", JSONObject().put("confirm", true).toString(), cookie = cookie).statusCode())
+
+        assertEquals(401, TestHttp.post(port, "/v1/dashboard/login", JSONObject().put("email", email).put("password", "a-long-password").toString()).statusCode())
+        assertEquals(401, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
+        assertFalse(logger.hasEpisode("acct-001"))
+        assertTrue(accounts.episodeIdsOfUser(userId = -1).isEmpty())
+    }
+
+    @Test
     fun `pairing issues, redeems once, authenticates, and revokes`() {
         val email = "driver@example.com"
         accounts.createUser(email, "a-long-password", "Driver")
@@ -208,12 +293,19 @@ class AccountFlowTest {
             ModelReply(content = reply, promptTokens = 11, completionTokens = 7)
     }
 
-    private fun startDecideServer(withAccounts: Boolean = true): com.sun.net.httpserver.HttpServer =
+    private fun startDecideServer(
+        withAccounts: Boolean = true,
+        signupsOpen: Boolean = true,
+        episodeLogger: EpisodeLogger? = null,
+    ): com.sun.net.httpserver.HttpServer =
         DecideServer(
             port = 0,
             token = "",
             engine = ModelDecideEngine(StubModelClient("{\"action\":\"home\"}")),
+            episodeLogger = episodeLogger,
+            modelName = "stub-model",
             accounts = if (withAccounts) accounts else null,
+            signupsOpen = signupsOpen,
         ).start().also { server = it }
 
     private fun decideBody(): String = JSONObject()
