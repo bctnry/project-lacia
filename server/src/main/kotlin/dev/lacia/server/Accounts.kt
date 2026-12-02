@@ -15,12 +15,18 @@ data class DeviceGrant(
     val deviceId: Long,
     val deviceToken: String,
     val scopes: List<String>,
+    /** The per-device Layer A keypair's public half, for sealing transit payload keys. */
+    val layerAPublic: ByteArray?,
 )
 
 data class DeviceAuth(
     val deviceId: Long,
     val userId: Long,
     val scopes: List<String>,
+    /** Layer A: the server side of the device's transit sealing pair, raw 32 bytes. */
+    val layerAPrivateRaw: ByteArray?,
+    /** Layer B: the device's artifact-sealing public half, raw 32 bytes — server never holds the private. */
+    val layerBPubRaw: ByteArray?,
 )
 
 /**
@@ -165,9 +171,11 @@ class AccountsStore(private val data: Db) {
     /**
      * Single-use redemption: the consumed check runs in the same transaction as the
      * update, so two devices presenting the same code at once get one grant and one
-     * rejection, whatever the dialect's write interleaving does.
+     * rejection, whatever the dialect's write interleaving does. Pairing also generates
+     * the Layer A per-device sealing keypair (server holds the private half) and stores
+     * the device's Layer B public half when the client brought one.
      */
-    fun redeemPairingCode(code: String, deviceName: String, platform: String): DeviceGrant = data.transaction { connection ->
+    fun redeemPairingCode(code: String, deviceName: String, platform: String, layerBPubRaw: ByteArray? = null): DeviceGrant = data.transaction { connection ->
         val codeHash = Secrets.sha256Hex(code)
         connection.prepareStatement("SELECT user_id, expires_at, used_at FROM pairing_codes WHERE code_hash = ?").use {
             it.setString(1, codeHash)
@@ -187,13 +195,13 @@ class AccountsStore(private val data: Db) {
             it.setString(1, codeHash)
             it.executeQuery().use { rows -> if (!rows.next()) throw AccountsException("pairing code is invalid, expired or already used"); rows.getLong(1) }
         }
-        grant(deviceName, platform, userId, connection)
+        grant(deviceName, platform, userId, connection, layerBPubRaw)
     }
 
     /** Admin-issued token for harnesses and CLIs: a device is registered without pairing. */
     fun issueDeviceToken(email: String, deviceName: String, platform: String = "cli"): DeviceGrant {
         val userId = idByEmail(email) ?: throw AccountsException("no such user: ${email.trim().lowercase()}")
-        return data.transaction { connection -> grant(deviceName, platform, userId, connection) }
+        return data.transaction { connection -> grant(deviceName, platform, userId, connection, layerBPubRaw = null) }
     }
 
     /** Revocation takes the raw token; the token's hash is all the store ever held. */
@@ -543,12 +551,12 @@ class AccountsStore(private val data: Db) {
 
     /**
      * Token verification on the decide path: hash lookup, then device and revocation
-     * state, then a last_seen touch. The write rides the same connection; at personal
-     * and early-hosted scale it is free, and it is what the dashboard's device list reads.
+     * state, then a last_seen touch. Layer A's private half and Layer B's public half
+     * ride along — the transit envelope and the artifact sealing both need them.
      */
     fun authenticateDeviceToken(token: String, scope: String): DeviceAuth? = data.use { connection ->
         connection.prepareStatement(
-            "SELECT d.id, d.user_id, d.status, t.scopes, t.revoked_at FROM device_tokens t JOIN devices d ON t.device_id = d.id WHERE t.token_hash = ?",
+            "SELECT d.id, d.user_id, d.status, t.scopes, t.revoked_at, d.layer_a_private, d.layer_b_pub FROM device_tokens t JOIN devices d ON t.device_id = d.id WHERE t.token_hash = ?",
         ).use {
             it.setString(1, Secrets.sha256Hex(token))
             it.executeQuery().use { rows ->
@@ -557,7 +565,13 @@ class AccountsStore(private val data: Db) {
                 if (scope !in scopes) return null
                 if (rows.getString(5) != null) return null
                 if (rows.getString(3) != "active") return null
-                val auth = DeviceAuth(deviceId = rows.getLong(1), userId = rows.getLong(2), scopes = scopes)
+                val auth = DeviceAuth(
+                    deviceId = rows.getLong(1),
+                    userId = rows.getLong(2),
+                    scopes = scopes,
+                    layerAPrivateRaw = rows.getString(6)?.let { raw -> Base64.getUrlDecoder().decode(raw) },
+                    layerBPubRaw = rows.getString(7)?.let { raw -> Base64.getUrlDecoder().decode(raw) },
+                )
                 connection.prepareStatement("UPDATE devices SET last_seen_at = ? WHERE id = ?").use { seen ->
                     seen.setString(1, Secrets.now())
                     seen.setLong(2, auth.deviceId)
@@ -596,12 +610,22 @@ class AccountsStore(private val data: Db) {
         }
     }
 
-    private fun grant(deviceName: String, platform: String, userId: Long, connection: java.sql.Connection): DeviceGrant {
-        connection.prepareStatement("INSERT INTO devices(user_id, name, platform, status, created_at) VALUES (?, ?, ?, 'active', ?)").use {
+    private fun grant(
+        deviceName: String,
+        platform: String,
+        userId: Long,
+        connection: java.sql.Connection,
+        layerBPubRaw: ByteArray?,
+    ): DeviceGrant {
+        connection.prepareStatement(
+            "INSERT INTO devices(user_id, name, platform, status, created_at, layer_a_private, layer_b_pub) VALUES (?, ?, ?, 'active', ?, ?, ?)",
+        ).use {
             it.setLong(1, userId)
             it.setString(2, deviceName)
             it.setString(3, platform)
             it.setString(4, Secrets.now())
+            it.setString(5, Base64.getUrlEncoder().withoutPadding().encodeToString(X25519Keys.privateRaw(X25519Keys.generate().private)))
+            it.setString(6, layerBPubRaw?.let { raw -> Base64.getUrlEncoder().withoutPadding().encodeToString(raw) })
             it.executeUpdate()
         }
         val deviceId = data.lastId(connection)
@@ -613,7 +637,21 @@ class AccountsStore(private val data: Db) {
             it.setString(4, Secrets.now())
             it.executeUpdate()
         }
-        return DeviceGrant(deviceId = deviceId, deviceToken = token, scopes = listOf("agent:decide", "agent:self"))
+        // The Layer A public half travels back in the grant (the private half stays here);
+        // derived from the stored scalar, since that is all the row carries.
+        val layerAPubRaw: ByteArray = connection.prepareStatement("SELECT layer_a_private FROM devices WHERE id = ?").use { statement ->
+            statement.setLong(1, deviceId)
+            statement.executeQuery().use { rows ->
+                if (!rows.next()) throw AccountsException("device vanished")
+                X25519Keys.derivePublicFromPrivateRaw(Base64.getUrlDecoder().decode(rows.getString(1)))
+            }
+        }
+        return DeviceGrant(
+            deviceId = deviceId,
+            deviceToken = token,
+            scopes = listOf("agent:decide", "agent:self"),
+            layerAPublic = layerAPubRaw,
+        )
     }
 }
 

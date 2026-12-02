@@ -4,7 +4,9 @@ import org.json.JSONObject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.Instant
+import java.util.Base64
 
 /**
  * Server-side episode logging (HOSTED_LOOP_PLAN.md §4): one JSON file per decide call,
@@ -20,11 +22,23 @@ import java.time.Instant
  */
 class EpisodeLogger(private val episodesDir: Path) {
 
-    fun writeEpisodeStep(episodeId: String, requestId: String, step: Int, record: JSONObject) {
+    fun writeEpisodeStep(episodeId: String, requestId: String, step: Int, record: JSONObject, sealTo: ByteArray? = null) {
         val dir = episodesDir.resolve(safePathComponent(episodeId.ifBlank { requestId }).ifBlank { "unattributed" })
         val fileName = "step-%04d-%d.json".format(step, System.currentTimeMillis())
         Files.createDirectories(dir)
-        Files.write(dir.resolve(fileName), record.toString().toByteArray(Charsets.UTF_8))
+        val recordBytes = record.toString().toByteArray(Charsets.UTF_8)
+        if (sealTo == null) {
+            // plaintext diagnostics (opt-in via X-Lacia-Diagnostics) or devices that
+            // paired without a Layer B key: the artifact is readable as-is.
+            Files.write(dir.resolve(fileName), recordBytes)
+            return
+        }
+        // Layer B (§7): seal to the device's own key — the server writes ciphertext it
+        // cannot open, plus a per-step wrapped content key only the device can unwrap.
+        val dataKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        Files.write(dir.resolve(fileName), LayerCrypto.sealBody(dataKey, recordBytes).toByteArray(Charsets.UTF_8))
+        val wrapped = "v1:layerB:${Base64.getUrlEncoder().withoutPadding().encodeToString(LayerCrypto.seal(X25519Keys.publicFrom(sealTo), dataKey))}"
+        Files.write(dir.resolve("key-%04d.sealed".format(step)), wrapped.toByteArray(Charsets.UTF_8))
     }
 
     /** Lists the episode's step files in step order, for tests and the future dashboard. */

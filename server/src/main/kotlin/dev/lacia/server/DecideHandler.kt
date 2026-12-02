@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetSocketAddress
+import java.util.Base64
 import java.util.concurrent.Executors
 
 /**
@@ -136,7 +137,34 @@ class DecideServer(
             }
             val bodyBytes = exchange.requestBody.readBytes()
             requestBytesIn = bodyBytes.size.toLong()
-            val parsed = parseDecideRequest(bodyBytes.toString(Charsets.UTF_8))
+            val device = (principal as? Principal.Device)?.auth
+            // Layer A (§7): a sealed call's body is ciphertext; the transit key arrives
+            // wrapped to the device's Layer A pairing key and unwraps here, inside the
+            // decision process — the same "readable while processing" boundary as ever.
+            val envelopeHeader = exchange.requestHeaders.getFirst("X-Lacia-Envelope")
+            var contentKey: ByteArray? = null
+            var requestText = bodyBytes.toString(Charsets.UTF_8)
+            if (envelopeHeader == "v1") {
+                if (device == null || device.layerAPrivateRaw == null) {
+                    respondError(exchange, 400, "invalidRequest")
+                    return
+                }
+                val wrapped = exchange.requestHeaders.getFirst("X-Lacia-Key")
+                contentKey = try {
+                    if (wrapped.isNullOrBlank()) throw IllegalArgumentException("missing X-Lacia-Key")
+                    LayerCrypto.unseal(X25519Keys.privateFrom(device.layerAPrivateRaw!!), Base64.getUrlDecoder().decode(wrapped))
+                } catch (sealed: Throwable) {
+                    respondError(exchange, 400, "invalidRequest")
+                    return
+                }
+                requestText = try {
+                    LayerCrypto.openBody(contentKey, bodyBytes.toString(Charsets.UTF_8)).toString(Charsets.UTF_8)
+                } catch (sealed: Throwable) {
+                    respondError(exchange, 400, "invalidRequest")
+                    return
+                }
+            }
+            val parsed = parseDecideRequest(requestText)
             request = parsed
             val decided = resolvedEngine.decide(parsed) { engineTrace = it }
             val actions = JSONArray()
@@ -150,7 +178,17 @@ class DecideServer(
             val responseBytes = response.toString().toByteArray(Charsets.UTF_8)
             // The episode record precedes the response bytes: a client that has seen the
             // decision must also have its step recorded, with no scheduling luck involved.
-            log(parsed, engineTrace, decided, outcome = "ok", detail = null, errorClass = null, handlerStart = handlerStart)
+            val diagnosticsPlaintext = exchange.requestHeaders.getFirst("X-Lacia-Diagnostics") == "plaintext"
+            log(
+                parsed,
+                engineTrace,
+                decided,
+                outcome = "ok",
+                detail = null,
+                errorClass = null,
+                handlerStart = handlerStart,
+                sealTo = device?.layerBPubRaw?.takeIf { !diagnosticsPlaintext },
+            )
             // Usage metering, the billing input (§5): only for store-backed devices; the
             // seeded personal token has no user to meter. Also precedes the response.
             if (storeBacked != null) {
@@ -179,7 +217,12 @@ class DecideServer(
                     }
                 }
             }
-            sendBytes(exchange, 200, responseBytes)
+            val transitBytes = if (contentKey != null) {
+                LayerCrypto.sealBody(contentKey, responseBytes).toByteArray(Charsets.UTF_8)
+            } else {
+                responseBytes
+            }
+            sendBytes(exchange, 200, transitBytes)
         } catch (bad: InvalidRequest) {
             // Not logged: a shape-invalid request carries nothing trustworthy to group by,
             // and its fix belongs to the client, not to an episode history.
@@ -218,6 +261,7 @@ class DecideServer(
         detail: String?,
         errorClass: String?,
         handlerStart: Long,
+        sealTo: ByteArray? = null,
     ) {
         val logger = episodeLogger ?: return
         val parsed = request ?: return
@@ -232,7 +276,7 @@ class DecideServer(
                 modelDescription = modelDescription,
                 errorClass = errorClass,
             )
-            logger.writeEpisodeStep(episodeId = parsed.episodeId, requestId = parsed.requestId, step = parsed.step, record = record)
+            logger.writeEpisodeStep(episodeId = parsed.episodeId, requestId = parsed.requestId, step = parsed.step, record = record, sealTo = sealTo)
         } catch (io: Throwable) {
             // Logging must never fail a decide call; the step already answered the user.
             System.err.println("episode logging failed: ${io.message}")
@@ -304,14 +348,29 @@ class DecideServer(
                 respondError(exchange, 400, "invalidRequest")
                 return
             }
-            val grant = store.redeemPairingCode(code, name, platform)
+        val grant = store.redeemPairingCode(
+            code,
+            name,
+            platform,
+            layerBPubRaw = json?.optJSONObject("layerB")?.optString("pub")?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { Base64.getUrlDecoder().decode(raw) }.getOrNull()?.takeIf { it.size == 32 }
+            },
+        )
             respond(
                 exchange,
                 200,
                 JSONObject()
                     .put("deviceId", grant.deviceId)
                     .put("deviceToken", grant.deviceToken)
-                    .put("scopes", JSONArray(grant.scopes)),
+                    .put("scopes", JSONArray(grant.scopes))
+                    .put(
+                        "layerA",
+                        grant.layerAPublic?.let { raw ->
+                            JSONObject()
+                                .put("pub", Base64.getUrlEncoder().withoutPadding().encodeToString(raw))
+                                .put("curve", "x25519")
+                        } ?: JSONObject.NULL,
+                    ),
             )
         } catch (rejected: AccountsException) {
             respond(exchange, 403, JSONObject().put("error", JSONObject().put("class", "pairingRejected")))

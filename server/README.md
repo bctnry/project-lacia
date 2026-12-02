@@ -6,10 +6,10 @@ instead of calling language models itself. `HOSTED_LOOP_PLAN.md` §4 is the desi
 `contract/agent-decide/v1/spec.md` is the wire contract this serves.
 
 Status of this directory: the Phase 2a decision API, the 2b accounts skeleton, the 2c
-dashboard and subscription-stub work, and the first 2d piece (the Layer C credential
-vault). Remaining: billing integration on the subscription stub (open decision 5),
-episode-artifact encryption (Layer B), and the transit payload envelope (Layer A).
-What it has:
+dashboard and subscription-stub work, and the 2d crypto layers (A/B/C) — the server
+side of the plan's §7 table is complete. What remains is billing integration on the
+subscription stub (open decision 5) and the device side of the crypto layers (onboarding
+pairing in the app). What it has:
 
 - `POST /v1/agent/decide` — bearer-token auth, the stateless decide contract, error
   classes, a root `GET /` health line.
@@ -55,6 +55,13 @@ What it has:
 - The contract test: every fixture under `../contract/agent-decide/v1/fixtures/` runs
   through this real endpoint with the model stubbed — and now also asserts the step was
   logged verbatim.
+- **Layer A + Layer B** (§7, `KeyExchange.kt`): pairing publishes a per-device Layer A
+  public key and accepts the device's Layer B public key; a decide call may arrive as an
+  `X-Lacia-Envelope: v1` body (content key sealed in `X-Lacia-Key`) and the response is
+  sealed the same way — intermediaries see ciphertext only. Episode artifacts written for
+  a device with a Layer B key are sealed per-step to it (the server writes ciphertext it
+  cannot open); `X-Lacia-Diagnostics: plaintext` is the explicit per-request opt-out.
+  All JDK primitives (X25519 XDH, HKDF from HmacSHA256, AES-GCM).
 
 Dependencies note for the next person: sqlite-jdbc 3.54.x dropped the Linux/x86_64 native
 library from its main jar, so the catalog pins 3.47.1.0; bump only after checking the

@@ -118,7 +118,62 @@ class Db private constructor(
                     schema.forEach { sql -> statement.execute(sql) }
                 }
             }
+            source.migrate()
             return source
+        }
+    }
+
+    // ---- Schema migrations ------------------------------------------------------------
+    // The bootstrap above is only ever CREATE IF NOT EXISTS (v1, the first release).
+    // Anything after that arrives here as a numbered migration, applied once and stamped
+    // in schema_meta, with a dialect split where the SQL differs.
+
+    private val LATEST_SCHEMA_VERSION = 2
+
+    private fun migrate() {
+        val version = use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("CREATE TABLE IF NOT EXISTS schema_meta (version INTEGER NOT NULL)")
+                statement.executeQuery("SELECT version FROM schema_meta").use { rows ->
+                    if (rows.next()) rows.getInt(1) else {
+                        // No row yet: v1 tables exist, so stamp the bootstrap release.
+                        statement.execute("INSERT INTO schema_meta VALUES (1)")
+                        1
+                    }
+                }
+            }
+        }
+        if (version >= LATEST_SCHEMA_VERSION) return
+        use { connection ->
+            if (version < 2) applyMigration2(connection)
+        }
+        use { connection ->
+            connection.createStatement().use { it.execute("DELETE FROM schema_meta"); it.execute("INSERT INTO schema_meta VALUES ($LATEST_SCHEMA_VERSION)") }
+        }
+    }
+
+    private fun applyMigration2(connection: Connection) {
+        when (dialect) {
+            DbDialect.SQLITE -> {
+                val columns = mutableSetOf<String>()
+                connection.createStatement().use { statement ->
+                    statement.executeQuery("PRAGMA table_info(devices)").use { rows ->
+                        while (rows.next()) columns.add(rows.getString("name"))
+                    }
+                }
+                connection.createStatement().use { statement ->
+                    if ("layer_a_private" !in columns) statement.execute("ALTER TABLE devices ADD COLUMN layer_a_private TEXT")
+                    if ("layer_b_pub" !in columns) statement.execute("ALTER TABLE devices ADD COLUMN layer_b_pub TEXT")
+                }
+            }
+            DbDialect.POSTGRES -> {
+                connection.createStatement().use { statement ->
+                    // The device's Layer A private half (server-held) and Layer B public
+                    // half (device-held) for the transit envelope and artifact sealing.
+                    statement.execute("ALTER TABLE devices ADD COLUMN IF NOT EXISTS layer_a_private TEXT")
+                    statement.execute("ALTER TABLE devices ADD COLUMN IF NOT EXISTS layer_b_pub TEXT")
+                }
+            }
         }
     }
 }
@@ -192,6 +247,8 @@ private object SqliteSchema {
           platform TEXT NOT NULL DEFAULT '',
           status TEXT NOT NULL DEFAULT 'active',
           last_seen_at TEXT,
+          layer_a_private TEXT,
+          layer_b_pub TEXT,
           created_at TEXT NOT NULL
         )
         """.trimIndent(),
@@ -288,6 +345,8 @@ private object PostgresSchema {
           platform TEXT NOT NULL DEFAULT '',
           status TEXT NOT NULL DEFAULT 'active',
           last_seen_at TEXT,
+          layer_a_private TEXT,
+          layer_b_pub TEXT,
           created_at TEXT NOT NULL
         )
         """.trimIndent(),

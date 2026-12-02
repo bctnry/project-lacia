@@ -247,6 +247,79 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `layer a seals the transit and layer b seals the episode artifacts`() {
+        val deviceKeys = X25519Keys.generate()
+        accounts.createUser("sealed@example.com", "a-long-password", "S")
+        val logger = EpisodeLogger(tmp.root.toPath())
+        val server = startDecideServer(episodeLogger = logger)
+        val port = server.address.port
+
+        val paired = TestHttp.post(
+            port, "/v1/pair",
+            JSONObject()
+                .put("code", accounts.issuePairingCode("sealed@example.com"))
+                .put("name", "sealed phone")
+                .put("layerB", JSONObject().put("pub", java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(X25519Keys.publicRaw(deviceKeys.public))))
+                .toString(),
+        )
+        assertEquals(200, paired.statusCode())
+        val grant = JSONObject(paired.body())
+        val serverPublicRaw = java.util.Base64.getUrlDecoder().decode(grant.getJSONObject("layerA").getString("pub"))
+        val deviceToken = grant.getString("deviceToken")
+
+        // Client side of Layer A: seal a fresh content key to the server's pairing key,
+        // then send the decide payload as an envelope.
+        val contentKey = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val sealedKey = LayerCrypto.seal(X25519Keys.publicFrom(serverPublicRaw), contentKey)
+        val sealedBody = LayerCrypto.sealBody(contentKey, decideBody().toByteArray(Charsets.UTF_8))
+        val decided = TestHttp.post(
+            port, "/v1/agent/decide", sealedBody,
+            token = deviceToken,
+            headers = mapOf("X-Lacia-Envelope" to "v1", "X-Lacia-Key" to java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(sealedKey)),
+        )
+        assertEquals(200, decided.statusCode())
+        // The response is itself an envelope; no plaintext decision crosses the wire.
+        assertFalse(decided.body().contains("\"actions\""))
+        val responseText = String(LayerCrypto.openBody(contentKey, decided.body()), Charsets.UTF_8)
+        assertEquals("home", JSONObject(responseText).getJSONArray("actions").getJSONObject(0).getString("kind"))
+
+        // A key sealed to the WRONG recipient is refused at the gate.
+        val otherKey = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val tampered = TestHttp.post(
+            port, "/v1/agent/decide", LayerCrypto.sealBody(otherKey, decideBody().toByteArray(Charsets.UTF_8)),
+            token = deviceToken,
+            headers = mapOf<String, String>(
+                "X-Lacia-Envelope" to "v1",
+                "X-Lacia-Key" to java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    LayerCrypto.seal(X25519Keys.generate().public, otherKey),
+                ),
+            ),
+        )
+        assertEquals(400, tampered.statusCode())
+
+        // Layer B: the artifact on disk is ciphertext the server cannot open either —
+        // but the device (holding its Layer B private key) recovers the plaintext.
+        val allFiles: List<java.nio.file.Path> = logger.episodeSteps("acct-001")
+        val stepFiles = allFiles.filter { it.toFile().name.startsWith("step-") }
+        assertEquals(1, stepFiles.size)
+        val artifact = stepFiles[0].toFile().readText()
+        assertFalse(artifact.contains("Goal:"))
+        val keyFile = allFiles.firstOrNull { it.toFile().name.endsWith(".sealed") }
+        assertNotNull(keyFile)
+        val wrapped = java.util.Base64.getUrlDecoder().decode(keyFile!!.toFile().readText().removePrefix("v1:layerB:"))
+        val artifactKey = LayerCrypto.unseal(deviceKeys.private, wrapped)
+        assertTrue(LayerCrypto.openBody(artifactKey, artifact).toString(Charsets.UTF_8).contains("Goal:"))
+
+        // The diagnostics opt-in writes the same step readable as-is, on purpose.
+        val plain = TestHttp.post(
+            port, "/v1/agent/decide", decideBody(),
+            token = deviceToken, headers = mapOf("X-Lacia-Diagnostics" to "plaintext"),
+        )
+        assertEquals(200, plain.statusCode())
+        assertTrue(logger.episodeSteps("acct-001").any { it.toFile().readText().contains("Goal:") })
+    }
+
+    @Test
     fun `the same flow end-to-end on PostgreSQL as on SQLite`() {
         val url = System.getProperty("lacia.test.postgres.url") ?: System.getenv("LACIA_TEST_POSTGRES_URL")
         Assume.assumeTrue("no postgres server provided; smoke test skipped", url != null)
