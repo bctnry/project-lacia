@@ -5,9 +5,10 @@ screenshot) into the next JSON action, so the phone can ask a server for decisio
 instead of calling language models itself. `HOSTED_LOOP_PLAN.md` §4 is the design;
 `contract/agent-decide/v1/spec.md` is the wire contract this serves.
 
-Status of this directory: the Phase 2a decision API plus the Phase 2b accounts skeleton
-(database-backed users, devices, pairing). The dashboard, subscription enforcement and
-token rotation are Phase 2c; the crypto layers are Phase 2d. What it has:
+Status of this directory: the Phase 2a decision API, the Phase 2b accounts skeleton, and
+the first Phase 2c slice (usage metering + the dashboard console). Remaining in 2c:
+subscription plans and billing integration, per-user model credentials (the Layer C
+vault, 2d). The crypto layers are 2d. What it has:
 
 - `POST /v1/agent/decide` — bearer-token auth, the stateless decide contract, error
   classes, a root `GET /` health line.
@@ -20,6 +21,16 @@ token rotation are Phase 2c; the crypto layers are Phase 2d. What it has:
   Layer B ciphertext at Phase 2d (`HOSTED_LOOP_PLAN.md` §7). Unset means nothing is
   stored. `episodeId` is the client's stable id for the episode; when absent, the request
   id groups a single-step episode.
+- **Usage metering** (`usage_records`): every store-backed decide call writes one row —
+  user and device from the token (never the payload), the provider's token counts when
+  it reports them, byte sizes, outcome, model name. The seeded personal token meters
+  nothing. This is the input the dashboard's usage table and any Phase 2c billing read.
+- **The dashboard console** (served at `/`, bundled in the jar): sign-in with the same
+  accounts (HttpOnly session cookie, `users`-backed), devices panel (list, revoke, new
+  pairing code), and a 14-day usage rollup. The JSON API lives under `/v1/dashboard/`
+  (`login`, `logout`, `me`, `devices`, `pair-code`, `revoke-device`, `usage`) and answers
+  `dashboardDisabled` when no database is configured. No webfonts: system Archivo/Plex
+  Mono stacks, matching the site's paper-and-ink palette.
 - The interim engine: the app loop's prompt (byte-identical, extracted; see
   `InterimSystemPrompt.kt`), a non-streaming OpenAI-compatible model call with the app's
   retry semantics (3 attempts, 600 ms / 1 500 ms, status errors never retried), and the

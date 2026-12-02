@@ -6,14 +6,21 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** The model answered: with its content, and the usage the provider reported when it does. */
+data class ModelReply(
+    val content: String,
+    val promptTokens: Int? = null,
+    val completionTokens: Int? = null,
+)
+
 /**
  * The model behind the hosted loop. Deliberately the same interface the app uses
  * (one system prompt, one user message, an optional JPEG), so Phase 1's shared
  * core/llm client can drop in behind it.
  */
 interface ModelClient {
-    /** Returns the model's reply text, or throws [ModelHttpError] / [ModelTransportError]. */
-    fun complete(system: String, prompt: String, imageBase64: String?): String
+    /** Returns the model's reply, or throws [ModelHttpError] / [ModelTransportError]. */
+    fun complete(system: String, prompt: String, imageBase64: String?): ModelReply
 }
 
 /**
@@ -48,7 +55,7 @@ class OpenAiCompatibleModelClient(
 
     private val endpoint: String = baseUrl.trimEnd('/') + "/chat/completions"
 
-    override fun complete(system: String, prompt: String, imageBase64: String?): String {
+    override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply {
         val body = JSONObject()
             .put("model", model)
             .put("stream", false)
@@ -102,7 +109,12 @@ class OpenAiCompatibleModelClient(
             if (content.isEmpty()) {
                 throw ModelTransportError(IllegalStateException("model response had no content"))
             }
-            return content
+            val usage = response.optJSONObject("usage")
+            return ModelReply(
+                content = content,
+                promptTokens = usage?.optIntOrNull("prompt_tokens"),
+                completionTokens = usage?.optIntOrNull("completion_tokens"),
+            )
         } catch (io: IOException) {
             throw ModelTransportError(io)
         } finally {
@@ -131,3 +143,6 @@ class OpenAiCompatibleModelClient(
         const val USER_AGENT = "Lacia/0.2.0 (Android)"
     }
 }
+
+private fun JSONObject.optIntOrNull(name: String): Int? =
+    if (has(name) && !isNull(name)) optInt(name) else null

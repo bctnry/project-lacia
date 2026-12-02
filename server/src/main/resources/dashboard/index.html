@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lacia — hosted loop console</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <h1>Lacia <span class="sub">hosted loop console</span></h1>
+  <button id="logout" class="ghost" hidden>sign out</button>
+</header>
+
+<main>
+  <section id="login" class="panel">
+    <h2>Sign in</h2>
+    <form id="login-form">
+      <label for="login-email">Email</label>
+      <input id="login-email" type="email" autocomplete="username" required>
+      <label for="login-password">Password</label>
+      <input id="login-password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="devices" class="panel" hidden>
+    <h2>Devices</h2>
+    <button id="pair-code">New pairing code</button>
+    <p id="pair-result" class="mono" role="status"></p>
+    <ul id="device-list" class="list"></ul>
+  </section>
+
+  <section id="usage" class="panel" hidden>
+    <h2>Usage <span class="sub">last 14 days</span></h2>
+    <table>
+      <thead><tr><th scope="col">day</th><th scope="col">steps</th><th scope="col">tokens in</th><th scope="col">tokens out</th><th scope="col">bytes</th></tr></thead>
+      <tbody id="usage-rows"></tbody>
+    </table>
+  </section>
+</main>
+
+<footer><p class="sub">model decisions for agents; episode records stay under the plan's privacy layers (§7)</p></footer>
+<script src="/app.js"></script>
+</body>
+</html>

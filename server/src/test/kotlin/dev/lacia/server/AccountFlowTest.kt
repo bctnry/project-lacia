@@ -83,9 +83,56 @@ class AccountFlowTest {
         // Single use: the same code again is refused.
         assertEquals(403, TestHttp.post(port, "/v1/pair", JSONObject().put("code", code).put("name", "again").toString()).statusCode())
 
-        // Revocation: the same token that worked goes 401.
+        // The decided step is metered: user and device from the token, tokens from the model.
+        val summary = accounts.usageSummary(accounts.idByEmail(email)!!, 7)
+        assertEquals(1, summary.size)
+        assertTrue(summary[0].contains("steps=1"))
+        assertTrue(summary[0].contains("tokensIn=11"))
+        assertTrue(summary[0].contains("tokensOut=7"))
+
+        // Revocation: the same token that worked goes 401 — and the metering row survives.
         assertTrue(accounts.revokeDeviceToken(deviceToken))
         assertEquals(401, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
+        assertEquals(1, accounts.usageSummary(accounts.idByEmail(email)!!, 7).size)
+    }
+
+    @Test
+    fun `the dashboard logs in, pairs a device, shows usage, and revokes through a session`() {
+        val email = "console@example.com"
+        accounts.createUser(email, "a-long-password", "Console")
+        val server = startDecideServer()
+        val port = server.address.port
+
+        // Wrong password and unknown user answer identically (no oracle for either).
+        assertEquals(401, TestHttp.post(port, "/v1/dashboard/login", JSONObject().put("email", email).put("password", "wrong password").toString()).statusCode())
+        assertEquals(401, TestHttp.post(port, "/v1/dashboard/login", JSONObject().put("email", "nobody@example.com").put("password", "a-long-password").toString()).statusCode())
+
+        val login = TestHttp.post(port, "/v1/dashboard/login", JSONObject().put("email", email).put("password", "a-long-password").toString())
+        assertEquals(200, login.statusCode())
+        val cookie = login.headers().allValues("set-cookie").firstOrNull { it.startsWith("lacia_session=") }!!
+            .split(';').first().substringAfter('=')
+        assertTrue(cookie.isNotBlank())
+
+        // The session scopes this surface: no cookie, no data.
+        assertEquals(401, TestHttp.get(port, "/v1/dashboard/me").statusCode())
+        assertEquals(email, JSONObject(TestHttp.get(port, "/v1/dashboard/me", cookie = cookie).body()).getString("email"))
+
+        // Pairing through the session, then the code actually pairs, then the device decides.
+        val issued = TestHttp.post(port, "/v1/dashboard/pair-code", "", cookie = cookie)
+        val code = JSONObject(issued.body()).getString("code")
+        val paired = TestHttp.post(port, "/v1/pair", JSONObject().put("code", code).put("name", "Pixel 6").toString())
+        val deviceToken = JSONObject(paired.body()).getString("deviceToken")
+        assertEquals(200, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
+        assertEquals(1, accounts.usageSummary(accounts.idByEmail(email)!!, 7).size)
+
+        // Revoke through the session (tenancy enforced): the device's decide turns 401.
+        val deviceId = JSONObject(paired.body()).getLong("deviceId")
+        assertEquals(200, TestHttp.post(port, "/v1/dashboard/revoke-device", JSONObject().put("deviceId", deviceId).toString(), cookie = cookie).statusCode())
+        assertEquals(401, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
+
+        // End the session; the cookie stops working.
+        assertEquals(200, TestHttp.post(port, "/v1/dashboard/logout", "", cookie = cookie).statusCode())
+        assertEquals(401, TestHttp.get(port, "/v1/dashboard/me", cookie = cookie).statusCode())
     }
 
     @Test
@@ -129,6 +176,25 @@ class AccountFlowTest {
             val grant = store.redeemPairingCode(code, "smoke phone", "android")
             assertTrue(grant.deviceToken.startsWith("lt_"))
             assertNotNull(store.authenticateDeviceToken(grant.deviceToken, scope = "agent:decide"))
+            // Metering round trip (the billing input), also dialect-independent.
+            store.recordUsage(
+                userId = store.idByEmail(email)!!,
+                deviceId = grant.deviceId,
+                episodeId = "smoke-episode",
+                requestId = "smoke-req-1",
+                outcome = "ok",
+                model = "stub",
+                promptTokens = 11,
+                completionTokens = 7,
+                bytesIn = 100,
+                bytesOut = 30,
+            )
+            assertTrue(store.usageSummary(store.idByEmail(email)!!, 7).any { it.contains("steps=1") && it.contains("tokensIn=11") })
+            // Dashboard sessions, also dialect-independent.
+            val session = store.createSession(store.idByEmail(email)!!)
+            store.emailById(store.userBySession(session)!!)
+            assertEquals(email, store.emailById(store.userBySession(session)!!))
+            assertTrue(store.endSession(session))
             // Single use, dialect-independent.
             runCatching { store.redeemPairingCode(code, "again", "android") }
                 .onSuccess { throw AssertionError("the code redeemed twice") }
@@ -138,7 +204,8 @@ class AccountFlowTest {
     }
 
     private class StubModelClient(private val reply: String) : ModelClient {
-        override fun complete(system: String, prompt: String, imageBase64: String?): String = reply
+        override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply =
+            ModelReply(content = reply, promptTokens = 11, completionTokens = 7)
     }
 
     private fun startDecideServer(withAccounts: Boolean = true): com.sun.net.httpserver.HttpServer =

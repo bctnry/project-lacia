@@ -23,6 +23,9 @@ data class EngineTrace(
     val reply: String?,
     /** Duration of the model call that settled the attempt; null on failure. */
     val modelMs: Long?,
+    /** Model-reported token usage, when the provider reports it at all. */
+    val promptTokens: Int?,
+    val completionTokens: Int?,
     val outcome: Outcome,
     /** A short error context for the non-OK outcomes. */
     val detail: String?,
@@ -73,10 +76,15 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
 
         var reply: String? = null
         var modelMs: Long? = null
+        var promptTokens: Int? = null
+        var completionTokens: Int? = null
         var outcome = EngineTrace.Outcome.INTERNAL
         var detail: String? = null
         try {
-            reply = completeWithRetry(prompt, request.screenshotJpeg) { settledMs -> modelMs = settledMs }
+            val settled = completeWithRetry(prompt, request.screenshotJpeg) { settledMs -> modelMs = settledMs }
+            reply = settled.content
+            promptTokens = settled.promptTokens
+            completionTokens = settled.completionTokens
             outcome = EngineTrace.Outcome.OK
             val parsed = ActionsInterim().parseModelReply(reply)
             return Decided(parsed.actions, parsed.rawReply)
@@ -89,7 +97,17 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
             detail = transport.message?.take(200) ?: "unreachable after 3 attempts"
             throw DecideError.ModelUnreachable
         } finally {
-            trace?.invoke(EngineTrace(prompt = prompt, reply = reply, modelMs = modelMs, outcome = outcome, detail = detail))
+            trace?.invoke(
+                EngineTrace(
+                    prompt = prompt,
+                    reply = reply,
+                    modelMs = modelMs,
+                    promptTokens = promptTokens,
+                    completionTokens = completionTokens,
+                    outcome = outcome,
+                    detail = detail,
+                ),
+            )
         }
     }
 
@@ -98,8 +116,8 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
      * 600 ms before the second and 1 500 ms before the third, and an HTTP status error
      * fails immediately without a retry.
      */
-    private fun completeWithRetry(prompt: String, screenshot: String?, onSettled: (Long) -> Unit): String {
-        var reply: String? = null
+    private fun completeWithRetry(prompt: String, screenshot: String?, onSettled: (Long) -> Unit): ModelReply {
+        var reply: ModelReply? = null
         for (tryIndex in 1..3) {
             val callStart = System.nanoTime()
             try {

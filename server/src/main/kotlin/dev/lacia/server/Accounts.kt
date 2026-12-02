@@ -2,6 +2,7 @@ package dev.lacia.server
 
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
+import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
@@ -198,6 +199,168 @@ class AccountsStore(private val data: Db) {
         }
     }
 
+    /** Dashboard-side revocation: the device must belong to the session's user (tenancy rule). */
+    fun revokeDevice(userId: Long, deviceId: Long): Boolean = data.use { connection ->
+        val owned = connection.prepareStatement("SELECT id FROM devices WHERE id = ? AND user_id = ?").use {
+            it.setLong(1, deviceId)
+            it.setLong(2, userId)
+            it.executeQuery().use { rows -> rows.next() }
+        }
+        if (!owned) return false
+        var touched = false
+        connection.prepareStatement("UPDATE device_tokens SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL").use {
+            it.setString(1, Secrets.now())
+            it.setLong(2, deviceId)
+            touched = it.executeUpdate() > 0
+        }
+        connection.prepareStatement("UPDATE devices SET status = 'revoked' WHERE id = ?").use {
+            it.setLong(1, deviceId)
+            it.executeUpdate()
+        }
+        return touched
+    }
+
+    /**
+     * The decide call's usage row: user and device come from the device token (never
+     * from the payload); token counts from the provider's usage block when it reports
+     * any. Called after the decision; it must never fail a decide call.
+     */
+    fun recordUsage(
+        userId: Long,
+        deviceId: Long,
+        episodeId: String,
+        requestId: String,
+        outcome: String,
+        model: String,
+        promptTokens: Int?,
+        completionTokens: Int?,
+        bytesIn: Long,
+        bytesOut: Long,
+    ) {
+        data.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO usage_records(user_id, device_id, episode_id, request_id, outcome, model, prompt_tokens, completion_tokens, bytes_in, bytes_out, at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ).use {
+                it.setLong(1, userId)
+                it.setLong(2, deviceId)
+                it.setString(3, episodeId)
+                it.setString(4, requestId)
+                it.setString(5, outcome)
+                it.setString(6, model)
+                it.setIntOrNull(7, promptTokens)
+                it.setIntOrNull(8, completionTokens)
+                it.setLong(9, bytesIn)
+                it.setLong(10, bytesOut)
+                it.setString(11, Secrets.now())
+                it.executeUpdate()
+            }
+        }
+    }
+
+    /** Per-day rollup for the dashboard: steps and token sums of the recent window. */
+    fun usageSummary(userId: Long, days: Int): List<String> = data.use { connection ->
+        val since = Secrets.nowPlusMinutes(-days.toLong() * 24 * 60)
+        connection.prepareStatement(
+            "SELECT substr(at, 1, 10) AS day, COUNT(*) AS steps, " +
+                "COALESCE(SUM(prompt_tokens), 0) AS tokens_in, COALESCE(SUM(completion_tokens), 0) AS tokens_out, " +
+                "COALESCE(SUM(bytes_in), 0) AS bytes_in, COALESCE(SUM(bytes_out), 0) AS bytes_out " +
+                "FROM usage_records WHERE user_id = ? AND at >= ? GROUP BY day ORDER BY day DESC",
+        ).use {
+            it.setLong(1, userId)
+            it.setString(2, since)
+            it.executeQuery().use { rows ->
+                val out = ArrayList<String>()
+                while (rows.next()) {
+                    out.add(
+                        "${rows.getString(1)} steps=${rows.getInt(2)} tokensIn=${rows.getInt(3)} " +
+                            "tokensOut=${rows.getInt(4)} bytesIn=${rows.getLong(5)} bytesOut=${rows.getLong(6)}",
+                    )
+                }
+                out
+            }
+        }
+    }
+
+    /** Login for the dashboard: one opaque cookie value, server-side expiry. */
+    fun createSession(userId: Long, lifetimeMinutes: Long = 7L * 24 * 60): String {
+        val session = Secrets.newDeviceToken().removePrefix("lt_")
+        data.use { connection ->
+            connection.prepareStatement("INSERT INTO sessions(id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").use {
+                it.setString(1, session)
+                it.setLong(2, userId)
+                it.setString(3, Secrets.now())
+                it.setString(4, Secrets.nowPlusMinutes(lifetimeMinutes))
+                it.executeUpdate()
+            }
+        }
+        return session
+    }
+
+    /** Session resolution with expiry; expired rows are pruned opportunistically. */
+    fun userBySession(session: String): Long? = data.use { connection ->
+        connection.prepareStatement("DELETE FROM sessions WHERE expires_at < ?").use {
+            it.setString(1, Secrets.now())
+            it.executeUpdate()
+        }
+        connection.prepareStatement("SELECT user_id FROM sessions WHERE id = ? AND expires_at >= ?").use {
+            it.setString(1, session)
+            it.setString(2, Secrets.now())
+            it.executeQuery().use { rows -> if (rows.next()) rows.getLong(1) else null }
+        }
+    }
+
+    fun endSession(session: String): Boolean = data.use { connection ->
+        connection.prepareStatement("DELETE FROM sessions WHERE id = ?").use {
+            it.setString(1, session)
+            return it.executeUpdate() == 1
+        }
+    }
+
+    fun emailById(userId: Long): String? = data.use { connection ->
+        connection.prepareStatement("SELECT email FROM users WHERE id = ?").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+        }
+    }
+
+    /** Pairing for the session's own user; the dashboard never passes an email for these. */
+    fun issuePairingCodeForUser(userId: Long): String {
+        val code = Secrets.newPairingCode()
+        data.use { connection ->
+            connection.prepareStatement("INSERT INTO pairing_codes(code_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").use {
+                it.setString(1, Secrets.sha256Hex(code))
+                it.setLong(2, userId)
+                it.setString(3, Secrets.now())
+                it.setString(4, Secrets.nowPlusMinutes(10))
+                it.executeUpdate()
+            }
+        }
+        return code
+    }
+
+    /** The dashboard's device list as data, scoped to one user (tenancy by construction). */
+    fun devicesOf(userId: Long): List<JSONObject> = data.use { connection ->
+        connection.prepareStatement("SELECT id, name, platform, status, created_at, last_seen_at FROM devices WHERE user_id = ? ORDER BY id DESC").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows ->
+                val out = ArrayList<JSONObject>()
+                while (rows.next()) {
+                    out.add(
+                        JSONObject()
+                            .put("id", rows.getLong(1))
+                            .put("name", rows.getString(2))
+                            .put("platform", rows.getString(3))
+                            .put("status", rows.getString(4))
+                            .put("createdAt", rows.getString(5))
+                            .put("lastSeenAt", rows.getString(6) ?: JSONObject.NULL),
+                    )
+                }
+                out
+            }
+        }
+    }
+
     /**
      * Token verification on the decide path: hash lookup, then device and revocation
      * state, then a last_seen touch. The write rides the same connection; at personal
@@ -272,4 +435,8 @@ class AccountsStore(private val data: Db) {
         }
         return DeviceGrant(deviceId = deviceId, deviceToken = token, scopes = listOf("agent:decide", "agent:self"))
     }
+}
+
+private fun java.sql.PreparedStatement.setIntOrNull(index: Int, value: Int?) {
+    if (value == null) setObject(index, null) else setInt(index, value)
 }

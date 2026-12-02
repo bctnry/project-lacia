@@ -150,11 +150,12 @@ class EndpointBehaviorTest {
     }
 
     private class StubModelClient(private val reply: String) : ModelClient {
-        override fun complete(system: String, prompt: String, imageBase64: String?): String = reply
+        override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply =
+            ModelReply(content = reply, promptTokens = 11, completionTokens = 7)
     }
 
     private class ThrowingModelClientWrapper(private val failure: RuntimeException) : ModelClient {
-        override fun complete(system: String, prompt: String, imageBase64: String?): String {
+        override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply {
             throw failure
         }
     }

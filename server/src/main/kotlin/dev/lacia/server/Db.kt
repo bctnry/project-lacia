@@ -204,6 +204,30 @@ private object SqliteSchema {
           revoked_at TEXT
         )
         """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS usage_records (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          device_id INTEGER NOT NULL REFERENCES devices(id),
+          episode_id TEXT NOT NULL,
+          request_id TEXT NOT NULL,
+          outcome TEXT NOT NULL,
+          model TEXT NOT NULL DEFAULT '',
+          prompt_tokens INTEGER,
+          completion_tokens INTEGER,
+          bytes_in INTEGER NOT NULL DEFAULT 0,
+          bytes_out INTEGER NOT NULL DEFAULT 0,
+          at TEXT NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS sessions (
+          id TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL
+        )
+        """.trimIndent(),
     )
 }
 
@@ -245,6 +269,30 @@ private object PostgresSchema {
           scopes TEXT NOT NULL DEFAULT 'agent:decide agent:self',
           created_at TEXT NOT NULL,
           revoked_at TEXT
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS usage_records (
+          id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          device_id BIGINT NOT NULL REFERENCES devices(id),
+          episode_id TEXT NOT NULL,
+          request_id TEXT NOT NULL,
+          outcome TEXT NOT NULL,
+          model TEXT NOT NULL DEFAULT '',
+          prompt_tokens INTEGER,
+          completion_tokens INTEGER,
+          bytes_in BIGINT NOT NULL DEFAULT 0,
+          bytes_out BIGINT NOT NULL DEFAULT 0,
+          at TEXT NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS sessions (
+          id TEXT PRIMARY KEY,
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL
         )
         """.trimIndent(),
     )

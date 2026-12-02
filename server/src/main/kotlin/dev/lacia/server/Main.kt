@@ -95,6 +95,7 @@ private fun serve() {
         engine = ModelDecideEngine(OpenAiCompatibleModelClient(baseUrl = baseUrl, apiKey = apiKey, model = model)),
         episodeLogger = episodesDir?.let { EpisodeLogger(it) },
         modelDescription = EpisodeStepRecord.modelDescription(model, baseUrl),
+        modelName = model,
         accounts = accounts,
     ).start()
     println(

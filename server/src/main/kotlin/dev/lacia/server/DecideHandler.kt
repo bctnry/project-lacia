@@ -10,9 +10,10 @@ import java.util.concurrent.Executors
 /**
  * The decide endpoint over the JDK's built-in HTTP server: zero new dependencies, the
  * same choice the app's model client made for the same reasons. A hosted loop behind a
- * WebSocket (Phase 3) would revisit the transport; this v1 endpoint's only work is
- * auth, body validation, handing the engine the request, and — when an episodes
- * directory is configured — recording the step verbatim (HOSTED_LOOP_PLAN.md §4).
+ * WebSocket (Phase 3) would revisit the transport; this server's work is auth, body
+ * validation, handing the engine the request, the episode record (§4), the usage
+ * metering row (§5, the billing input), the dashboard's JSON API, and the dashboard's
+ * static assets.
  */
 class DecideServer(
     private val port: Int,
@@ -20,28 +21,55 @@ class DecideServer(
     private val engine: DecideEngine,
     private val episodeLogger: EpisodeLogger? = null,
     private val modelDescription: String? = null,
+    private val modelName: String? = null,
     private val accounts: AccountsStore? = null,
 ) {
 
     companion object {
         /** Stamped into every response; tests match it with the contract's "*" wildcard. */
         const val POLICY_VERSION = "interim-1"
+
+        /** The dashboard session cookie. HttpOnly, path-scoped, server-side expiry. */
+        const val SESSION_COOKIE = "lacia_session"
     }
 
     fun start(): HttpServer = HttpServer.create(InetSocketAddress(port), 0).apply {
         executor = Executors.newCachedThreadPool()
         createContext("/v1/agent/decide", this@DecideServer::handleDecide)
         createContext("/v1/pair", this@DecideServer::handlePair)
+        createContext("/v1/dashboard", this@DecideServer::handleDashboard)
         createContext("/", this@DecideServer::handleRoot)
         start()
     }
 
     private fun handleRoot(exchange: HttpExchange) {
-        if (exchange.requestMethod != "GET") {
-            respondError(exchange, 405, "invalidRequest")
+        try {
+            if (exchange.requestMethod != "GET") {
+                respondError(exchange, 405, "invalidRequest")
+                return
+            }
+            when (exchange.requestURI.path) {
+                "/health" -> respond(exchange, 200, JSONObject().put("ok", true).put("decide", "v1"))
+                "/", "/index.html" ->
+                    sendStatic(exchange, "/dashboard/index.html", contentType = "text/html; charset=utf-8")
+                "/app.js" -> sendStatic(exchange, "/dashboard/app.js", contentType = "text/javascript; charset=utf-8")
+                "/styles.css" -> sendStatic(exchange, "/dashboard/styles.css", contentType = "text/css; charset=utf-8")
+                else -> respondError(exchange, 404, "invalidRequest")
+            }
+        } finally {
+            exchange.close()
+        }
+    }
+
+    private fun sendStatic(exchange: HttpExchange, resource: String, contentType: String) {
+        val bytes = javaClass.getResourceAsStream(resource)?.use { it.readAllBytes() }
+        if (bytes == null) {
+            respondError(exchange, 404, "invalidRequest")
             return
         }
-        respond(exchange, 200, JSONObject().put("ok", true).put("decide", "v1"))
+        exchange.responseHeaders.set("Content-Type", contentType)
+        exchange.sendResponseHeaders(200, bytes.size.toLong())
+        exchange.responseBody.use { it.write(bytes) }
     }
 
     /**
@@ -50,16 +78,26 @@ class DecideServer(
      * needed scope. Both may coexist: a personal instance that later adds accounts
      * keeps its seed working until it is revoked by omission.
      */
-    private fun authenticate(bearer: String, scope: String): Boolean {
-        if (token.isNotEmpty() && bearer == token) return true
-        val store = accounts ?: return false
-        return store.authenticateDeviceToken(bearer, scope) != null
+    private fun authenticate(bearer: String, scope: String): Principal? {
+        if (token.isNotEmpty() && bearer == token) return Principal.Seed
+        val store = accounts ?: return null
+        return store.authenticateDeviceToken(bearer, scope)?.let { Principal.Device(it) }
+    }
+
+    private sealed interface Principal {
+        /** The seeded token: full access, no metering row (personal mode has no bill). */
+        object Seed : Principal
+
+        /** A store-backed device token; carries the tenancy keys for usage records. */
+        data class Device(val auth: DeviceAuth) : Principal
     }
 
     private fun handleDecide(exchange: HttpExchange) {
         val handlerStart = System.nanoTime()
+        var requestBytesIn = 0L
         var engineTrace: EngineTrace? = null
         var request: DecideRequest? = null
+        var principal: Principal? = null
         try {
             if (exchange.requestMethod != "POST") {
                 respondError(exchange, 405, "invalidRequest")
@@ -68,15 +106,18 @@ class DecideServer(
             // Auth before anything else: an unauthenticated request reads nothing from the body.
             val header = exchange.requestHeaders.getFirst("Authorization") ?: ""
             val bearer = if (header.startsWith("Bearer ")) header.removePrefix("Bearer ").trim() else ""
-            if (!authenticate(bearer, scope = "agent:decide")) {
+            val tried = authenticate(bearer, scope = "agent:decide")
+            principal = tried
+            if (principal == null) {
                 respondError(exchange, 401, "auth")
                 return
             }
-            val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
-            val parsed = parseDecideRequest(body)
+            val bodyBytes = exchange.requestBody.readBytes()
+            requestBytesIn = bodyBytes.size.toLong()
+            val parsed = parseDecideRequest(bodyBytes.toString(Charsets.UTF_8))
             request = parsed
             val decided = engine.decide(parsed) { engineTrace = it }
-            val actions = org.json.JSONArray()
+            val actions = JSONArray()
             decided.actions.forEach { actions.put(it.toJson()) }
             val response = JSONObject()
                 .put("actions", actions)
@@ -84,20 +125,36 @@ class DecideServer(
             // Omitted rather than null: org.json consumers read optString("rawReply") == ""
             // uniformly, and an explicit JSON null would surface to them as the string "null".
             decided.rawReply?.let { response.put("rawReply", it) }
+            val responseBytes = response.toString().toByteArray(Charsets.UTF_8)
             // The episode record precedes the response bytes: a client that has seen the
             // decision must also have its step recorded, with no scheduling luck involved.
             log(parsed, engineTrace, decided, outcome = "ok", detail = null, errorClass = null, handlerStart = handlerStart)
-            respond(exchange, 200, response)
+            // Usage metering, the billing input (§5): only for store-backed devices; the
+            // seeded personal token has no user to meter. Also precedes the response.
+            val principalMetered = principal as? Principal.Device
+            if (principalMetered != null) {
+                meterUsage(
+                    principalMetered.auth,
+                    parsed,
+                    engineTrace,
+                    outcome = "ok",
+                    requestBytesIn = requestBytesIn,
+                    responseBytesOut = responseBytes.size.toLong(),
+                )
+            }
+            sendBytes(exchange, 200, responseBytes)
         } catch (bad: InvalidRequest) {
             // Not logged: a shape-invalid request carries nothing trustworthy to group by,
             // and its fix belongs to the client, not to an episode history.
             respondError(exchange, 400, "invalidRequest")
         } catch (unreachable: DecideError.ModelUnreachable) {
             log(request, engineTrace, null, outcome = "modelUnreachable", detail = engineTrace?.detail, errorClass = "modelUnreachable", handlerStart = handlerStart)
+            meterOnFailure(principal, request, engineTrace, requestBytesIn, errorClass = "modelUnreachable")
             respondError(exchange, 502, "modelUnreachable")
         } catch (modelError: DecideError.ModelError) {
             // The record precedes the response bytes, exactly like the success path.
             log(request, engineTrace, null, outcome = "modelError", detail = engineTrace?.detail, errorClass = "modelError", handlerStart = handlerStart)
+            meterOnFailure(principal, request, engineTrace, requestBytesIn, errorClass = "modelError")
             val body = JSONObject()
                 .put("error", JSONObject().put("class", "modelError").put("hadImage", modelError.hadImage))
             respond(exchange, 502, body)
@@ -105,10 +162,81 @@ class DecideServer(
             // A bug, not a model condition: say so rather than reclassifying into an
             // error class that would make the client retry or distrust its key.
             log(request, engineTrace, null, outcome = "serverError", detail = throwable.message?.take(200), errorClass = "serverError", handlerStart = handlerStart)
+            meterOnFailure(principal, request, engineTrace, requestBytesIn, errorClass = "serverError")
             respondError(exchange, 500, "serverError")
             throwable.printStackTrace()
         } finally {
             exchange.close()
+        }
+    }
+
+    private fun log(
+        request: DecideRequest?,
+        trace: EngineTrace?,
+        decided: Decided?,
+        outcome: String,
+        detail: String?,
+        errorClass: String?,
+        handlerStart: Long,
+    ) {
+        val logger = episodeLogger ?: return
+        val parsed = request ?: return
+        try {
+            val record = EpisodeStepRecord.build(
+                request = parsed,
+                trace = trace,
+                decided = decided,
+                outcome = outcome,
+                detail = detail,
+                totalMs = (System.nanoTime() - handlerStart) / 1_000_000,
+                modelDescription = modelDescription,
+                errorClass = errorClass,
+            )
+            logger.writeEpisodeStep(episodeId = parsed.episodeId, requestId = parsed.requestId, step = parsed.step, record = record)
+        } catch (io: Throwable) {
+            // Logging must never fail a decide call; the step already answered the user.
+            System.err.println("episode logging failed: ${io.message}")
+        }
+    }
+
+    private fun meterOnFailure(
+        principal: Principal?,
+        request: DecideRequest?,
+        engineTrace: EngineTrace?,
+        requestBytesIn: Long,
+        errorClass: String,
+    ) {
+        val metered = principal as? Principal.Device
+        val parsed = request
+        if (metered != null && parsed != null) {
+            meterUsage(metered.auth, parsed, engineTrace, outcome = errorClass, requestBytesIn = requestBytesIn, responseBytesOut = 0)
+        }
+    }
+
+    /** Never fails the decide call — metering is bookkeeping, not serving. */
+    private fun meterUsage(
+        auth: DeviceAuth,
+        request: DecideRequest,
+        engineTrace: EngineTrace?,
+        outcome: String,
+        requestBytesIn: Long,
+        responseBytesOut: Long,
+    ) {
+        try {
+            accounts?.recordUsage(
+                userId = auth.userId,
+                deviceId = auth.deviceId,
+                episodeId = request.episodeId.ifBlank { request.requestId },
+                requestId = request.requestId,
+                outcome = outcome,
+                model = modelName ?: "",
+                promptTokens = engineTrace?.promptTokens,
+                completionTokens = engineTrace?.completionTokens,
+                bytesIn = requestBytesIn,
+                bytesOut = responseBytesOut,
+            )
+        } catch (io: Throwable) {
+            System.err.println("usage metering failed: ${io.message}")
         }
     }
 
@@ -156,43 +284,148 @@ class DecideServer(
         }
     }
 
-    private fun log(
-        request: DecideRequest?,
-        trace: EngineTrace?,
-        decided: Decided?,
-        outcome: String,
-        detail: String?,
-        errorClass: String?,
-        handlerStart: Long,
-    ) {
-        val logger = episodeLogger ?: return
-        val parsed = request ?: return
+    /**
+     * The dashboard's JSON API (Phase 2c, v0): cookie-session login against the same
+     * users the admin CLI manages, devices, pairing codes, usage. Every /me-scoped
+     * request derives its user from the session cookie, never from body data.
+     */
+    private fun handleDashboard(exchange: HttpExchange) {
         try {
-            val record = EpisodeStepRecord.build(
-                request = parsed,
-                trace = trace,
-                decided = decided,
-                outcome = outcome,
-                detail = detail,
-                totalMs = (System.nanoTime() - handlerStart) / 1_000_000,
-                modelDescription = modelDescription,
-                errorClass = errorClass,
-            )
-            logger.writeEpisodeStep(episodeId = parsed.episodeId, requestId = parsed.requestId, step = parsed.step, record = record)
-        } catch (io: Throwable) {
-            // Logging must never fail a decide call; the step already answered the user.
-            System.err.println("episode logging failed: ${io.message}")
+            val store = accounts
+            if (store == null) {
+                respondError(exchange, 404, "dashboardDisabled")
+                return
+            }
+            when (exchange.requestURI.path.removePrefix("/v1/dashboard")) {
+                "/login" -> dashboardLogin(exchange, store)
+                "/logout" -> dashboardLogout(exchange, store)
+                "/me" -> dashboardScoped(exchange, store) { _, user, _ ->
+                    JSONObject().put("email", store.emailById(user) ?: "")
+                }
+                "/devices" -> dashboardScoped(exchange, store) { _, user, _ ->
+                    JSONObject().put("devices", JSONArray(store.devicesOf(user)))
+                }
+                "/pair-code" -> dashboardScoped(exchange, store, method = "POST") { _, user, _ ->
+                    JSONObject().put("code", store.issuePairingCodeForUser(user)).put("expiresMinutes", 10)
+                }
+                "/revoke-device" -> dashboardScoped(exchange, store, method = "POST", withBody = true) { _, user, body ->
+                    val deviceId = body?.optLongOrNull("deviceId") ?: -1L
+                    JSONObject().put("revoked", store.revokeDevice(user, deviceId))
+                }
+                "/usage" -> dashboardScoped(exchange, store) { query, user, _ ->
+                    val days = query["days"]?.toIntOrNull()?.coerceIn(1, 90) ?: 7
+                    val rows = JSONArray()
+                    store.usageSummary(user, days).forEach { line -> rows.put(line) }
+                    JSONObject().put("days", rows)
+                }
+                else -> respondError(exchange, 404, "invalidRequest")
+            }
+        } catch (rejected: AccountsException) {
+            respond(exchange, 403, JSONObject().put("error", JSONObject().put("class", "pairingRejected")))
+        } catch (throwable: Throwable) {
+            respondError(exchange, 500, "serverError")
+            throwable.printStackTrace()
+        } finally {
+            exchange.close()
         }
+    }
+
+    private fun dashboardLogin(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        val email = body?.optString("email")?.trim().orEmpty()
+        val password = body?.optString("password") ?: ""
+        if (email.isEmpty() || password.isEmpty()) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        if (!store.verifyUserPassword(email, password)) {
+            // Same answer for "no such user" and "wrong password": no oracle for either.
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val userId = store.idByEmail(email) ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val session = store.createSession(userId)
+        exchange.responseHeaders.add(
+            "Set-Cookie",
+            "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax",
+        )
+        respond(exchange, 200, JSONObject().put("email", email.trim().lowercase()))
+    }
+
+    private fun dashboardLogout(exchange: HttpExchange, store: AccountsStore) {
+        val session = sessionFrom(exchange)
+        if (session != null) store.endSession(session)
+        exchange.responseHeaders.add("Set-Cookie", "$SESSION_COOKIE=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax")
+        respond(exchange, 200, JSONObject().put("ok", true))
+    }
+
+    /**
+     * Session-scoped requests: the cookie is the identity; the callback writes the
+     * answer. POST paths that carry a body get it parsed (nil for empty bodies).
+     */
+    private fun dashboardScoped(
+        exchange: HttpExchange,
+        store: AccountsStore,
+        method: String = "GET",
+        withBody: Boolean = false,
+        answer: (query: Map<String, String>, user: Long, body: JSONObject?) -> JSONObject,
+    ) {
+        if (exchange.requestMethod != method) {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val session = sessionFrom(exchange)
+        if (session == null) {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val user = store.userBySession(session) ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val query: Map<String, String> = exchange.requestURI.rawQuery?.let { raw ->
+            raw.split('&').filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
+        } ?: emptyMap()
+        val body: JSONObject? = if (withBody) {
+            runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        } else {
+            null
+        }
+        respond(exchange, 200, answer(query, user, body))
+    }
+
+    private fun sessionFrom(exchange: HttpExchange): String? {
+        val cookie = exchange.requestHeaders.getFirst("Cookie") ?: return null
+        return cookie.split(';')
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("$SESSION_COOKIE=") }
+            ?.removePrefix("$SESSION_COOKIE=")
+            ?.takeIf { it.isNotBlank() }
     }
 
     private fun respondError(exchange: HttpExchange, status: Int, errorClass: String) {
         respond(exchange, status, JSONObject().put("error", JSONObject().put("class", errorClass)))
     }
 
-    private fun respond(exchange: HttpExchange, status: Int, body: JSONObject) {
+    private fun respond(exchange: HttpExchange, status: Int, body: JSONObject): Int {
         val bytes = body.toString().toByteArray(Charsets.UTF_8)
+        sendBytes(exchange, status, bytes)
+        return bytes.size
+    }
+
+    private fun sendBytes(exchange: HttpExchange, status: Int, bytes: ByteArray) {
         exchange.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
         exchange.sendResponseHeaders(status, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }
 }
+
+private fun JSONObject.optLongOrNull(name: String): Long? =
+    if (has(name) && !isNull(name)) getLong(name) else null

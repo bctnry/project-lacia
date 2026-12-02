@@ -94,6 +94,8 @@ object EpisodeStepRecord {
             json.put("prompt", it.prompt)
             it.reply?.let { reply -> json.put("reply", reply) }
             it.modelMs?.let { ms -> json.put("modelMs", ms) }
+            it.promptTokens?.let { tokens -> json.put("promptTokens", tokens) }
+            it.completionTokens?.let { tokens -> json.put("completionTokens", tokens) }
             it.detail?.let { d -> json.put("detail", d) }
         }
         decided?.let {
