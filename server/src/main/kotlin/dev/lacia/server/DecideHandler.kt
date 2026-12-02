@@ -24,6 +24,7 @@ class DecideServer(
     private val modelName: String? = null,
     private val accounts: AccountsStore? = null,
     private val signupsOpen: Boolean = true,
+    private val vault: CredentialVault? = null,
 ) {
 
     companion object {
@@ -99,6 +100,8 @@ class DecideServer(
         var engineTrace: EngineTrace? = null
         var request: DecideRequest? = null
         var principal: Principal? = null
+        var resolvedEngine: DecideEngine = engine
+        var resolvedModelName: String? = modelName
         try {
             if (exchange.requestMethod != "POST") {
                 respondError(exchange, 405, "invalidRequest")
@@ -117,6 +120,16 @@ class DecideServer(
             // owner lacks an active subscription answers 402 quota. Self-heals a missing
             // row, so pre-stub users keep working.
             val storeBacked = principal as? Principal.Device
+            // Per-user model credentials (Layer C): a saved, readable vault config takes
+            // the place of the server's default model for this request. The engine object
+            // is stateless, so a per-request instance is free.
+            if (storeBacked != null && vault != null) {
+                val config = vault.load(storeBacked.auth.userId)
+                if (config != null && config.baseUrl.isNotBlank() && config.model.isNotBlank()) {
+                    resolvedEngine = ModelDecideEngine(OpenAiCompatibleModelClient(baseUrl = config.baseUrl, apiKey = config.apiKey, model = config.model))
+                    resolvedModelName = config.model
+                }
+            }
             if (storeBacked != null && accounts?.subscriptionAllowsDecide(storeBacked.auth.userId) == false) {
                 respondError(exchange, 402, "quota")
                 return
@@ -125,7 +138,7 @@ class DecideServer(
             requestBytesIn = bodyBytes.size.toLong()
             val parsed = parseDecideRequest(bodyBytes.toString(Charsets.UTF_8))
             request = parsed
-            val decided = engine.decide(parsed) { engineTrace = it }
+            val decided = resolvedEngine.decide(parsed) { engineTrace = it }
             val actions = JSONArray()
             decided.actions.forEach { actions.put(it.toJson()) }
             val response = JSONObject()
@@ -148,6 +161,7 @@ class DecideServer(
                     outcome = "ok",
                     requestBytesIn = requestBytesIn,
                     responseBytesOut = responseBytes.size.toLong(),
+                    model = resolvedModelName,
                 )
                 // The step index for the episode artifacts (tenancy for purge/export).
                 if (episodeLogger != null) {
@@ -173,13 +187,13 @@ class DecideServer(
         } catch (unreachable: DecideError.ModelUnreachable) {
             log(request, engineTrace, null, outcome = "modelUnreachable", detail = engineTrace?.detail, errorClass = "modelUnreachable", handlerStart = handlerStart)
             val storeBackedFail = principal as? Principal.Device
-            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, errorClass = "modelUnreachable")
+            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, resolvedModelName, errorClass = "modelUnreachable")
             respondError(exchange, 502, "modelUnreachable")
         } catch (modelError: DecideError.ModelError) {
             // The record precedes the response bytes, exactly like the success path.
             log(request, engineTrace, null, outcome = "modelError", detail = engineTrace?.detail, errorClass = "modelError", handlerStart = handlerStart)
             val storeBackedFail = principal as? Principal.Device
-            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, errorClass = "modelError")
+            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, resolvedModelName, errorClass = "modelError")
             val body = JSONObject()
                 .put("error", JSONObject().put("class", "modelError").put("hadImage", modelError.hadImage))
             respond(exchange, 502, body)
@@ -188,7 +202,7 @@ class DecideServer(
             // error class that would make the client retry or distrust its key.
             log(request, engineTrace, null, outcome = "serverError", detail = throwable.message?.take(200), errorClass = "serverError", handlerStart = handlerStart)
             val storeBackedFail = principal as? Principal.Device
-            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, errorClass = "serverError")
+            meterOnFailure(storeBackedFail?.auth, request, engineTrace, requestBytesIn, resolvedModelName, errorClass = "serverError")
             respondError(exchange, 500, "serverError")
             throwable.printStackTrace()
         } finally {
@@ -230,10 +244,10 @@ class DecideServer(
         request: DecideRequest?,
         engineTrace: EngineTrace?,
         requestBytesIn: Long,
-        errorClass: String,
+        model: String?, errorClass: String,
     ) {
         if (auth != null && request != null) {
-            meterUsage(auth, request, engineTrace, outcome = errorClass, requestBytesIn = requestBytesIn, responseBytesOut = 0)
+            meterUsage(auth, request, engineTrace, outcome = errorClass, requestBytesIn = requestBytesIn, responseBytesOut = 0, model = model)
         }
     }
 
@@ -245,6 +259,7 @@ class DecideServer(
         outcome: String,
         requestBytesIn: Long,
         responseBytesOut: Long,
+        model: String?,
     ) {
         try {
             accounts?.recordUsage(
@@ -253,7 +268,7 @@ class DecideServer(
                 episodeId = request.episodeId.ifBlank { request.requestId },
                 requestId = request.requestId,
                 outcome = outcome,
-                model = modelName ?: "",
+                model = model ?: "",
                 promptTokens = engineTrace?.promptTokens,
                 completionTokens = engineTrace?.completionTokens,
                 bytesIn = requestBytesIn,
@@ -344,6 +359,46 @@ class DecideServer(
                 "/revoke-device" -> dashboardScoped(exchange, store, method = "POST", withBody = true) { _, user, body ->
                     val deviceId = body?.optLongOrNull("deviceId") ?: -1L
                     JSONObject().put("revoked", store.revokeDevice(user, deviceId))
+                }
+                "/model" -> dashboardScoped(exchange, store) { _, user, _ ->
+                    val vaultSettings = vault?.summary(user)
+                    val answer = JSONObject().put("source", if (vaultSettings != null) "personal" else "server-default")
+                    if (vaultSettings != null) {
+                        answer.put("baseUrl", vaultSettings.getString("baseUrl"))
+                            .put("model", vaultSettings.getString("model"))
+                            .put("hasApiKey", vaultSettings.getBoolean("hasApiKey"))
+                    }
+                    answer
+                }
+                "/model/save" -> {
+                    if (exchange.requestMethod != "POST") {
+                        respondError(exchange, 405, "invalidRequest")
+                        return
+                    }
+                    val session = sessionFrom(exchange)
+                    val userId = session?.let { store.userBySession(it) } ?: run {
+                        respondError(exchange, 401, "auth")
+                        return
+                    }
+                    val settingsVault = vault ?: run {
+                        respondError(exchange, 404, "dashboardDisabled")
+                        return
+                    }
+                    val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+                    val baseUrl = body?.optString("baseUrl")?.trim().orEmpty()
+                    val model = body?.optString("model")?.trim().orEmpty()
+                    if (body == null || baseUrl.isEmpty() || model.isEmpty()) {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    // An empty apiKey field means "keep the stored key".
+                    val apiKey = body.optString("apiKey").ifBlank { settingsVault.load(userId)?.apiKey.orEmpty() }
+                    settingsVault.save(userId, ModelConfig(baseUrl = baseUrl, model = model, apiKey = apiKey))
+                    respond(exchange, 200, JSONObject().put("saved", true))
+                }
+                "/model/test" -> dashboardModelTest(exchange, store)
+                "/model/delete" -> dashboardScoped(exchange, store, method = "POST") { _, user, _ ->
+                    JSONObject().put("deleted", vault?.delete(user) ?: false)
                 }
                 "/episodes" -> dashboardScoped(exchange, store) { _, user, _ ->
                     val rows = JSONArray()
@@ -448,6 +503,49 @@ class DecideServer(
             "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax",
         )
         respond(exchange, 200, JSONObject().put("email", email.trim().lowercase()))
+    }
+
+    /**
+     * "Test these values" for the Language-models panel (the counterpart of the app's
+     * settings screen): one real, tiny completion through the provided settings. No
+     * vault write — a failing test saves nothing.
+     */
+    private fun dashboardModelTest(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val session = sessionFrom(exchange)
+        store.userBySession(session.orEmpty()) ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val settingsVault = vault ?: run {
+            respondError(exchange, 404, "dashboardDisabled")
+            null
+        }
+        val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        val baseUrl = body?.optString("baseUrl")?.trim().orEmpty()
+        val model = body?.optString("model")?.trim().orEmpty()
+        val apiKey = body?.optString("apiKey").orEmpty()
+        if (settingsVault == null || baseUrl.isEmpty() || model.isEmpty()) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        val started = System.nanoTime()
+        try {
+            OpenAiCompatibleModelClient(baseUrl = baseUrl, apiKey = apiKey, model = model)
+                .complete(
+                    system = "You are a connection test. Reply with exactly: OK",
+                    prompt = "Reply with exactly: OK",
+                    imageBase64 = null,
+                )
+            respond(exchange, 200, JSONObject().put("ok", true).put("latencyMs", (System.nanoTime() - started) / 1_000_000))
+        } catch (http: ModelHttpError) {
+            respond(exchange, 502, JSONObject().put("ok", false).put("error", JSONObject().put("class", "modelError")))
+        } catch (transport: ModelTransportError) {
+            respond(exchange, 502, JSONObject().put("ok", false).put("error", JSONObject().put("class", "modelUnreachable")))
+        }
     }
 
     private fun dashboardSignup(exchange: HttpExchange, store: AccountsStore) {

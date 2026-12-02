@@ -21,6 +21,7 @@ async function api(path, options = {}) {
 function showLogin() {
   $("login").hidden = false;
   $("devices").hidden = true;
+  $("model").hidden = true;
   $("usage").hidden = true;
   $("logout").hidden = true;
 }
@@ -28,8 +29,10 @@ function showLogin() {
 function showConsole() {
   $("login").hidden = true;
   $("devices").hidden = false;
+  $("model").hidden = false;
   $("usage").hidden = false;
   $("logout").hidden = false;
+  refreshModel();
 }
 
 async function loadConsole() {
@@ -112,6 +115,55 @@ $("login-form").addEventListener("submit", async (event) => {
 $("pair-code").addEventListener("click", async () => {
   const data = await api("/pair-code", { method: "POST" });
   $("pair-result").textContent = "code " + data.code + " — single use, expires in " + data.expiresMinutes + " min";
+});
+
+async function refreshModel() {
+  const data = await api("/model");
+  $("model-source").textContent = data.source === "personal"
+    ? "personal credentials are active for your agent"
+    : "your agent uses this server's default model";
+  $("model-baseurl").value = data.baseUrl || "";
+  $("model-name").value = data.model || "";
+  $("model-apikey").value = "";
+  $("model-apikey").placeholder = data.hasApiKey ? "a key is stored — leave empty to keep it" : "unchanged when left empty";
+}
+
+function setModelStatus(text) {
+  $("model-status").textContent = text;
+}
+
+$("model-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setModelStatus("");
+  try {
+    await api("/model/save", {
+      method: "POST",
+      body: { baseUrl: $("model-baseurl").value, model: $("model-name").value, apiKey: $("model-apikey").value },
+    });
+    setModelStatus("saved.");
+    refreshModel();
+  } catch (error) {
+    setModelStatus("save failed: " + error.message);
+  }
+});
+
+$("model-test").addEventListener("click", async () => {
+  setModelStatus("testing…");
+  try {
+    const data = await api("/model/test", {
+      method: "POST",
+      body: { baseUrl: $("model-baseurl").value, model: $("model-name").value, apiKey: $("model-apikey").value },
+    });
+    setModelStatus("provider answered in " + data.latencyMs + " ms");
+  } catch (error) {
+    setModelStatus("test failed: " + error.message);
+  }
+});
+
+$("model-delete").addEventListener("click", async () => {
+  await api("/model/delete", { method: "POST" });
+  setModelStatus("reverted to the server's default model.");
+  refreshModel();
 });
 
 $("logout").addEventListener("click", async () => {

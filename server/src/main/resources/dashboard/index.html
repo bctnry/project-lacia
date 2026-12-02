@@ -32,6 +32,25 @@
     <ul id="device-list" class="list"></ul>
   </section>
 
+  <section id="model" class="panel" hidden>
+    <h2>Language model</h2>
+    <p id="model-source" class="sub"></p>
+    <form id="model-form">
+      <label for="model-baseurl">Base URL</label>
+      <input id="model-baseurl" class="mono" placeholder="https://ollama.com/v1">
+      <label for="model-name">Model</label>
+      <input id="model-name" class="mono" placeholder="glm-5.3-flash">
+      <label for="model-apikey">API key</label>
+      <input id="model-apikey" type="password" placeholder="unchanged when left empty">
+      <div class="buttonrow">
+        <button type="submit">Save</button>
+        <button type="button" id="model-test">Test</button>
+        <button type="button" class="revoke" id="model-delete">Revert to server default</button>
+      </div>
+      <p id="model-status" class="error" role="status"></p>
+    </form>
+  </section>
+
   <section id="usage" class="panel" hidden>
     <h2>Usage <span class="sub">last 14 days</span></h2>
     <table>

@@ -288,6 +288,18 @@ class AccountsStore(private val data: Db) {
         }
     }
 
+    /** Distinct models this user actually decided with, most recent first (the BYO proof). */
+    fun modelsUsed(userId: Long): List<String> = data.use { connection ->
+        connection.prepareStatement("SELECT DISTINCT model FROM usage_records WHERE user_id = ? AND model <> '' ORDER BY model").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows ->
+                val out = ArrayList<String>()
+                while (rows.next()) out.add(rows.getString(1))
+                out
+            }
+        }
+    }
+
     /** Login for the dashboard: one opaque cookie value, server-side expiry. */
     fun createSession(userId: Long, lifetimeMinutes: Long = 7L * 24 * 60): String {
         val session = Secrets.newDeviceToken().removePrefix("lt_")

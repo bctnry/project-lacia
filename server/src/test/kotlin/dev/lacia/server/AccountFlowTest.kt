@@ -13,6 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.sql.DriverManager
+import java.util.concurrent.Executors
 
 /**
  * The accounts layer over SQLite (file-backed, every test a fresh database), and one
@@ -297,6 +298,7 @@ class AccountFlowTest {
         withAccounts: Boolean = true,
         signupsOpen: Boolean = true,
         episodeLogger: EpisodeLogger? = null,
+        vault: CredentialVault? = null,
     ): com.sun.net.httpserver.HttpServer =
         DecideServer(
             port = 0,
@@ -306,7 +308,137 @@ class AccountFlowTest {
             modelName = "stub-model",
             accounts = if (withAccounts) accounts else null,
             signupsOpen = signupsOpen,
+            vault = vault,
         ).start().also { server = it }
+
+    /**
+     * A fake OpenAI-compatible provider that records who called it with what, and
+     * answers one action — the endpoint the vault's decide-path test points at.
+     */
+    private fun startFakeModel(): Pair<com.sun.net.httpserver.HttpServer, FakeModelObserver> {
+        val observer = FakeModelObserver()
+        val http = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress(0), 0).apply {
+            executor = Executors.newFixedThreadPool(2)
+            createContext("/v1/chat/completions") { exchange ->
+                try {
+                    observer.authorization = exchange.requestHeaders.getFirst("Authorization")
+                    val body = JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8))
+                    observer.model = body.optString("model")
+                    val answer = JSONObject()
+                        .put(
+                            "choices",
+                            org.json.JSONArray().put(
+                                JSONObject().put("message", JSONObject().put("content", "{\"action\":\"home\"}")),
+                            ),
+                        )
+                        .put("usage", JSONObject().put("prompt_tokens", 5).put("completion_tokens", 3))
+                    val bytes = answer.toString().toByteArray(Charsets.UTF_8)
+                    exchange.responseHeaders.set("Content-Type", "application/json")
+                    exchange.sendResponseHeaders(200, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                } finally {
+                    exchange.close()
+                }
+            }
+            start()
+        }
+        return http to observer
+    }
+
+    private class FakeModelObserver {
+        var authorization: String? = null
+        var model: String = ""
+    }
+
+    @Test
+    fun `the vault round-trips and a foreign key reads as unreadable`() {
+        val keyA = javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES")
+        val keyB = javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES")
+        val vaultA = CredentialVault(db, keyA)
+        val vaultB = CredentialVault(db, keyB)
+        accounts.createUser("vault-user@example.com", "a-long-password", "V")
+        val userId = accounts.idByEmail("vault-user@example.com")!!
+        vaultA.save(userId, ModelConfig(baseUrl = "https://example.com/v1", model = "personal", apiKey = "sk-1"))
+        assertEquals("personal", vaultA.summary(userId)!!.getString("model"))
+        assertTrue(vaultA.summary(userId)!!.getBoolean("hasApiKey"))
+        // The same key still decrypts after re-save; a different master key must not.
+        assertEquals("personal", vaultA.load(userId)!!.model)
+        assertEquals("sk-1", vaultA.load(userId)!!.apiKey)
+        assertEquals(null, vaultB.load(userId))
+        assertTrue(vaultA.delete(userId))
+        assertEquals(null, vaultA.summary(userId))
+    }
+
+    @Test
+    fun `the decide path honors a user's vault credentials`() {
+        val userId = accounts.createUser("byo@example.com", "a-long-password", "BYO")
+        val vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES"))
+        val (fake, observer) = startFakeModel()
+        try {
+            val server = startDecideServer(vault = vault)
+            val port = server.address.port
+            val sessionCookie = loginSession(port, "byo@example.com")
+            assertEquals(200, TestHttp.post(
+                port, "/v1/dashboard/model/save",
+                JSONObject().put("baseUrl", "http://127.0.0.1:${fake.address.port}/v1").put("model", "personal-test").put("apiKey", "user-key").toString(),
+                cookie = sessionCookie,
+            ).statusCode())
+
+            val grant = accounts.redeemPairingCode(accounts.issuePairingCode("byo@example.com"), "phone", "android")
+            val decided = TestHttp.post(port, "/v1/agent/decide", decideBody(), token = grant.deviceToken)
+            assertEquals(200, decided.statusCode())
+
+            // The user's own provider answered: their key and model reached it, and the
+            // metering row names their model, not the server default.
+            assertEquals("Bearer user-key", observer.authorization)
+            assertEquals("personal-test", observer.model)
+            assertEquals(listOf("personal-test"), accounts.modelsUsed(userId))
+
+            // Reverting to the server default disconnects the personal provider.
+            assertEquals(200, TestHttp.post(port, "/v1/dashboard/model/delete", "", cookie = sessionCookie).statusCode())
+        } finally {
+            fake.stop(0)
+        }
+    }
+
+    @Test
+    fun `the model test endpoint probes the provider without saving`() {
+        accounts.createUser("tester@example.com", "a-long-password", "T")
+        val vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES"))
+        val (fake, observer) = startFakeModel()
+        try {
+            val server = startDecideServer(vault = vault)
+            val cookie = loginSession(server.address.port, "tester@example.com")
+            val good = TestHttp.post(
+                server.address.port, "/v1/dashboard/model/test",
+                JSONObject().put("baseUrl", "http://127.0.0.1:${fake.address.port}/v1").put("model", "test-model").put("apiKey", "k").toString(),
+                cookie = cookie,
+            )
+            assertEquals(200, good.statusCode())
+            assertTrue(JSONObject(good.body()).getBoolean("ok"))
+            assertEquals("Bearer k", observer.authorization)
+
+            // And failing before save: an unreachable provider tests as unreachable.
+            val bad = TestHttp.post(
+                server.address.port, "/v1/dashboard/model/test",
+                JSONObject().put("baseUrl", "http://127.0.0.1:1/v1").put("model", "x").toString(),
+                cookie = cookie,
+            )
+            assertEquals(502, bad.statusCode())
+            assertEquals("modelUnreachable", JSONObject(bad.body()).getJSONObject("error").getString("class"))
+            // A failed test saved nothing.
+            assertEquals(null, vault.summary(accounts.idByEmail("tester@example.com")!!))
+        } finally {
+            fake.stop(0)
+        }
+    }
+
+    private fun loginSession(port: Int, email: String): String {
+        val login = TestHttp.post(port, "/v1/dashboard/login", JSONObject().put("email", email).put("password", "a-long-password").toString())
+        assertEquals(200, login.statusCode())
+        return login.headers().allValues("set-cookie").firstOrNull { it.startsWith("lacia_session=") }!!
+            .split(';').first().substringAfter('=')
+    }
 
     private fun decideBody(): String = JSONObject()
         .put("protocol", 1)

@@ -92,10 +92,15 @@ private fun serve() {
 
     // The accounts layer: absent in pure personal mode (seeded token only), present from
     // the moment a database is configured, which is what enables /v1/pair.
-    val accounts: AccountsStore? = Db.forEnv()?.let { db ->
+    val accountsDb = Db.forEnv()
+    val accounts: AccountsStore? = accountsDb?.let { db ->
         println("accounts: ${if (db.dialect == DbDialect.POSTGRES) "postgres" else "sqlite"} — /v1/pair enabled")
         AccountsStore(db)
     }
+    // The per-user credential vault (Layer C) — exists with the accounts store; its
+    // master key comes from LACIA_VAULT_KEY or the 0600 ~/.lacia/server-vault.key file
+    // (generated, printed, and yours to back up).
+    val vault: CredentialVault? = accountsDb?.let { db -> CredentialVault(db, VaultKeys.resolve()) }
 
     DecideServer(
         port = port,
@@ -106,6 +111,7 @@ private fun serve() {
         modelName = model,
         accounts = accounts,
         signupsOpen = System.getenv("LACIA_SIGNUP_OPEN") != "false",
+        vault = vault,
     ).start()
     println(
         "decide v1 listening on :$port" +

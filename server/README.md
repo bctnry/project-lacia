@@ -5,10 +5,11 @@ screenshot) into the next JSON action, so the phone can ask a server for decisio
 instead of calling language models itself. `HOSTED_LOOP_PLAN.md` §4 is the design;
 `contract/agent-decide/v1/spec.md` is the wire contract this serves.
 
-Status of this directory: the Phase 2a decision API, the Phase 2b accounts skeleton, and
-the first Phase 2c slice (usage metering + the dashboard console). Remaining in 2c:
-subscription plans and billing integration, per-user model credentials (the Layer C
-vault, 2d). The crypto layers are 2d. What it has:
+Status of this directory: the Phase 2a decision API, the 2b accounts skeleton, the 2c
+dashboard and subscription-stub work, and the first 2d piece (the Layer C credential
+vault). Remaining: billing integration on the subscription stub (open decision 5),
+episode-artifact encryption (Layer B), and the transit payload envelope (Layer A).
+What it has:
 
 - `POST /v1/agent/decide` — bearer-token auth, the stateless decide contract, error
   classes, a root `GET /` health line.
@@ -40,6 +41,13 @@ vault, 2d). The crypto layers are 2d. What it has:
   plan definitions and the payment provider are the Phase 2c decision still open
   (open decision 5: pooled vs BYO vs both); this stub exists so the enforcement point,
   the metering input and the code path around them are all real today.
+- **The credential vault** (Layer C, `Vault.kt`): one saved model config per user
+  (`llm_credentials`), AES-256-GCM under a server-held master key (`LACIA_VAULT_KEY` hex
+  env, or the auto-generated 0600 `~/.lacia/server-vault.key` file — back it up), stored
+  as `v1:<keyId>:<iv>:<ciphertext>` so a rotated or foreign key makes a row *detectably*
+  unreadable. The decide path honors a readable personal credential over the server's
+  default model, and the metering row names the model actually used. The honest boundary
+  stands (§7): this shields credentials from database compromise, not from the operator.
 - The interim engine: the app loop's prompt (byte-identical, extracted; see
   `InterimSystemPrompt.kt`), a non-streaming OpenAI-compatible model call with the app's
   retry semantics (3 attempts, 600 ms / 1 500 ms, status errors never retried), and the

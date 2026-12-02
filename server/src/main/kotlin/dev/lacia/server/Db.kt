@@ -249,6 +249,14 @@ private object SqliteSchema {
           PRIMARY KEY (episode_id, step)
         )
         """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS llm_credentials (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id),
+          settings_enc TEXT NOT NULL,
+          key_id TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """.trimIndent(),
     )
 }
 
@@ -335,6 +343,14 @@ private object PostgresSchema {
           outcome TEXT NOT NULL,
           at TEXT NOT NULL,
           PRIMARY KEY (episode_id, step)
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS llm_credentials (
+          user_id BIGINT PRIMARY KEY REFERENCES users(id),
+          settings_enc TEXT NOT NULL,
+          key_id TEXT NOT NULL,
+          updated_at TEXT NOT NULL
         )
         """.trimIndent(),
     )
