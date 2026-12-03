@@ -109,6 +109,10 @@ class EndpointBehaviorTest {
         assertEquals(200, admin.statusCode())
         assertTrue(admin.body().contains("administration"))
         assertTrue(admin.body().contains("/admin.js"))
+        // Every admin write must be able to report back, and the page must be able to
+        // re-read the store: the controls that were silent in the first split.
+        assertTrue(admin.body().contains("Reload from server"))
+        assertTrue(admin.body().contains("role=\"status\""))
 
         assertEquals(200, TestHttp.get(server.address.port, "/console.js").statusCode())
         assertEquals(200, TestHttp.get(server.address.port, "/admin.js").statusCode())

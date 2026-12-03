@@ -205,6 +205,11 @@ devices and pairing codes, language-model panel, usage, episodes with download/p
 pause/activate, the sign-up switch, and per-day step totals). The admin page is
 role-gated twice: its script refuses to render for a non-admin session, and every
 `/v1/dashboard/admin/*` endpoint re-checks `role` against the store per request.
+Every admin control writes immediately and reports the outcome in a toast; a failed
+write re-reads the store so the table never shows a value the server refused, and
+**Reload from server** re-reads on demand. The sign-up switch is a stored knob and is
+authoritative: `LACIA_SIGNUP_OPEN` only seeds it while the knob is unset, and a flip
+applies on the next request with no restart.
 
 ## 6. Testing locally without touching production
 

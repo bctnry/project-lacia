@@ -141,6 +141,13 @@ body {
 }
 .card-head h2 { margin: 0; }
 
+.head-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
@@ -246,6 +253,11 @@ button, .button {
 }
 button:hover, .button:hover { background: var(--paper-raised); border-color: var(--ink); }
 
+button:disabled, .button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: progress;
+}
+
 button.primary {
   background: var(--ink);
   color: var(--paper);
@@ -289,6 +301,31 @@ button.danger:hover { background: var(--signal-deep); color: var(--paper); }
 .switch input { width: auto; }
 
 .mono { font-family: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Menlo, monospace; }
+
+/* ---- toast: the write's outcome, visible wherever the page is scrolled ---------- */
+/* ink on paper is 16:1; paper on signal-deep is ≈7.5:1 — both AAA for body text. */
+
+.toast {
+  position: fixed;
+  right: 1.2rem;
+  bottom: 1.2rem;
+  z-index: 50;
+  max-width: min(26rem, calc(100vw - 2.4rem));
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  box-shadow: 0 10px 24px rgba(11, 11, 12, 0.22);
+}
+
+.toast.error {
+  background: var(--signal-deep);
+  border-color: var(--signal-deep);
+  color: var(--paper);
+}
 
 a { color: var(--electric); }
 

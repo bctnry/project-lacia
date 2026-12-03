@@ -718,6 +718,7 @@ class DecideServer(
                 "/admin/users" -> dashboardAdmin(exchange, store) { user, _ ->
                     JSONObject()
                         .put("tiers", JSONArray(Plans.names()))
+                        .put("defaultTier", Plans.DEFAULT_TIER)
                         .put("signupOpen", store.signupOpen(signupsOpen))
                         .put("users", JSONArray(store.adminUserRows(store.todayUtc)))
                 }
@@ -912,7 +913,10 @@ class DecideServer(
             respondError(exchange, 405, "invalidRequest")
             return
         }
-        if (!signupsOpen) {
+        // The admin console's switch is a stored knob (server_knobs.signup_open); gating on the
+        // startup env here made the panel toggle a lie — signup-info reported open while this
+        // endpoint kept refusing. The knob is the single source of truth, env its default.
+        if (!store.signupOpen(signupsOpen)) {
             respondError(exchange, 403, "signupClosed")
             return
         }

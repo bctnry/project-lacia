@@ -3,6 +3,17 @@
 
 const $ = (id) => document.getElementById(id);
 
+let toastTimer = null;
+
+function toast(text, isError = false) {
+  const el = $("toast");
+  el.textContent = text;
+  el.className = "toast" + (isError ? " error" : "");
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, isError ? 9000 : 4000);
+}
+
 async function api(path, options = {}) {
   const response = await fetch("/v1/dashboard" + path, {
     method: options.method || "GET",
@@ -104,8 +115,16 @@ async function refreshDevices() {
       revoke.className = "danger small";
       revoke.textContent = "Revoke";
       revoke.addEventListener("click", async () => {
-        await api("/revoke-device", { method: "POST", body: { deviceId: device.id } });
-        refreshDevices();
+        revoke.disabled = true;
+        try {
+          await api("/revoke-device", { method: "POST", body: { deviceId: device.id } });
+          toast("device " + device.id + " revoked.");
+          await refreshDevices();
+        } catch (error) {
+          toast("could not revoke device " + device.id + ": " + error.message, true);
+        } finally {
+          revoke.disabled = false;
+        }
       });
       actions.append(revoke);
     }
@@ -115,8 +134,17 @@ async function refreshDevices() {
 }
 
 $("pair-code").addEventListener("click", async () => {
-  const data = await api("/pair-code", { method: "POST" });
-  $("pair-result").textContent = "code " + data.code + " — single use, expires in " + data.expiresMinutes + " min";
+  const button = $("pair-code");
+  button.disabled = true;
+  try {
+    const data = await api("/pair-code", { method: "POST" });
+    $("pair-result").textContent = "code " + data.code + " — single use, expires in " + data.expiresMinutes + " min";
+    toast("pairing code created — use it within " + data.expiresMinutes + " minutes.");
+  } catch (error) {
+    toast("could not create a pairing code: " + error.message, true);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 /* --- language model ----------------------------------------------------------- */
@@ -216,8 +244,16 @@ async function refreshEpisodes() {
     purge.textContent = "Purge";
     purge.addEventListener("click", async () => {
       if (!confirm("Delete this episode's server-side artifacts?")) return;
-      await api("/episodes/purge", { method: "POST", body: { episodeId: episode.episodeId } });
-      refreshEpisodes();
+      purge.disabled = true;
+      try {
+        await api("/episodes/purge", { method: "POST", body: { episodeId: episode.episodeId } });
+        toast("episode " + episode.episodeId + " purged.");
+        await refreshEpisodes();
+      } catch (error) {
+        toast("could not purge episode " + episode.episodeId + ": " + error.message, true);
+      } finally {
+        purge.disabled = false;
+      }
     });
     actions.append(download, purge);
     item.append(main, actions);

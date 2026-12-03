@@ -388,6 +388,49 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `the admin switch opens signup on a deployment started closed`() {
+        // Regression: signup-info and the admin switch read the stored knob, but the
+        // signup endpoint used to gate on the startup env. A deployment started with
+        // LACIA_SIGNUP_OPEN=false could then never open from the panel: the probe
+        // answered open and the POST answered signupClosed. The knob is the source of
+        // truth; the env value only seeds it while the knob is unset.
+        accounts.createUser("switch-admin@example.com", "a-long-password", "Admin")
+        val server = startDecideServer(signupsOpen = false)
+        val port = server.address.port
+        assertTrue(accounts.setRole(accounts.idByEmail("switch-admin@example.com")!!, "admin"))
+        val cookie = loginSession(port, "switch-admin@example.com")
+
+        assertFalse(JSONObject(TestHttp.get(port, "/v1/dashboard/signup-info").body()).getBoolean("open"))
+        assertEquals(403, TestHttp.post(
+            port, "/v1/dashboard/signup",
+            JSONObject().put("email", "still-closed@example.com").put("password", "a-long-password").toString(),
+        ).statusCode())
+
+        val flipped = TestHttp.post(port, "/v1/dashboard/admin/signup-switch",
+            JSONObject().put("open", true).toString(), cookie = cookie)
+        assertEquals(200, flipped.statusCode())
+        assertTrue(JSONObject(flipped.body()).getBoolean("open"))
+        assertTrue(JSONObject(TestHttp.get(port, "/v1/dashboard/signup-info").body()).getBoolean("open"))
+
+        // The switch and the endpoint must agree: open means a real account is created.
+        val signup = TestHttp.post(
+            port, "/v1/dashboard/signup",
+            JSONObject().put("email", "opened@example.com").put("password", "a-long-password").toString(),
+        )
+        assertEquals(200, signup.statusCode())
+        assertNotNull(accounts.idByEmail("opened@example.com"))
+
+        val back = TestHttp.post(port, "/v1/dashboard/admin/signup-switch",
+            JSONObject().put("open", false).toString(), cookie = cookie)
+        assertEquals(200, back.statusCode())
+        assertFalse(JSONObject(back.body()).getBoolean("open"))
+        assertEquals(403, TestHttp.post(
+            port, "/v1/dashboard/signup",
+            JSONObject().put("email", "closed-again@example.com").put("password", "a-long-password").toString(),
+        ).statusCode())
+    }
+
+    @Test
     fun `the same flow end-to-end on PostgreSQL as on SQLite`() {
         val url = System.getProperty("lacia.test.postgres.url") ?: System.getenv("LACIA_TEST_POSTGRES_URL")
         Assume.assumeTrue("no postgres server provided; smoke test skipped", url != null)

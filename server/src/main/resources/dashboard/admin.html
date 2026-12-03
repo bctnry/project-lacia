@@ -39,6 +39,7 @@
         <article class="card stat">
           <h3>Accounts</h3>
           <p id="count-users" class="value mono">0</p>
+          <p class="quiet" id="loaded-at">not loaded yet</p>
         </article>
         <article class="card stat">
           <h3>Steps today, all accounts</h3>
@@ -47,14 +48,17 @@
         <article class="card stat wide">
           <h3>Sign-up</h3>
           <label class="switch"><input type="checkbox" id="signup-switch"> open to self-registration</label>
-          <p class="quiet">Closed means new accounts can only be minted from the admin CLI.</p>
+          <p class="quiet" id="signup-note">Closed means new accounts can only be minted from the admin CLI. The switch is stored and applies immediately.</p>
         </article>
       </div>
 
       <div class="card">
         <div class="card-head">
           <h2>Accounts</h2>
-          <span id="admin-status" class="notice" role="status"></span>
+          <div class="head-tools">
+            <span id="admin-status" class="quiet" role="status">changes save as you make them</span>
+            <button id="reload" class="ghost small">Reload from server</button>
+          </div>
         </div>
         <table>
           <thead><tr>
@@ -71,6 +75,8 @@
     </section>
   </div>
 </main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <footer class="page-footer quiet">
   <p>administration console — role-gated server-side; every action is re-checked against the store</p>
