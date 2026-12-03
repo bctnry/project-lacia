@@ -112,6 +112,7 @@ private fun serve() {
         accounts = accounts,
         signupsOpen = System.getenv("LACIA_SIGNUP_OPEN") != "false",
         vault = vault,
+        defaultModelConfig = ModelConfig(baseUrl = baseUrl, apiKey = apiKey, model = model),
     ).start()
     println(
         "decide v1 listening on :$port" +

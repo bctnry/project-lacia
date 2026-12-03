@@ -60,6 +60,14 @@ class EpisodeLogger(private val episodesDir: Path) {
         return Files.isDirectory(dir)
     }
 
+    /** The gateway's verbatim call records — one file per completion (no episode grouping). */
+    fun writeGatewayRecord(requestId: String, record: JSONObject) {
+        val safe = safePathComponent(requestId).ifBlank { return }
+        val dir = episodesDir.resolve("gateway")
+        Files.createDirectories(dir)
+        Files.write(dir.resolve("$safe.json"), record.toString(2).toByteArray(Charsets.UTF_8))
+    }
+
     /**
      * Removes the episode's artifacts. Used only through deletion flows that verified
      * tenancy at the store layer first.

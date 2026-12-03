@@ -362,6 +362,123 @@ class AccountFlowTest {
         }
     }
 
+    @Test
+    fun `the gateway routes a paired device's completions through its own credentials`() {
+        val userId = accounts.createUser("gateway@example.com", "a-long-password", "G")
+        val vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES"))
+        val (fake, observer) = startFakeModel()
+        try {
+            val server = startDecideServer(vault = vault, episodeLogger = EpisodeLogger(tmp.root.toPath()))
+            val port = server.address.port
+            val sessionCookie = loginSession(port, "gateway@example.com")
+            TestHttp.post(
+                port, "/v1/dashboard/model/save",
+                JSONObject().put("baseUrl", "http://127.0.0.1:${fake.address.port}/v1").put("model", "gateway-model").put("apiKey", "gateway-key").toString(),
+                cookie = sessionCookie,
+            )
+            val grant = accounts.issueDeviceToken("gateway@example.com", "cli")
+
+            val response = TestHttp.post(
+                port, "/v1/gateway/completions",
+                JSONObject()
+                    .put("system", "you decide")
+                    .put("prompt", "{\"action\":\"tap\" …}")
+                    .put("requestId", "gw-001")
+                    .toString(),
+                token = grant.deviceToken,
+            )
+            assertEquals(200, response.statusCode())
+            val body = JSONObject(response.body())
+            assertEquals("{\"action\":\"home\"}", body.getString("content"))
+            assertEquals(5, body.getInt("promptTokens"))
+            assertEquals(3, body.getInt("completionTokens"))
+            assertEquals("gw-001", body.getString("requestId"))
+
+            // The user's credential answered; the metering row names their model.
+            assertEquals("Bearer gateway-key", observer.authorization)
+            assertEquals("gateway-model", observer.model)
+            assertTrue(accounts.modelsUsed(userId).contains("gateway-model"))
+
+            // The gateway log wrote the verbatim call under episodes/gateway/.
+            val log = loggerProbe().resolve("gateway").resolve("gw-001.json")
+            assertTrue(log.toFile().exists())
+            assertTrue(log.toFile().readText().contains("you decide"))
+        } finally {
+            fake.stop(0)
+        }
+    }
+
+    @Test
+    fun `the gateway metered the call even when the provider refused`() {
+        accounts.createUser("refused@example.com", "a-long-password", "R")
+        val vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES"))
+        val server = startDecideServer(
+            vault = vault,
+            defaultModelConfig = ModelConfig(baseUrl = "http://127.0.0.1:1/v1", apiKey = "", model = "default-model"),
+        )
+        val port = server.address.port
+        val grant = accounts.issueDeviceToken("refused@example.com", "cli")
+        val userId = accounts.idByEmail("refused@example.com")!!
+
+        val response = TestHttp.post(
+            port, "/v1/gateway/completions",
+            JSONObject().put("system", "s").put("prompt", "p").toString(),
+            token = grant.deviceToken,
+        )
+        assertEquals(502, response.statusCode())
+        assertEquals("modelUnreachable", TestHttp.errorClass(response))
+        // The metering row answers even when the model does not: outcome, bytes, no tokens.
+        val summary = accounts.usageSummary(userId, 7)
+        assertEquals(1, summary.size)
+        assertTrue(summary[0].contains("steps=1"))
+    }
+
+    @Test
+    fun `layer a seals gateway traffic after pairing`() {
+        val deviceKeys = X25519Keys.generate()
+        accounts.createUser("sealed-gw@example.com", "a-long-password", "G")
+        val (fake, observer) = startFakeModel()
+        try {
+            val server = startDecideServer(
+                vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES")),
+                defaultModelConfig = ModelConfig(baseUrl = "http://127.0.0.1:${fake.address.port}/v1", apiKey = "", model = "default-model"),
+            )
+            val port = server.address.port
+            val paired = TestHttp.post(
+                port, "/v1/pair",
+                JSONObject().put("code", accounts.issuePairingCode("sealed-gw@example.com")).put("name", "phone")
+                    .put("layerB", JSONObject().put("pub", java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(X25519Keys.publicRaw(deviceKeys.public))).toString())
+                    .toString(),
+            )
+            val grant = JSONObject(paired.body())
+            val deviceToken = grant.getString("deviceToken")
+            val serverPublicRaw = java.util.Base64.getUrlDecoder().decode(grant.getJSONObject("layerA").getString("pub"))
+
+            val contentKey = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            val requestText = JSONObject().put("system", "s").put("prompt", "p").toString()
+            val response = TestHttp.post(
+                port, "/v1/gateway/completions",
+                LayerCrypto.sealBody(contentKey, requestText.toByteArray(Charsets.UTF_8)),
+                token = deviceToken,
+                headers = mapOf(
+                    "X-Lacia-Envelope" to "v1",
+                    "X-Lacia-Key" to java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                        LayerCrypto.seal(X25519Keys.publicFrom(serverPublicRaw), contentKey),
+                    ),
+                ),
+            )
+            assertEquals(200, response.statusCode())
+            assertFalse(response.body().contains("\"content\""))
+            val opened = JSONObject(LayerCrypto.openBody(contentKey, response.body()).toString(Charsets.UTF_8))
+            assertEquals("{\"action\":\"home\"}", opened.getString("content"))
+        } finally {
+            fake.stop(0)
+        }
+    }
+
+    private fun loggerProbe(): java.nio.file.Path =
+        tmp.root.toPath()
+
     private class StubModelClient(private val reply: String) : ModelClient {
         override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply =
             ModelReply(content = reply, promptTokens = 11, completionTokens = 7)
@@ -372,6 +489,7 @@ class AccountFlowTest {
         signupsOpen: Boolean = true,
         episodeLogger: EpisodeLogger? = null,
         vault: CredentialVault? = null,
+        defaultModelConfig: ModelConfig? = null,
     ): com.sun.net.httpserver.HttpServer =
         DecideServer(
             port = 0,
@@ -382,6 +500,7 @@ class AccountFlowTest {
             accounts = if (withAccounts) accounts else null,
             signupsOpen = signupsOpen,
             vault = vault,
+            defaultModelConfig = defaultModelConfig,
         ).start().also { server = it }
 
     /**

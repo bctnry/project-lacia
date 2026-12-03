@@ -72,6 +72,19 @@ Marked interim (`HOSTED_LOOP_PLAN.md` §12.4): `InterimPrompt.kt`, `InterimSyste
 and `core/llm` code at Phase 1. The contract fixtures are what prove nothing broke in the
 swap.
 
+## The gateway (`/v1/gateway/completions`)
+
+`contract/gateway/v1/spec.md` — the raw completion relay for clients that shape their own
+prompts (the phone agent's loop does). A paired device token or the seeded token
+authenticates; the body is `{"system": …, "prompt": …, "imageBase64": …?, "requestId": …}`,
+the answer is `{"content": …, "promptTokens": …, "completionTokens": …, "latencyMs": …,
+"requestId": …}`. Resolution matches the decide path (vault credential → server default);
+one model attempt per request, statuses surfaced as `modelError` / `modelUnreachable`
+(502), no config as `503 modelConfigMissing`; the loop owns its retry semantics.
+Gateway calls are metered (`usage_records`, per call) and logged verbatim under
+`episodes/gateway/<requestId>.json` when episode logging is on; Layer A envelopes apply
+to paired devices exactly as on decide.
+
 ## Run
 
 ```

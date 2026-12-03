@@ -26,6 +26,7 @@ class DecideServer(
     private val accounts: AccountsStore? = null,
     private val signupsOpen: Boolean = true,
     private val vault: CredentialVault? = null,
+    private val defaultModelConfig: ModelConfig? = null,
 ) {
 
     companion object {
@@ -40,6 +41,7 @@ class DecideServer(
         executor = Executors.newCachedThreadPool()
         createContext("/v1/agent/decide", this@DecideServer::handleDecide)
         createContext("/v1/pair", this@DecideServer::handlePair)
+        createContext("/v1/gateway/completions", this@DecideServer::handleGateway)
         createContext("/v1/dashboard", this@DecideServer::handleDashboard)
         createContext("/", this@DecideServer::handleRoot)
         start()
@@ -317,6 +319,167 @@ class DecideServer(
                 completionTokens = engineTrace?.completionTokens,
                 bytesIn = requestBytesIn,
                 bytesOut = responseBytesOut,
+            )
+        } catch (io: Throwable) {
+            System.err.println("usage metering failed: ${io.message}")
+        }
+    }
+
+    /**
+     * The gateway (`contract/gateway/v1`): a raw completion relay so a client that
+     * already shapes its own prompts — the phone agent, whose loop builds them — can
+     * route model calls through the server without changing its wire shape. Resolution
+     * matches the decide path: the user's vault credential when one is readable, else
+     * the server default. Metering and the gateway log record every call; the app-side
+     * loop's retry semantics stay on the loop, the gateway makes one model attempt per
+     * request and surfaces the same error classes.
+     */
+    private fun handleGateway(exchange: HttpExchange) {
+        val handlerStart = System.nanoTime()
+        var requestBytesIn = 0L
+        var requestId = ""
+        try {
+            if (exchange.requestMethod != "POST") {
+                respondError(exchange, 405, "invalidRequest")
+                return
+            }
+            val header = exchange.requestHeaders.getFirst("Authorization") ?: ""
+            val bearer = if (header.startsWith("Bearer ")) header.removePrefix("Bearer ").trim() else ""
+            val principal = authenticate(bearer, scope = "agent:decide")
+            if (principal == null) {
+                respondError(exchange, 401, "auth")
+                return
+            }
+            val device = (principal as? Principal.Device)?.auth
+            val bodyBytes = exchange.requestBody.readBytes()
+            requestBytesIn = bodyBytes.size.toLong()
+            var contentKey: ByteArray? = null
+            var requestText = bodyBytes.toString(Charsets.UTF_8)
+            if (exchange.requestHeaders.getFirst("X-Lacia-Envelope") == "v1") {
+                if (device?.layerAPrivateRaw == null) {
+                    respondError(exchange, 400, "invalidRequest")
+                    return
+                }
+                val wrapped = exchange.requestHeaders.getFirst("X-Lacia-Key")
+                contentKey = try {
+                    if (wrapped.isNullOrBlank()) throw IllegalArgumentException("missing X-Lacia-Key")
+                    LayerCrypto.unseal(X25519Keys.privateFrom(device.layerAPrivateRaw!!), Base64.getUrlDecoder().decode(wrapped))
+                } catch (sealed: Throwable) {
+                    respondError(exchange, 400, "invalidRequest")
+                    return
+                }
+                requestText = LayerCrypto.openBody(contentKey, requestText).toString(Charsets.UTF_8)
+            }
+            val request = runCatching { JSONObject(requestText) }.getOrNull()
+            if (request == null) {
+                respondError(exchange, 400, "invalidRequest")
+                return
+            }
+            requestId = request.optString("requestId").ifBlank {
+                exchange.requestHeaders.getFirst("X-Lacia-Request-Id").orEmpty().ifBlank { java.util.UUID.randomUUID().toString() }
+            }
+            val system = request.optString("system")
+            val prompt = request.optString("prompt")
+            val imageBase64 = request.optString("imageBase64").ifBlank { null }
+            val modelConfig = device?.let { vault?.load(it.userId) } ?: defaultModelConfig
+            if (modelConfig == null || modelConfig.baseUrl.isBlank() || modelConfig.model.isBlank()) {
+                respondError(exchange, 503, "modelConfigMissing")
+                return
+            }
+            val started = System.nanoTime()
+            val reply: ModelReply = try {
+                OpenAiCompatibleModelClient(modelConfig.baseUrl, modelConfig.apiKey, modelConfig.model)
+                    .complete(system, prompt, imageBase64)
+            } catch (http: ModelHttpError) {
+                val response = JSONObject().put("error", JSONObject().put("class", "modelError").put("hadImage", imageBase64 != null))
+                respond(exchange, 502, response)
+                gatewayLog(requestId, "modelError", modelConfig.model, system, prompt, imageBase64, null, handlerStart, contentKey != null)
+                meterGateway(device, requestId, modelConfig.model, engineTraceTokens = null, outcome = "modelError", requestBytesIn = requestBytesIn, replyBytes = 0)
+                return
+            } catch (transport: ModelTransportError) {
+                respondError(exchange, 502, "modelUnreachable")
+                gatewayLog(requestId, "modelUnreachable", modelConfig.model, system, prompt, imageBase64, null, handlerStart, contentKey != null)
+                meterGateway(device, requestId, modelConfig.model, engineTraceTokens = null, outcome = "modelUnreachable", requestBytesIn = requestBytesIn, replyBytes = 0)
+                return
+            }
+            val latencyMs = (System.nanoTime() - started) / 1_000_000
+            val response = JSONObject()
+                .put("content", reply.content)
+                .put("promptTokens", reply.promptTokens ?: JSONObject.NULL)
+                .put("completionTokens", reply.completionTokens ?: JSONObject.NULL)
+                .put("latencyMs", latencyMs)
+                .put("requestId", requestId)
+            val responseBytes = response.toString().toByteArray(Charsets.UTF_8)
+            gatewayLog(requestId, "ok", modelConfig.model, system, prompt, imageBase64, reply.content, handlerStart, contentKey != null)
+            meterGateway(
+                device, requestId, modelConfig.model,
+                engineTraceTokens = listOf(reply.promptTokens, reply.completionTokens),
+                outcome = "ok", requestBytesIn = requestBytesIn, replyBytes = responseBytes.size.toLong(),
+            )
+            val transitBytes = contentKey?.let { LayerCrypto.sealBody(it, responseBytes).toByteArray(Charsets.UTF_8) } ?: responseBytes
+            sendBytes(exchange, 200, transitBytes)
+        } catch (throwable: Throwable) {
+            respondError(exchange, 500, "serverError")
+            throwable.printStackTrace()
+        } finally {
+            exchange.close()
+        }
+    }
+    /** The gateway's verbatim log, one call per file under episodes/gateway/. */
+    private fun gatewayLog(
+        requestId: String,
+        outcome: String,
+        model: String,
+        system: String,
+        prompt: String,
+        imageBase64: String?,
+        reply: String?,
+        handlerStart: Long,
+        sealed: Boolean,
+    ) {
+        val logger = episodeLogger ?: return
+        try {
+            val record = JSONObject()
+                .put("schema", "lacia-server-gateway-call/1")
+                .put("at", java.time.Instant.now().toString())
+                .put("requestId", requestId)
+                .put("outcome", outcome)
+                .put("model", model)
+                .put("system", system)
+                .put("prompt", prompt)
+                .putOpt("imageBase64", imageBase64)
+                .putOpt("reply", reply)
+                .put("totalMs", (System.nanoTime() - handlerStart) / 1_000_000)
+                .put("sealed", sealed)
+            logger.writeGatewayRecord(requestId, record)
+        } catch (io: Throwable) {
+            System.err.println("gateway logging failed: ${io.message}")
+        }
+    }
+
+    /** Same never-fails rule as the decide path's metering. */
+    private fun meterGateway(
+        device: DeviceAuth?,
+        requestId: String,
+        model: String,
+        engineTraceTokens: List<Int?>?,
+        outcome: String,
+        requestBytesIn: Long,
+        replyBytes: Long,
+    ) {
+        val auth = device ?: return
+        try {
+            accounts?.recordUsage(
+                userId = auth.userId,
+                deviceId = auth.deviceId,
+                episodeId = requestId,
+                requestId = requestId,
+                outcome = outcome,
+                model = model,
+                promptTokens = engineTraceTokens?.get(0),
+                completionTokens = engineTraceTokens?.get(1),
+                bytesIn = requestBytesIn,
+                bytesOut = replyBytes,
             )
         } catch (io: Throwable) {
             System.err.println("usage metering failed: ${io.message}")
