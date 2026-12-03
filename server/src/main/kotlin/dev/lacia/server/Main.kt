@@ -34,7 +34,38 @@ fun main(args: Array<String>) {
                 kotlin.system.exitProcess(2)
                 ""
             }
-            println(if (accounts.setSubscription(adminArg(command, args, 1), status)) "subscription set to $status" else "no subscription row (a user without one heals on next use)")
+            val userId = accounts.idByEmail(adminArg(command, args, 1)) ?: run {
+                System.err.println("no such user")
+                kotlin.system.exitProcess(1)
+                0L
+            }
+            println(if (accounts.setSubscriptionStatus(userId, status)) "subscription set to $status" else "no subscription row (a user without one heals on next use)")
+        }
+        "set-tier" -> admin { accounts ->
+            val tier = args.getOrNull(2)?.takeIf { it.isNotBlank() } ?: run {
+                System.err.println("set-tier needs <email> <tier>")
+                kotlin.system.exitProcess(2)
+                ""
+            }
+            val userId = accounts.idByEmail(adminArg(command, args, 1)) ?: run {
+                System.err.println("no such user")
+                kotlin.system.exitProcess(1)
+                0L
+            }
+            println(if (accounts.setTier(userId, tier)) "tier set to $tier" else "no subscription row")
+        }
+        "set-role" -> admin { accounts ->
+            val role = args.getOrNull(2)?.takeIf { it.isNotBlank() } ?: run {
+                System.err.println("set-role needs <email> <user|admin>")
+                kotlin.system.exitProcess(2)
+                ""
+            }
+            val userId = accounts.idByEmail(adminArg(command, args, 1)) ?: run {
+                System.err.println("no such user")
+                kotlin.system.exitProcess(1)
+                0L
+            }
+            println(if (accounts.setRole(userId, role)) "role set to $role" else "no such user")
         }
         "list-users" -> admin { accounts -> accounts.listUsers().forEach { println(it) } }
         "list-devices" -> admin { accounts -> accounts.listDevices(adminArg(command, args, 1)).forEach { println(it) } }
@@ -42,7 +73,7 @@ fun main(args: Array<String>) {
             System.err.println(
                 "unknown command: $command — serve (default), add-user <email> [password], " +
                     "pair-code <email>, device-token <email> [name], revoke-device <token>, " +
-                    "set-subscription <email> <active|paused>, list-users, list-devices <email>",
+                    "set-subscription <email> <active|paused>, set-tier <email> <tier>, set-role <email> <user|admin>, list-users, list-devices <email>",
             )
             kotlin.system.exitProcess(2)
         }

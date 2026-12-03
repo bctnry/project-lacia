@@ -75,13 +75,13 @@ class AccountFlowTest {
         assertEquals(200, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
 
         // The stub's control: paused owners are refused at the decide gate (402 quota)…
-        assertTrue(accounts.setSubscription(email, "paused"))
+        assertTrue(accounts.setSubscriptionStatus(accounts.idByEmail(email)!!, "paused"))
         val paused = TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken)
         assertEquals(402, paused.statusCode())
         assertEquals("quota", TestHttp.errorClass(paused))
 
         // …and active again lets work continue.
-        assertTrue(accounts.setSubscription(email, "active"))
+        assertTrue(accounts.setSubscriptionStatus(accounts.idByEmail(email)!!, "active"))
         assertEquals(200, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = deviceToken).statusCode())
     }
 
@@ -317,6 +317,74 @@ class AccountFlowTest {
         )
         assertEquals(200, plain.statusCode())
         assertTrue(logger.episodeSteps("acct-001").any { it.toFile().readText().contains("Goal:") })
+    }
+
+    @Test
+    fun `tiers enforce a daily quota and admins manage them`() {
+        // 'bench' ships a small quota (3/day) so the test can exhaust it honestly.
+        val email = "quantum@example.com"
+        accounts.createUser(email, "a-long-password", "Q")
+        val userId = accounts.idByEmail(email)!!
+
+        // Promotion works from the store; a regular user has no admin surface.
+        assertTrue(accounts.setRole(userId, "admin"))
+        assertEquals("admin", accounts.roleOf(userId))
+        assertTrue(accounts.setRole(userId, "user"))
+
+        // Move to bench, run three decides through usage rows (identical path, no wire),
+        // and confirm the fourth is refused by the quota.
+        assertTrue(accounts.setTier(userId, "bench"))
+        assertEquals("bench", accounts.decideAccess(userId).tier)
+        repeat(3) {
+            accounts.recordUsage(userId, deviceId = 0, episodeId = "quota-ep", requestId = "q$it",
+                outcome = "ok", model = "stub", promptTokens = 1, completionTokens = 1, bytesIn = 10, bytesOut = 10)
+        }
+        val access = accounts.decideAccess(userId)
+        assertFalse("quota exhausted at $access", access.allowed)
+        assertEquals(3, access.usedToday)
+
+        // Back to free (200/day): the same user decides freely again.
+        assertTrue(accounts.setTier(userId, "free"))
+        assertTrue(accounts.decideAccess(userId).allowed)
+    }
+
+    @Test
+    fun `the admin surface serves the role and refuses everyone else`() {
+        accounts.createUser("nonadmin@example.com", "a-long-password", "N")
+        val server = startDecideServer()
+        val port = server.address.port
+
+        val cookie = loginSession(port, "nonadmin@example.com")
+        assertEquals(403, TestHttp.get(port, "/v1/dashboard/admin/users", cookie = cookie).statusCode())
+        assertEquals(403, TestHttp.post(port, "/v1/dashboard/admin/set-tier",
+            JSONObject().put("email", "any@example.com").put("tier", "free").toString(), cookie = cookie).statusCode())
+
+        // Promote through the store, the same way the CLI does.
+        assertTrue(accounts.setRole(accounts.idByEmail("nonadmin@example.com")!!, "admin"))
+        val list = TestHttp.get(port, "/v1/dashboard/admin/users", cookie = cookie)
+        assertEquals(200, list.statusCode())
+        val users = JSONObject(list.body()).getJSONArray("users")
+        assertTrue(users.length() >= 1)
+        assertEquals(listOf("free", "standard", "pro", "bench"), JSONObject(list.body())?.let { body ->
+            body.getJSONArray("tiers").toList().map { it.toString() }
+        })
+    }
+
+    @Test
+    fun `signup switch flips and the public signup-info reflects it`() {
+        val server = startDecideServer()
+        val port = server.address.port
+        val info = TestHttp.get(port, "/v1/dashboard/signup-info")
+        assertEquals(200, info.statusCode())
+        assertTrue(JSONObject(info.body()).getBoolean("open"))
+
+        val closed = startDecideServer(signupsOpen = false)
+        assertFalse(JSONObject(TestHttp.get(closed.address.port, "/v1/dashboard/signup-info").body()).getBoolean("open"))
+        assertEquals(403, TestHttp.post(
+            closed.address.port, "/v1/dashboard/signup",
+            JSONObject().put("email", "closed@example.com").put("password", "a-long-password").toString(),
+        ).statusCode())
+        closed.stop(0)
     }
 
     @Test

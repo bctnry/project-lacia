@@ -28,6 +28,7 @@ function showLogin() {
 
 function showConsole() {
   $("login").hidden = true;
+  $("register").hidden = true;
   $("devices").hidden = false;
   $("model").hidden = false;
   $("usage").hidden = false;
@@ -35,17 +36,103 @@ function showConsole() {
   refreshModel();
 }
 
+function showRegister() {
+  $("login").hidden = true;
+  $("register").hidden = false;
+  fetch("/v1/dashboard/signup-info").then((r) => r.json()).then((info) => {
+    $("register-tier-note").textContent = "new accounts start on the " + info.defaultTier + " tier";
+    if (!info.open) $("register-error").textContent = "sign-up is closed on this server";
+  });
+}
+
+$("show-register").addEventListener("click", (e) => { e.preventDefault(); showRegister(); });
+$("back-to-login").addEventListener("click", (e) => { e.preventDefault(); showLogin(); });
+
+$("register-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("register-error").textContent = "";
+  try {
+    await api("/signup", {
+      method: "POST",
+      body: { email: $("register-email").value, password: $("register-password").value },
+      quiet: true,
+    });
+    loadConsole();
+  } catch (error) {
+    const messages = { emailTaken: "that email is already registered", signupClosed: "sign-up is closed on this server" };
+    $("register-error").textContent = messages[error.message] || "error: " + error.message;
+  }
+});
+
 async function loadConsole() {
   try {
     const me = await api("/me");
-    await Promise.all([refreshDevices(), refreshUsage()]);
+    await Promise.all([refreshDevices(), refreshModel(), refreshUsage()]);
     $("logout").textContent = "sign out (" + me.email + ")";
+    $("quota-note").textContent = "tier " + me.subscription.tier + " — " +
+      me.subscription.usedToday + " of " + (me.subscription.dailyQuota < 0 ? "∞" : me.subscription.dailyQuota) + " steps today";
+    $("quota").hidden = false;
+    if (me.role === "admin") { $("admin").hidden = false; refreshAdmin(); } else { $("admin").hidden = true; }
     showConsole();
   } catch (error) {
     // showLogin already ran on a 401; anything else surfaces in the login panel.
     if (!$("login").hidden) $("login-error").textContent = error.message;
   }
 }
+
+async function refreshAdmin() {
+  const data = await api("/admin/users");
+  $("signup-switch").checked = data.signupOpen;
+  const body = $("admin-rows");
+  body.replaceChildren();
+  data.users.forEach((u) => {
+    const row = document.createElement("tr");
+    const email = document.createElement("td"); email.textContent = u.email;
+    const tierCell = document.createElement("td");
+    const tierSelect = document.createElement("select");
+    data.tiers.forEach((t) => {
+      const opt = document.createElement("option");
+      opt.value = t; opt.textContent = t;
+      if (t === u.tier) opt.selected = true;
+      tierSelect.append(opt);
+    });
+    tierSelect.addEventListener("change", async () => {
+      await api("/admin/set-tier", { method: "POST", body: { email: u.email, tier: tierSelect.value } });
+      setAdminStatus("tier saved for " + u.email);
+    });
+    tierCell.append(tierSelect);
+    const status = document.createElement("td"); status.textContent = u.status;
+    const role = document.createElement("td"); role.textContent = u.role;
+    const steps = document.createElement("td"); steps.textContent = u.stepsToday;
+    const actions = document.createElement("td");
+    if (u.status === "active") {
+      const pause = document.createElement("button");
+      pause.className = "revoke"; pause.textContent = "pause";
+      pause.addEventListener("click", async () => {
+        await api("/admin/set-status", { method: "POST", body: { email: u.email, status: "paused" } });
+        refreshAdmin();
+      });
+      actions.append(pause);
+    } else {
+      const activate = document.createElement("button");
+      activate.className = "ghost"; activate.textContent = "activate";
+      activate.addEventListener("click", async () => {
+        await api("/admin/set-status", { method: "POST", body: { email: u.email, status: "active" } });
+        refreshAdmin();
+      });
+      actions.append(activate);
+    }
+    row.append(email, tierCell, status, role, steps, actions);
+    body.append(row);
+  });
+}
+
+function setAdminStatus(text) { $("admin-status").textContent = text; }
+
+$("signup-switch").addEventListener("change", async (event) => {
+  await api("/admin/signup-switch", { method: "POST", body: { open: event.target.checked } });
+  setAdminStatus("sign-up " + (event.target.checked ? "open" : "closed"));
+});
 
 async function refreshDevices() {
   const data = await api("/devices");

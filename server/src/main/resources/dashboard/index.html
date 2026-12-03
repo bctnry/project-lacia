@@ -23,6 +23,20 @@
       <button type="submit">Sign in</button>
       <p id="login-error" class="error" role="alert"></p>
     </form>
+    <p class="sub">no account? <a href="#" id="show-register">create one</a></p>
+  </section>
+
+  <section id="register" class="panel" hidden>
+    <h2>Create account <span class="sub" id="register-tier-note"></span></h2>
+    <form id="register-form">
+      <label for="register-email">Email</label>
+      <input id="register-email" type="email" autocomplete="username" required>
+      <label for="register-password">Password</label>
+      <input id="register-password" type="password" autocomplete="new-password" minlength="8" required>
+      <button type="submit">Create account</button>
+      <p id="register-error" class="error" role="alert"></p>
+    </form>
+    <p class="sub"><a href="#" id="back-to-login">back to sign in</a></p>
   </section>
 
   <section id="devices" class="panel" hidden>
@@ -51,6 +65,16 @@
     </form>
   </section>
 
+  <section id="admin" class="panel" hidden>
+    <h2>Administration</h2>
+    <label class="switch"><input type="checkbox" id="signup-switch"> sign-up open</label>
+    <table>
+      <thead><tr><th scope="col">email</th><th scope="col">tier</th><th scope="col">status</th><th scope="col">role</th><th scope="col">steps today</th><th scope="col">actions</th></tr></thead>
+      <tbody id="admin-rows"></tbody>
+    </table>
+    <p id="admin-status" class="error" role="status"></p>
+  </section>
+
   <section id="usage" class="panel" hidden>
     <h2>Usage <span class="sub">last 14 days</span></h2>
     <table>
@@ -60,6 +84,9 @@
   </section>
 </main>
 
+<section id="quota" class="panel" hidden>
+  <h2>Tier <span class="sub" id="quota-note"></span></h2>
+</section>
 <footer><p class="sub">model decisions for agents; episode records stay under the plan's privacy layers (§7)</p></footer>
 <script src="/app.js"></script>
 </body>

@@ -128,7 +128,7 @@ class Db private constructor(
     // Anything after that arrives here as a numbered migration, applied once and stamped
     // in schema_meta, with a dialect split where the SQL differs.
 
-    private val LATEST_SCHEMA_VERSION = 2
+    private val LATEST_SCHEMA_VERSION = 3
 
     private fun migrate() {
         val version = use { connection ->
@@ -146,9 +146,33 @@ class Db private constructor(
         if (version >= LATEST_SCHEMA_VERSION) return
         use { connection ->
             if (version < 2) applyMigration2(connection)
+            if (version < 3) applyMigration3(connection)
         }
         use { connection ->
             connection.createStatement().use { it.execute("DELETE FROM schema_meta"); it.execute("INSERT INTO schema_meta VALUES ($LATEST_SCHEMA_VERSION)") }
+        }
+    }
+
+    private fun applyMigration3(connection: Connection) {
+        when (dialect) {
+            DbDialect.SQLITE -> {
+                val userColumns = mutableSetOf<String>()
+                connection.createStatement().use { statement ->
+                    statement.executeQuery("PRAGMA table_info(users)").use { rows ->
+                        while (rows.next()) userColumns.add(rows.getString("name"))
+                    }
+                }
+                connection.createStatement().use { statement ->
+                    if ("role" !in userColumns) statement.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+                    statement.execute("CREATE TABLE IF NOT EXISTS server_knobs (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                }
+            }
+            DbDialect.POSTGRES -> {
+                connection.createStatement().use { statement ->
+                    statement.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
+                    statement.execute("CREATE TABLE IF NOT EXISTS server_knobs (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                }
+            }
         }
     }
 

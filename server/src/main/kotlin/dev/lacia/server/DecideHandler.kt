@@ -131,6 +131,14 @@ class DecideServer(
             // owner lacks an active subscription answers 402 quota. Self-heals a missing
             // row, so pre-stub users keep working.
             val storeBacked = principal as? Principal.Device
+            // The tier gate (§5): subscription status + the tier's daily quota in one
+            // connection — a paused owner or an exhausted quota answers 402 quota.
+            // Self-heals a missing subscription row, so pre-stub users keep working.
+            val access = storeBacked?.let { accounts?.decideAccess(it.auth.userId) }
+            if (storeBacked != null && access?.allowed == false) {
+                respondError(exchange, 402, "quota")
+                return
+            }
             // Per-user model credentials (Layer C): a saved, readable vault config takes
             // the place of the server's default model for this request. The engine object
             // is stateless, so a per-request instance is free.
@@ -140,10 +148,6 @@ class DecideServer(
                     resolvedEngine = ModelDecideEngine(OpenAiCompatibleModelClient(baseUrl = config.baseUrl, apiKey = config.apiKey, model = config.model))
                     resolvedModelName = config.model
                 }
-            }
-            if (storeBacked != null && accounts?.subscriptionAllowsDecide(storeBacked.auth.userId) == false) {
-                respondError(exchange, 402, "quota")
-                return
             }
             val bodyBytes = Guard.readBodyCapped(exchange) ?: run {
                 respondError(exchange, 413, "invalidRequest")
@@ -574,6 +578,38 @@ class DecideServer(
     }
 
     /**
+     * The admin surface: a session whose user carries the `admin` role. Role is read
+     * per request from the store — a revoked admin loses powers on their next click.
+     */
+    private fun dashboardAdmin(
+        exchange: HttpExchange,
+        store: AccountsStore,
+        method: String = "GET",
+        withBody: Boolean = false,
+        answer: (user: Long, body: JSONObject?) -> JSONObject,
+    ) {
+        if (exchange.requestMethod != method) {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val session = sessionFrom(exchange)
+        val user = session?.let { store.userBySession(it) } ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        if (store.roleOf(user) != "admin") {
+            respondError(exchange, 403, "forbidden")
+            return
+        }
+        val body: JSONObject? = if (withBody) {
+            runCatching { JSONObject(Guard.readBodyText(exchange) ?: "{}") }.getOrNull()
+        } else {
+            null
+        }
+        respond(exchange, 200, answer(user, body))
+    }
+
+    /**
      * The dashboard's JSON API (Phase 2c, v0): cookie-session login against the same
      * users the admin CLI manages, devices, pairing codes, usage. Every /me-scoped
      * request derives its user from the session cookie, never from body data.
@@ -586,18 +622,38 @@ class DecideServer(
                 return
             }
             when (exchange.requestURI.path.removePrefix("/v1/dashboard")) {
+                "/signup-info" -> {
+                    if (exchange.requestMethod != "GET") {
+                        respondError(exchange, 405, "invalidRequest")
+                        return
+                    }
+                    val tiers = JSONArray()
+                    Plans.names().forEach { tiers.put(it) }
+                    respond(
+                        exchange,
+                        200,
+                        JSONObject()
+                            .put("open", store.signupOpen(signupsOpen))
+                            .put("defaultTier", Plans.DEFAULT_TIER)
+                            .put("tiers", tiers),
+                    )
+                }
                 "/login" -> dashboardLogin(exchange, store)
                 "/logout" -> dashboardLogout(exchange, store)
                 "/signup" -> dashboardSignup(exchange, store)
                 "/delete-account" -> dashboardDeleteAccount(exchange, store)
                 "/me" -> dashboardScoped(exchange, store) { _, user, _ ->
-                    val subscription = store.subscriptionInfo(user)
+                    val access = store.decideAccess(user)
                     JSONObject()
                         .put("email", store.emailById(user) ?: "")
+                        .put("role", store.roleOf(user))
                         .put(
                             "subscription",
-                            if (subscription == null) JSONObject.NULL
-                            else JSONObject().put("plan", subscription.first).put("status", subscription.second),
+                            JSONObject()
+                                .put("tier", access.tier)
+                                .put("status", access.planStatus)
+                                .put("usedToday", access.usedToday)
+                                .put("dailyQuota", access.dailyQuota),
                         )
                 }
                 "/devices" -> dashboardScoped(exchange, store) { _, user, _ ->
@@ -649,6 +705,35 @@ class DecideServer(
                 "/model/test" -> dashboardModelTest(exchange, store)
                 "/model/delete" -> dashboardScoped(exchange, store, method = "POST") { _, user, _ ->
                     JSONObject().put("deleted", vault?.delete(user) ?: false)
+                }
+                "/admin/users" -> dashboardAdmin(exchange, store) { user, _ ->
+                    JSONObject()
+                        .put("tiers", JSONArray(Plans.names()))
+                        .put("signupOpen", store.signupOpen(signupsOpen))
+                        .put("users", JSONArray(store.adminUserRows(store.todayUtc)))
+                }
+                "/admin/set-tier" -> dashboardAdmin(exchange, store, method = "POST", withBody = true) { _, body ->
+                    val target = store.idByEmail(body?.optString("email")?.trim().orEmpty())
+                    val tier = body?.optString("tier")?.trim().orEmpty()
+                    val ok = target != null && tier.isNotEmpty() && store.setTier(target, tier)
+                    JSONObject().put("updated", ok)
+                }
+                "/admin/set-status" -> dashboardAdmin(exchange, store, method = "POST", withBody = true) { _, body ->
+                    val target = store.idByEmail(body?.optString("email")?.trim().orEmpty())
+                    val status = body?.optString("status")?.trim().orEmpty()
+                    val ok = target != null && store.setSubscriptionStatus(target, status)
+                    JSONObject().put("updated", ok)
+                }
+                "/admin/set-role" -> dashboardAdmin(exchange, store, method = "POST", withBody = true) { user, body ->
+                    val target = store.idByEmail(body?.optString("email")?.trim().orEmpty())
+                    val role = body?.optString("role")?.trim().orEmpty()
+                    val ok = target != null && role.isNotEmpty() && store.setRole(target, role)
+                    JSONObject().put("updated", ok)
+                }
+                "/admin/signup-switch" -> dashboardAdmin(exchange, store, method = "POST", withBody = true) { _, body ->
+                    val open = body?.optBoolean("open") ?: false
+                    store.setSignupOpen(open)
+                    JSONObject().put("open", store.signupOpen(signupsOpen))
                 }
                 "/episodes" -> dashboardScoped(exchange, store) { _, user, _ ->
                     val rows = JSONArray()

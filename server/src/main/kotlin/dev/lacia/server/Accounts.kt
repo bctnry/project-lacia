@@ -90,6 +90,9 @@ object Secrets {
 
     fun now(): String = Instant.now().toString()
 
+    /** The UTC date (YYYY-MM-DD) — what usage quotas count against. */
+    fun today(): String = Instant.now().toString().take(10)
+
     fun nowPlusMinutes(minutes: Long): String = Instant.now().plusSeconds(minutes * 60).toString()
 }
 
@@ -126,9 +129,10 @@ class AccountsStore(private val data: Db) {
                     rows.getLong(1)
                 }
             }
-            // The subscription stub seeds the default plan with the account.
-            connection.prepareStatement("INSERT INTO subscriptions(user_id, plan, status, period_start, period_end) VALUES (?, 'default', 'active', NULL, NULL)").use {
+            // The subscription seeds the account's tier (Plans' default) at creation.
+            connection.prepareStatement("INSERT INTO subscriptions(user_id, plan, status, period_start, period_end) VALUES (?, ?, 'active', NULL, NULL)").use {
                 it.setLong(1, userId)
+                it.setString(2, Plans.DEFAULT_TIER)
                 it.executeUpdate()
             }
             return userId
@@ -361,38 +365,82 @@ class AccountsStore(private val data: Db) {
         }
     }
 
-    // ---- Subscriptions: the stub ---------------------------------------------
-    // A row per user seeded at creation (plan "default", status "active") and
-    // self-healed on read for pre-existing users, so the decide path's enforcement
-    // point is real from today while billing integration (plans, invoices, a
-    // payment provider) stays out of it. Deny = paused or deleted.
+    // ---- Subscriptions: tiers -------------------------------------------------
+    // The stub grew teeth: a plan name per user, tiers defined in Plans with a daily
+    // model-call quota, enforced in one connection (heal + status + quota count).
+
+    data class DecisionAccess(
+        val allowed: Boolean,
+        val tier: String,
+        val planStatus: String,
+        val dailyQuota: Int,
+        val usedToday: Int,
+    )
 
     private fun healSubscription(connection: java.sql.Connection, userId: Long) {
         connection.prepareStatement("SELECT status FROM subscriptions WHERE user_id = ?").use {
             it.setLong(1, userId)
             it.executeQuery().use { rows -> if (rows.next()) return }
         }
-        // Self-heal: seed the default plan for users created before this table existed.
-        connection.prepareStatement("INSERT INTO subscriptions(user_id, plan, status, period_start, period_end) VALUES (?, 'default', 'active', NULL, NULL)").use {
+        // Self-heal: seed the account's default tier for users created before tiers existed.
+        connection.prepareStatement("INSERT INTO subscriptions(user_id, plan, status, period_start, period_end) VALUES (?, ?, 'active', NULL, NULL)").use {
             it.setLong(1, userId)
+            it.setString(2, Plans.DEFAULT_TIER)
             it.executeUpdate()
         }
     }
 
-    fun subscriptionAllowsDecide(userId: Long): Boolean = data.use { connection ->
+    /** One connection decides everything: heal, status, tier, and today's usage count. */
+    fun decideAccess(userId: Long): DecisionAccess = data.use { connection ->
         healSubscription(connection, userId)
-        connection.prepareStatement("SELECT status FROM subscriptions WHERE user_id = ?").use {
+        val plan = connection.prepareStatement("SELECT plan, status FROM subscriptions WHERE user_id = ?").use {
             it.setLong(1, userId)
             it.executeQuery().use { rows ->
                 if (!rows.next()) throw AccountsException("subscription heal did not stick")
-                rows.getString(1) == "active"
+                rows.getString(1) to rows.getString(2)
+            }
+        }
+        val tier = Plans.effective(plan.first)
+        val quotaUsed = connection.prepareStatement(
+            "SELECT COUNT(*) FROM usage_records WHERE user_id = ? AND substr(at, 1, 10) = ?",
+        ).use {
+            it.setLong(1, userId)
+            it.setString(2, Secrets.today())
+            it.executeQuery().use { rows -> if (rows.next()) rows.getInt(1) else 0 }
+        }
+        DecisionAccess(
+            allowed = plan.second == "active" && (tier.dailyQuota < 0 || quotaUsed < tier.dailyQuota),
+            tier = tier.name,
+            planStatus = plan.second,
+            dailyQuota = tier.dailyQuota,
+            usedToday = quotaUsed,
+        )
+    }
+
+    fun tierOf(userId: Long): String? = data.use { connection ->
+        connection.prepareStatement("SELECT plan FROM subscriptions WHERE user_id = ?").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+        }
+    }
+
+    /** Admin-side tier change; the tier must exist in [Plans]. */
+    fun setTier(userId: Long, tier: String): Boolean {
+        require(Plans.byName(tier) != null) { "unknown tier: $tier" }
+        val healed = decideAccess(userId) // seeds a missing subscription row
+        return data.use { connection ->
+            connection.prepareStatement("UPDATE subscriptions SET plan = ? WHERE user_id = ?").use {
+                it.setString(1, tier)
+                it.setLong(2, userId)
+                return it.executeUpdate() == 1
             }
         }
     }
 
-    fun setSubscription(email: String, status: String): Boolean {
+    val todayUtc: String get() = Secrets.today()
+
+    fun setSubscriptionStatus(userId: Long, status: String): Boolean {
         require(status in setOf("active", "paused")) { "status is active or paused in the stub" }
-        val userId = idByEmail(email) ?: throw AccountsException("no such user: ${email.trim().lowercase()}")
         return data.use { connection ->
             connection.prepareStatement("UPDATE subscriptions SET status = ? WHERE user_id = ?").use {
                 it.setString(1, status)
@@ -402,14 +450,76 @@ class AccountsStore(private val data: Db) {
         }
     }
 
-    fun subscriptionInfo(userId: Long): Pair<String, String>? = data.use { connection ->
-        // Heal and read on ONE connection: with the SQLite pool of one, a nested
-        // acquisition deadlocks (see the pool's note on maximumPoolSize).
-        healSubscription(connection, userId)
-        connection.prepareStatement("SELECT plan, status FROM subscriptions WHERE user_id = ?").use {
+    // ---- Roles -----------------------------------------------------------------
+    // 'user' by default; 'admin' unlocks the dashboard's management surface. No
+    // registration path can mint an admin: only an admin (or the CLI) sets roles.
+
+    fun roleOf(userId: Long): String = data.use { connection ->
+        connection.prepareStatement("SELECT role FROM users WHERE id = ?").use {
             it.setLong(1, userId)
+            it.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else "user" }
+        }
+    }
+
+    fun setRole(userId: Long, role: String): Boolean {
+        require(role in setOf("user", "admin")) { "role is user or admin" }
+        return data.use { connection ->
+            connection.prepareStatement("UPDATE users SET role = ? WHERE id = ?").use {
+                it.setString(1, role)
+                it.setLong(2, userId)
+                it.executeUpdate() == 1
+            }
+        }
+    }
+
+    fun userIdByEmailRole(email: String): Pair<Long, String>? = idByEmail(email)?.let { it to roleOf(it) }
+
+    /** The admin console's user list: account, role, tier, status, and today's usage. */
+    fun adminUserRows(today: String): List<JSONObject> = data.use { connection ->
+        connection.prepareStatement(
+            "SELECT u.email, u.role, COALESCE(s.plan, 'default') AS plan, COALESCE(s.status, 'active') AS status, u.created_at, " +
+                "(SELECT COUNT(*) FROM usage_records ur WHERE ur.user_id = u.id AND substr(ur.at, 1, 10) = ?) AS steps_today " +
+                "FROM users u LEFT JOIN subscriptions s ON s.user_id = u.id ORDER BY u.id",
+        ).use {
+            it.setString(1, today)
             it.executeQuery().use { rows ->
-                if (rows.next()) rows.getString(1) to rows.getString(2) else null
+                val out = ArrayList<JSONObject>()
+                while (rows.next()) {
+                    out.add(
+                        JSONObject()
+                            .put("email", rows.getString(1))
+                            .put("role", rows.getString(2))
+                            .put("tier", Plans.effective(rows.getString(3)).name)
+                            .put("status", rows.getString(4))
+                            .put("createdAt", rows.getString(5))
+                            .put("stepsToday", rows.getInt(6)),
+                    )
+                }
+                out
+            }
+        }
+    }
+
+    // ---- Server knobs ------------------------------------------------------------
+    // Tiny config switches the admin console flips: the signup switch lives here, with
+    // the deployment env (LACIA_SIGNUP_OPEN) as the value when the knob is unset.
+
+    fun signupOpen(defaultOpen: Boolean): Boolean = data.use { connection ->
+        connection.prepareStatement("SELECT value FROM server_knobs WHERE key = 'signup_open'").use {
+            it.executeQuery().use { rows ->
+                if (rows.next()) rows.getString(1) == "true" else defaultOpen
+            }
+        }
+    }
+
+    fun setSignupOpen(open: Boolean) {
+        data.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO server_knobs(key, value) VALUES ('signup_open', ?) " +
+                    "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            ).use {
+                it.setString(1, if (open) "true" else "false")
+                it.executeUpdate()
             }
         }
     }
