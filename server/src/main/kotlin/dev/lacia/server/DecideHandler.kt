@@ -152,8 +152,12 @@ class DecideServer(
             // the place of the server's default model for this request. The engine object
             // is stateless, so a per-request instance is free.
             if (storeBacked != null && vault != null) {
-                val config = vault.load(storeBacked.auth.userId)
-                if (config != null && config.baseUrl.isNotBlank() && config.model.isNotBlank()) {
+                // Personal credential first, then the admin console's server default,
+                // then whatever the process started with. A config equal to the startup
+                // default leaves the injected engine alone (tests rely on that).
+                val config = (vault.load(storeBacked.auth.userId) ?: vault.loadServerDefault())
+                    ?.takeIf { it.baseUrl.isNotBlank() && it.model.isNotBlank() }
+                if (config != null && config != defaultModelConfig) {
                     resolvedEngine = ModelDecideEngine(OpenAiCompatibleModelClient(baseUrl = config.baseUrl, apiKey = config.apiKey, model = config.model))
                     resolvedModelName = config.model
                 }
@@ -408,7 +412,7 @@ class DecideServer(
             val system = request.optString("system")
             val prompt = request.optString("prompt")
             val imageBase64 = request.optString("imageBase64").ifBlank { null }
-            val modelConfig = device?.let { vault?.load(it.userId) } ?: defaultModelConfig
+            val modelConfig = device?.let { vault?.load(it.userId) ?: vault?.loadServerDefault() } ?: defaultModelConfig
             if (modelConfig == null || modelConfig.baseUrl.isBlank() || modelConfig.model.isBlank()) {
                 respondError(exchange, 503, "modelConfigMissing")
                 return
@@ -637,13 +641,13 @@ class DecideServer(
                         return
                     }
                     val tiers = JSONArray()
-                    Plans.names().forEach { tiers.put(it) }
+                    store.tiers().forEach { tiers.put(it.name) }
                     respond(
                         exchange,
                         200,
                         JSONObject()
                             .put("open", store.signupOpen(signupsOpen))
-                            .put("defaultTier", Plans.DEFAULT_TIER)
+                            .put("defaultTier", store.defaultTier())
                             .put("tiers", tiers),
                     )
                 }
@@ -717,11 +721,16 @@ class DecideServer(
                 }
                 "/admin/users" -> dashboardAdmin(exchange, store) { user, _ ->
                     JSONObject()
-                        .put("tiers", JSONArray(Plans.names()))
-                        .put("defaultTier", Plans.DEFAULT_TIER)
+                        .put("tiers", JSONArray(store.tiers().map { it.name }))
+                        .put("defaultTier", store.defaultTier())
                         .put("signupOpen", store.signupOpen(signupsOpen))
                         .put("users", JSONArray(store.adminUserRows(store.todayUtc)))
                 }
+                "/admin/server" -> dashboardAdmin(exchange, store) { _, _ -> adminServerPayload(store) }
+                "/admin/server/model" -> adminServerModelSave(exchange, store)
+                "/admin/server/model/test" -> adminServerModelTest(exchange, store)
+                "/admin/server/model/delete" -> adminServerModelDelete(exchange, store)
+                "/admin/tiers" -> adminTiersSave(exchange, store)
                 "/admin/set-tier" -> dashboardAdmin(exchange, store, method = "POST", withBody = true) { _, body ->
                     val target = store.idByEmail(body?.optString("email")?.trim().orEmpty())
                     val tier = body?.optString("tier")?.trim().orEmpty()
@@ -906,6 +915,185 @@ class DecideServer(
         } catch (transport: ModelTransportError) {
             respond(exchange, 502, JSONObject().put("ok", false).put("error", JSONObject().put("class", "modelUnreachable")))
         }
+    }
+
+    /** Session + role check for the admin routes that answer with real status codes. */
+    private fun adminId(exchange: HttpExchange, store: AccountsStore): Long? {
+        val session = sessionFrom(exchange)
+        val user = session?.let { store.userBySession(it) } ?: run {
+            respondError(exchange, 401, "auth")
+            return null
+        }
+        if (store.roleOf(user) != "admin") {
+            respondError(exchange, 403, "forbidden")
+            return null
+        }
+        return user
+    }
+
+    /**
+     * The admin console's Server tab: what is configurable live (server default model,
+     * tiers) and what is environment-only and therefore read-only there. The environment
+     * block is deliberately display-only — port, bind, database, and the master key
+     * belong to the deployment, not to a web session.
+     */
+    private fun adminServerPayload(store: AccountsStore): JSONObject {
+        val stored = vault?.serverDefaultSummary()
+        val envConfig = defaultModelConfig?.takeIf { it.baseUrl.isNotBlank() && it.model.isNotBlank() }
+        val effective = stored ?: envConfig?.let {
+            JSONObject()
+                .put("baseUrl", it.baseUrl)
+                .put("model", it.model)
+                .put("hasApiKey", it.apiKey.isNotBlank())
+                .put("source", "environment")
+        } ?: JSONObject.NULL
+        val environment = JSONObject()
+            .put("port", port)
+            .put("bind", bindAddress)
+            .put(
+                "database",
+                when {
+                    !System.getenv("LACIA_DB_URL").isNullOrBlank() -> "postgres"
+                    !System.getenv("LACIA_DB_PATH").isNullOrBlank() -> "sqlite"
+                    else -> "none"
+                },
+            )
+            .put("episodesDir", System.getenv("LACIA_EPISODES_DIR") ?: JSONObject.NULL)
+            .put("workers", System.getenv("LACIA_WORKERS")?.toIntOrNull()?.coerceIn(2, 64) ?: 12)
+            .put("trustProxy", System.getenv("LACIA_TRUST_PROXY") == "true")
+            .put(
+                "tokenSource",
+                when {
+                    !System.getenv("LACIA_SERVER_TOKEN").isNullOrBlank() -> "environment"
+                    !System.getenv("LACIA_SERVER_TOKEN_FILE").isNullOrBlank() -> "token file"
+                    else -> "generated for this run"
+                },
+            )
+            .put("vaultKey", if (!System.getenv("LACIA_VAULT_KEY").isNullOrBlank()) "environment" else "key file")
+            .put("signupSeed", System.getenv("LACIA_SIGNUP_OPEN") != "false")
+        return JSONObject()
+            .put("model", effective)
+            .put("modelStored", stored != null)
+            .put("environment", environment)
+            .put("tiers", JSONArray(store.tiers().map { JSONObject().put("name", it.name).put("dailyQuota", it.dailyQuota) }))
+            .put("defaultTier", store.defaultTier())
+    }
+
+    private fun adminServerModelSave(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        adminId(exchange, store) ?: return
+        val settingsVault = vault ?: run {
+            respondError(exchange, 404, "dashboardDisabled")
+            return
+        }
+        val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: run {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        val baseUrl = body.optString("baseUrl").trim().trimEnd('/')
+        val model = body.optString("model").trim()
+        if (baseUrl.isEmpty() || model.isEmpty()) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        // A blank key keeps the stored one, then the deployment's own key. Providers that
+        // need no key are legitimate (a local Ollama), so an empty result saves as empty.
+        val apiKey = body.optString("apiKey").ifBlank {
+            settingsVault.loadServerDefault()?.apiKey ?: defaultModelConfig?.apiKey.orEmpty()
+        }
+        settingsVault.saveServerDefault(ModelConfig(baseUrl = baseUrl, model = model, apiKey = apiKey))
+        respond(exchange, 200, adminServerPayload(store))
+    }
+
+    private fun adminServerModelTest(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        adminId(exchange, store) ?: return
+        val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val stored = vault?.loadServerDefault()
+        val baseUrl = body?.optString("baseUrl")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: stored?.baseUrl
+            ?: defaultModelConfig?.baseUrl.orEmpty()
+        val model = body?.optString("model")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: stored?.model
+            ?: defaultModelConfig?.model.orEmpty()
+        val apiKey = body?.optString("apiKey")?.takeIf { it.isNotEmpty() }
+            ?: stored?.apiKey
+            ?: defaultModelConfig?.apiKey.orEmpty()
+        if (baseUrl.isEmpty() || model.isEmpty()) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        val started = System.nanoTime()
+        try {
+            OpenAiCompatibleModelClient(baseUrl = baseUrl, apiKey = apiKey, model = model)
+                .complete(
+                    system = "You are a connection test. Reply with exactly: OK",
+                    prompt = "Reply with exactly: OK",
+                    imageBase64 = null,
+                )
+            respond(exchange, 200, JSONObject().put("ok", true).put("latencyMs", (System.nanoTime() - started) / 1_000_000))
+        } catch (http: ModelHttpError) {
+            respond(exchange, 502, JSONObject().put("ok", false).put("error", JSONObject().put("class", "modelError")))
+        } catch (transport: ModelTransportError) {
+            respond(exchange, 502, JSONObject().put("ok", false).put("error", JSONObject().put("class", "modelUnreachable")))
+        }
+    }
+
+    private fun adminServerModelDelete(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        adminId(exchange, store) ?: return
+        val deleted = vault?.deleteServerDefault() ?: false
+        respond(exchange, 200, adminServerPayload(store).put("reverted", deleted))
+    }
+
+    private fun adminTiersSave(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        adminId(exchange, store) ?: return
+        val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: run {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        val array = body.optJSONArray("tiers") ?: run {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        val tiers = (0 until array.length()).mapNotNull { index ->
+            val entry = array.optJSONObject(index) ?: return@mapNotNull null
+            val name = entry.optString("name").trim()
+            if (name.isEmpty() || !entry.has("dailyQuota")) return@mapNotNull null
+            Plans.Tier(name = name, dailyQuota = entry.optInt("dailyQuota", Int.MIN_VALUE))
+        }
+        val defaultTier = body.optString("defaultTier").trim()
+        if (tiers.size != array.length() || tiers.any { it.dailyQuota == Int.MIN_VALUE }) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        try {
+            store.setTierPlan(tiers, defaultTier)
+        } catch (invalid: IllegalArgumentException) {
+            respond(
+                exchange,
+                400,
+                JSONObject().put(
+                    "error",
+                    JSONObject().put("class", "invalidRequest").put("detail", invalid.message ?: ""),
+                ),
+            )
+            return
+        }
+        respond(exchange, 200, adminServerPayload(store))
     }
 
     private fun dashboardSignup(exchange: HttpExchange, store: AccountsStore) {

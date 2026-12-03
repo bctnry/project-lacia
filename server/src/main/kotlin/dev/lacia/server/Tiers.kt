@@ -37,7 +37,16 @@ object Plans {
     fun byName(name: String?): Tier? = ALL.firstOrNull { it.name == name }
 
     /** The effective tier for a stored plan name: unknown or legacy values map to the default. */
-    fun effective(storedPlan: String?): Tier = byName(storedPlan) ?: byName(DEFAULT_TIER) ?: ALL.first()
+    fun effective(storedPlan: String?): Tier = effective(storedPlan, ALL, DEFAULT_TIER)
+
+    /**
+     * The same resolution against an explicit tier list, which is how the live server reads
+     * the admin console's stored plan instead of the process-start env value.
+     */
+    fun effective(storedPlan: String?, tiers: List<Tier>, defaultName: String): Tier =
+        tiers.firstOrNull { it.name == storedPlan }
+            ?: tiers.firstOrNull { it.name == defaultName }
+            ?: tiers.first()
 
     fun names(): List<String> = ALL.map { it.name }
 }

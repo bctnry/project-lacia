@@ -152,4 +152,64 @@ class CredentialVault(private val data: Db, private val masterKey: SecretKey) {
             return it.executeUpdate() == 1
         }
     }
+
+    // ---- The server default model ------------------------------------------------
+    // Stored in server_knobs, encrypted with the same master key as personal
+    // credentials: an operator-entered key is not readable from a database copy. It is
+    // the fallback between a device owner's personal config and the deployment env.
+
+    fun saveServerDefault(config: ModelConfig) {
+        val payload = JSONObject()
+            .put("baseUrl", config.baseUrl.trimEnd('/'))
+            .put("model", config.model)
+            .put("apiKey", config.apiKey)
+            .toString()
+        val encrypted = VaultCrypto.encrypt(masterKey, payload.toByteArray(Charsets.UTF_8))
+        data.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO server_knobs(key, value) VALUES ('server_model', ?) " +
+                    "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            ).use {
+                it.setString(1, encrypted)
+                it.executeUpdate()
+            }
+        }
+    }
+
+    fun loadServerDefault(): ModelConfig? = data.use { connection ->
+        connection.prepareStatement("SELECT value FROM server_knobs WHERE key = 'server_model'").use {
+            it.executeQuery().use { rows ->
+                if (!rows.next()) return null
+                val encoded = rows.getString(1)
+                if (!encoded.startsWith(VaultCrypto.FORMAT + ":" + keyId + ":")) {
+                    System.err.println("stored server model is unreadable under this vault key; re-save it or clear it")
+                    return null
+                }
+                return runCatching {
+                    val payload = JSONObject(VaultCrypto.decrypt(masterKey, encoded).toString(Charsets.UTF_8))
+                    ModelConfig(
+                        baseUrl = payload.optString("baseUrl"),
+                        model = payload.optString("model"),
+                        apiKey = payload.optString("apiKey"),
+                    )
+                }.onFailure { System.err.println("stored server model failed to decrypt: ${it.message}") }
+                    .getOrNull()
+            }
+        }
+    }
+
+    fun serverDefaultSummary(): JSONObject? {
+        val config = loadServerDefault() ?: return null
+        return JSONObject()
+            .put("baseUrl", config.baseUrl)
+            .put("model", config.model)
+            .put("hasApiKey", config.apiKey.isNotBlank())
+            .put("source", "stored")
+    }
+
+    fun deleteServerDefault(): Boolean = data.use { connection ->
+        connection.prepareStatement("DELETE FROM server_knobs WHERE key = 'server_model'").use {
+            it.executeUpdate() == 1
+        }
+    }
 }

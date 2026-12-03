@@ -115,7 +115,34 @@ Then `./gradlew :server:installDist` with the same two flags. One trap: copy
 `kotlin-jvm` plugin alias nor the server dependency aliases, and the build fails with a
 confusing accessor error.
 
-## 3. Running it locally
+## 3. Configuration surface
+
+What an operator can change from the browser, and what belongs to the deployment:
+
+| Setting | Where | Takes effect |
+|---|---|---|
+| Server default model (base URL, model, key) | admin console → Server → Save | next decide/gateway call |
+| Tier plan and default tier | admin console → Server → Save plan | next request; existing accounts on a removed tier resolve to the default |
+| Sign-up open/closed | admin console → Accounts switch | immediately |
+| Per-user model credentials | user console → Language model | next request |
+| Account tier, role, status | admin console → Accounts table | immediately |
+| `LACIA_MODEL_BASE_URL` / `_MODEL` / `_API_KEY` | env file | restart; used when no stored server default exists |
+| `LACIA_TIERS` / `LACIA_DEFAULT_TIER` | env file | restart; used only while no stored tier plan exists |
+| `LACIA_SIGNUP_OPEN` | env file | seeds the sign-up switch before an admin flips it |
+| `LACIA_SERVER_PORT`, `LACIA_BIND` | env file | restart |
+| `LACIA_DB_PATH` or `LACIA_DB_URL/USER/PASSWORD` | env file | restart |
+| `LACIA_EPISODES_DIR` | env file | restart |
+| `LACIA_WORKERS` | env file | restart |
+| `LACIA_TRUST_PROXY` | env file | restart |
+| `LACIA_SERVER_TOKEN` / `LACIA_SERVER_TOKEN_FILE` | env file | restart |
+| `LACIA_VAULT_KEY` | env file (else the 0600 key file) | restart; changing it makes stored keys unreadable |
+
+The read-only half of that table is displayed in the admin console's Server tab, so the
+live deployment's effective values are visible without shell access. The env model is
+the fallback for the stored server default, not a competing source: personal credential →
+stored server default → env.
+
+## 4. Running it locally
 
 ```bash
 server/build/install/server/bin/server
@@ -136,7 +163,7 @@ The dashboard is at `/` and `/admin`; its session store is the same SQLite/Postg
 database. Static assets are bundled into `server.jar`, so any HTML/JS/CSS change needs a
 rebuild, not just a file copy.
 
-## 4. Tests
+## 5. Tests
 
 ```bash
 ./gradlew :server:test \
@@ -145,8 +172,8 @@ rebuild, not just a file copy.
   -Dlacia.test.postgres.url=jdbc:postgresql://127.0.0.1:55432/lacia
 ```
 
-- **34 tests** across `AccountFlowTest`, `EndpointBehaviorTest`, `FixturesContractTest`, and
-  `GuardTest`; the last run was 34 passed, 0 failed, 0 skipped.
+- **37 tests** across `AccountFlowTest`, `EndpointBehaviorTest`, `FixturesContractTest`, and
+  `GuardTest`; the last run was 37 passed, 0 failed, 0 skipped.
 - SQLite tests need nothing. The PostgreSQL smoke test runs only when
   `lacia.test.postgres.url` is set; the local container is `lacia-pgtest` on port `55432`.
 - `FixturesContractTest` replays `contract/agent-decide/v1/fixtures/*.json` through the real
@@ -155,9 +182,9 @@ rebuild, not just a file copy.
 
 The client-side suites live on `main` (`core/router`); they are not part of the server
 module. `HostedServerLiveTest` starts a real server binary and currently looks for it at a
-hard-coded path in the server worktree — see §7.
+hard-coded path in the server worktree — see §8.
 
-## 5. Deployment
+## 6. Deployment
 
 The live instance is `https://lacia.canton.graphics` on `85.190.127.7` (FreeBSD VPS), running
 the server worktree's build, not anything from `main`.
@@ -182,7 +209,7 @@ Update procedure: build `:server:installDist` in the worktree, tar
 the JVM. The server does not need the app build and does not need the branch merged to
 deploy.
 
-## 6. Merge status
+## 7. Merge status
 
 Merged on 2026-12-04 as `43b9bff` (`Merge branch 'hosted-loop'` into `main`), after a trial
 merge had been built and tested in a scratch worktree. The merge itself brought in the
@@ -199,7 +226,7 @@ merge had been built and tested in a scratch worktree. The merge itself brought 
 
 Verification on the merged tree in the main worktree:
 
-- `:server:test` — 34 tests, 0 failures, 0 skipped (SQLite plus the PostgreSQL smoke test).
+- `:server:test` — 37 tests, 0 failures, 0 skipped (SQLite plus the PostgreSQL smoke test).
 - `:core:router:testDebugUnitTest` — 45 tests, 0 failures, 2 skipped (the live-Ollama pair).
 
 The `hosted-loop` branch and its worktree are kept. Deployments still build from that
@@ -210,7 +237,7 @@ What remains is Phase 1: moving the in-app loop into `core/agent`/`core/llm`, af
 the prompt and parser code currently duplicated between the app and `server/` can be reduced
 to one implementation.
 
-## 7. Known rough edges
+## 8. Known rough edges
 
 - `HostedServerLiveTest` (on `main`) resolves the server binary through a hard-coded path
   into this worktree. It passes here and skips on a machine without that path. After the

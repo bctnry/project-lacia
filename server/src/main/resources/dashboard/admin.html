@@ -10,6 +10,10 @@
 
 <header class="topbar">
   <a class="brand" href="/">Lacia <span class="sub">administration</span></a>
+  <nav id="nav" class="nav" hidden>
+    <button data-view="overview" class="tab active">Accounts</button>
+    <button data-view="server" class="tab">Server</button>
+  </nav>
   <div class="topbar-actions">
     <a class="quiet" href="/">back to console</a>
     <button id="logout" class="ghost small" hidden>Sign out</button>
@@ -71,6 +75,56 @@
           </tr></thead>
           <tbody id="admin-rows"></tbody>
         </table>
+      </div>
+    </section>
+
+    <section class="view" data-view="server" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>Server default model</h2>
+          <span id="server-model-source" class="badge"></span>
+        </div>
+        <p class="quiet">Used by devices whose owner has no personal credential. When nothing is stored here, the deployment's environment values apply.</p>
+        <form id="server-model-form">
+          <label for="server-model-baseurl">Base URL</label>
+          <input id="server-model-baseurl" class="mono" placeholder="https://ollama.com/v1">
+          <label for="server-model-name">Model</label>
+          <input id="server-model-name" class="mono" placeholder="deepseek-v4.1-flash">
+          <label for="server-model-apikey">API key</label>
+          <input id="server-model-apikey" type="password" placeholder="unchanged when left empty">
+          <div class="buttonrow">
+            <button type="submit" class="primary">Save</button>
+            <button type="button" id="server-model-test">Test</button>
+            <button type="button" id="server-model-delete" class="ghost">Revert to environment</button>
+          </div>
+          <p id="server-model-status" class="notice" role="status"></p>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Tiers</h2>
+          <span class="quiet">name:quota per UTC day, -1 = unlimited</span>
+        </div>
+        <form id="tiers-form">
+          <label for="tiers-input">Tiers</label>
+          <input id="tiers-input" class="mono" placeholder="free:200,standard:2000,pro:20000">
+          <label for="default-tier">Default</label>
+          <select id="default-tier"></select>
+          <div class="buttonrow">
+            <button type="submit" class="primary">Save plan</button>
+          </div>
+          <p id="tiers-status" class="notice" role="status"></p>
+        </form>
+        <p class="quiet">Saving changes quotas immediately for every account. An account whose tier is removed resolves to the default on its next request.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Environment</h2>
+          <span class="quiet">read-only here; change in the env file and restart</span>
+        </div>
+        <dl id="env-list" class="facts"></dl>
       </div>
     </section>
   </div>

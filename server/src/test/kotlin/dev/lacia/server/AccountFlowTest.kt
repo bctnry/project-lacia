@@ -349,6 +349,134 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `the stored tier plan drives creation, quota, and fallback`() {
+        val existing = accounts.createUser("before-plan@example.com", "a-long-password", "B")
+        accounts.setTierPlan(
+            listOf(Plans.Tier("tiny", 1), Plans.Tier("wide", 10)),
+            "tiny",
+        )
+
+        // The stored plan is the live one: an account whose old tier no longer exists
+        // resolves to the new default instead of breaking.
+        val access = accounts.decideAccess(existing)
+        assertEquals("tiny", access.tier)
+        assertEquals(1, access.dailyQuota)
+        assertTrue(access.allowed)
+
+        val created = accounts.createUser("after-plan@example.com", "a-long-password", "A")
+        assertEquals("tiny", accounts.tierOf(created))
+
+        accounts.recordUsage(
+            existing, deviceId = 0, episodeId = "plan-ep", requestId = "p1",
+            outcome = "ok", model = "stub", promptTokens = 1, completionTokens = 1, bytesIn = 1, bytesOut = 1,
+        )
+        assertFalse(accounts.decideAccess(existing).allowed)
+
+        assertTrue(accounts.setTier(created, "wide"))
+        assertFalse(runCatching { accounts.setTier(created, "free") }.isSuccess)
+        assertEquals(listOf("tiny", "wide"), accounts.tiers().map { it.name })
+        assertEquals("tiny", accounts.defaultTier())
+    }
+
+    @Test
+    fun `the admin server surface reports and edits the live plan`() {
+        accounts.createUser("server-admin@example.com", "a-long-password", "S")
+        accounts.createUser("plain-user@example.com", "a-long-password", "P")
+        assertTrue(accounts.setRole(accounts.idByEmail("server-admin@example.com")!!, "admin"))
+        val server = startDecideServer()
+        val port = server.address.port
+        val cookie = loginSession(port, "server-admin@example.com")
+
+        val view = TestHttp.get(port, "/v1/dashboard/admin/server", cookie = cookie)
+        assertEquals(200, view.statusCode())
+        val payload = JSONObject(view.body())
+        assertEquals("none", payload.getJSONObject("environment").getString("database"))
+        assertFalse(payload.getBoolean("modelStored"))
+        val tierNames = (0 until payload.getJSONArray("tiers").length())
+            .map { payload.getJSONArray("tiers").getJSONObject(it).getString("name") }
+        assertEquals(listOf("free", "standard", "pro", "bench"), tierNames)
+
+        val saved = TestHttp.post(
+            port, "/v1/dashboard/admin/tiers",
+            JSONObject()
+                .put("defaultTier", "tiny")
+                .put("tiers", JSONArray().put(JSONObject().put("name", "tiny").put("dailyQuota", 1)).put(JSONObject().put("name", "wide").put("dailyQuota", 50)))
+                .toString(),
+            cookie = cookie,
+        )
+        assertEquals(200, saved.statusCode())
+        val info = JSONObject(TestHttp.get(port, "/v1/dashboard/signup-info").body())
+        assertEquals("tiny", info.getString("defaultTier"))
+        assertEquals(listOf("tiny", "wide"), info.getJSONArray("tiers").toList().map { it.toString() })
+        val legacy = accounts.idByEmail("plain-user@example.com")!!
+        assertEquals("free", accounts.tierOf(legacy))
+        assertEquals("tiny", accounts.decideAccess(legacy).tier)
+        assertEquals("tiny", accounts.tierOf(accounts.createUser("after-plan-admin@example.com", "a-long-password", "A")))
+
+        // A default outside the list is refused with a detail the panel can show.
+        val invalid = TestHttp.post(
+            port, "/v1/dashboard/admin/tiers",
+            JSONObject()
+                .put("defaultTier", "missing")
+                .put("tiers", JSONArray().put(JSONObject().put("name", "tiny").put("dailyQuota", 1)))
+                .toString(),
+            cookie = cookie,
+        )
+        assertEquals(400, invalid.statusCode())
+        assertTrue(JSONObject(invalid.body()).getJSONObject("error").has("detail"))
+
+        val plain = loginSession(port, "plain-user@example.com")
+        assertEquals(403, TestHttp.get(port, "/v1/dashboard/admin/server", cookie = plain).statusCode())
+    }
+
+    @Test
+    fun `the stored server default answers devices without personal credentials`() {
+        val email = "server-default@example.com"
+        accounts.createUser(email, "a-long-password", "D")
+        val vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES"))
+        val (fake, observer) = startFakeModel()
+        try {
+            vault.saveServerDefault(
+                ModelConfig(
+                    baseUrl = "http://127.0.0.1:${fake.address.port}/v1",
+                    model = "server-default-model",
+                    apiKey = "server-default-key",
+                ),
+            )
+            val server = startDecideServer(vault = vault)
+            val port = server.address.port
+            val grant = accounts.issueDeviceToken(email, "cli")
+
+            val gateway = TestHttp.post(
+                port, "/v1/gateway/completions",
+                JSONObject().put("system", "s").put("prompt", "p").put("requestId", "sd-1").toString(),
+                token = grant.deviceToken,
+            )
+            assertEquals(200, gateway.statusCode())
+            assertEquals("Bearer server-default-key", observer.authorization)
+            assertEquals("server-default-model", observer.model)
+            assertTrue(accounts.modelsUsed(accounts.idByEmail(email)!!).contains("server-default-model"))
+
+            // The decide path resolves the same fallback and meters under that model.
+            assertEquals(200, TestHttp.post(port, "/v1/agent/decide", decideBody(), token = grant.deviceToken).statusCode())
+            assertTrue(accounts.modelsUsed(accounts.idByEmail(email)!!).contains("server-default-model"))
+
+            // Clearing the stored default leaves a deployment with no env model at all:
+            // the gateway answers modelConfigMissing instead of guessing.
+            assertTrue(vault.deleteServerDefault())
+            val missing = TestHttp.post(
+                port, "/v1/gateway/completions",
+                JSONObject().put("system", "s").put("prompt", "p").toString(),
+                token = grant.deviceToken,
+            )
+            assertEquals(503, missing.statusCode())
+            assertEquals("modelConfigMissing", TestHttp.errorClass(missing))
+        } finally {
+            fake.stop(0)
+        }
+    }
+
+    @Test
     fun `the admin surface serves the role and refuses everyone else`() {
         accounts.createUser("nonadmin@example.com", "a-long-password", "N")
         val server = startDecideServer()

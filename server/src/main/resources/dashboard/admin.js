@@ -35,6 +35,7 @@ async function api(path, options = {}) {
   if (response.status === 403 && !options.quiet) showGate("This account is not an administrator.", false);
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: { class: "unknown" } }));
+    if (error.error && error.error.detail) throw new Error(error.error.detail);
     throw new Error(error.error ? error.error.class : String(response.status));
   }
   return response.json();
@@ -43,6 +44,7 @@ async function api(path, options = {}) {
 function showGate(message, withForm = true) {
   $("gate").hidden = false;
   $("admin").hidden = true;
+  $("nav").hidden = true;
   $("logout").hidden = true;
   $("gate-text").textContent = message;
   $("gate-text").hidden = !message;
@@ -52,8 +54,27 @@ function showGate(message, withForm = true) {
 function showAdmin() {
   $("gate").hidden = true;
   $("admin").hidden = false;
+  $("nav").hidden = false;
   $("logout").hidden = false;
 }
+
+/* --- navigation -------------------------------------------------------------- */
+
+function activateView(name) {
+  document.querySelectorAll(".view").forEach((section) => {
+    section.hidden = section.dataset.view !== name;
+  });
+  document.querySelectorAll("#nav .tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.view === name);
+  });
+  if (name === "server") {
+    refreshServer().catch((error) => toast("could not read server settings: " + error.message, true));
+  }
+}
+
+document.querySelectorAll("#nav .tab").forEach((tab) => {
+  tab.addEventListener("click", () => activateView(tab.dataset.view));
+});
 
 async function loadAdmin() {
   try {
@@ -64,6 +85,7 @@ async function loadAdmin() {
     }
     $("logout").textContent = "Sign out (" + me.email + ")";
     showAdmin();
+    activateView("overview");
     await refreshAdmin();
   } catch (error) {
     if (error.message !== "auth") showGate("error: " + error.message, false);
@@ -211,6 +233,160 @@ $("signup-switch").addEventListener("change", async (event) => {
     await refreshAdmin();
   } finally {
     control.disabled = false;
+  }
+});
+
+/* --- server settings ---------------------------------------------------------- */
+
+let serverPayload = null;
+
+function paintServer(payload) {
+  serverPayload = payload;
+  const model = payload.model;
+  $("server-model-source").textContent = model ? model.source : "none";
+  $("server-model-baseurl").value = model ? model.baseUrl : "";
+  $("server-model-name").value = model ? model.model : "";
+  $("server-model-apikey").value = "";
+  $("server-model-apikey").placeholder = model && model.hasApiKey
+    ? "a key is set — leave empty to keep it"
+    : "unchanged when left empty";
+  $("server-model-status").textContent = model
+    ? ""
+    : "No server default is stored; devices with no personal credential answer modelConfigMissing.";
+  $("server-model-status").className = "notice";
+
+  $("tiers-input").value = payload.tiers.map((tier) => tier.name + ":" + tier.dailyQuota).join(",");
+  const select = $("default-tier");
+  select.replaceChildren();
+  payload.tiers.forEach((tier) => {
+    const option = document.createElement("option");
+    option.value = tier.name;
+    option.textContent = tier.name;
+    if (tier.name === payload.defaultTier) option.selected = true;
+    select.append(option);
+  });
+
+  const facts = $("env-list");
+  facts.replaceChildren();
+  const labels = {
+    port: "port",
+    bind: "bind address",
+    database: "database",
+    episodesDir: "episodes dir",
+    workers: "worker threads",
+    trustProxy: "trust proxy",
+    tokenSource: "device token",
+    vaultKey: "vault key",
+    signupSeed: "sign-up default",
+  };
+  Object.keys(labels).forEach((key) => {
+    const term = document.createElement("dt");
+    term.textContent = labels[key];
+    const value = document.createElement("dd");
+    value.className = "mono";
+    value.textContent = payload.environment[key] === null ? "—" : String(payload.environment[key]);
+    facts.append(term, value);
+  });
+}
+
+async function refreshServer() {
+  paintServer(await api("/admin/server"));
+}
+
+function setModelStatus(text, isError) {
+  $("server-model-status").textContent = text;
+  $("server-model-status").className = "notice " + (isError ? "error" : "ok");
+}
+
+$("server-model-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    const payload = await api("/admin/server/model", {
+      method: "POST",
+      body: {
+        baseUrl: $("server-model-baseurl").value,
+        model: $("server-model-name").value,
+        apiKey: $("server-model-apikey").value,
+      },
+    });
+    paintServer(payload);
+    toast("server default model saved.");
+  } catch (error) {
+    setModelStatus("save failed: " + error.message, true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+});
+
+$("server-model-test").addEventListener("click", async () => {
+  const button = $("server-model-test");
+  button.disabled = true;
+  setModelStatus("testing…", false);
+  try {
+    const result = await api("/admin/server/model/test", {
+      method: "POST",
+      body: {
+        baseUrl: $("server-model-baseurl").value,
+        model: $("server-model-name").value,
+        apiKey: $("server-model-apikey").value,
+      },
+    });
+    setModelStatus("provider answered in " + result.latencyMs + " ms", false);
+  } catch (error) {
+    setModelStatus("test failed: " + error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("server-model-delete").addEventListener("click", async () => {
+  const button = $("server-model-delete");
+  button.disabled = true;
+  try {
+    paintServer(await api("/admin/server/model/delete", { method: "POST" }));
+    toast("reverted to the environment default.");
+  } catch (error) {
+    setModelStatus("could not revert: " + error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function setTiersStatus(text, isError) {
+  $("tiers-status").textContent = text;
+  $("tiers-status").className = "notice " + (isError ? "error" : "ok");
+}
+
+$("tiers-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  const raw = $("tiers-input").value.trim();
+  const tiers = raw.split(",").map((entry) => entry.trim()).filter(Boolean).map((entry) => {
+    const split = entry.lastIndexOf(":");
+    return split > 0
+      ? { name: entry.slice(0, split).trim(), dailyQuota: Number(entry.slice(split + 1).trim()) }
+      : { name: "", dailyQuota: NaN };
+  });
+  if (tiers.length === 0 || tiers.some((tier) => !tier.name || !Number.isInteger(tier.dailyQuota))) {
+    setTiersStatus("use name:quota pairs, e.g. free:200,standard:2000", true);
+    return;
+  }
+  if (button) button.disabled = true;
+  setTiersStatus("saving…", false);
+  try {
+    paintServer(await api("/admin/tiers", {
+      method: "POST",
+      body: { tiers, defaultTier: $("default-tier").value },
+    }));
+    setTiersStatus("plan saved.", false);
+    toast("tier plan saved — quotas apply from the next request.");
+    await refreshAdmin();
+  } catch (error) {
+    setTiersStatus("save failed: " + error.message, true);
+  } finally {
+    if (button) button.disabled = false;
   }
 });
 

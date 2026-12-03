@@ -113,6 +113,9 @@ class EndpointBehaviorTest {
         // re-read the store: the controls that were silent in the first split.
         assertTrue(admin.body().contains("Reload from server"))
         assertTrue(admin.body().contains("role=\"status\""))
+        // The Server tab is where the deployment-wide model and tiers are edited.
+        assertTrue(admin.body().contains("Server default model"))
+        assertTrue(admin.body().contains("Tiers"))
 
         assertEquals(200, TestHttp.get(server.address.port, "/console.js").statusCode())
         assertEquals(200, TestHttp.get(server.address.port, "/admin.js").statusCode())

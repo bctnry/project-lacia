@@ -201,9 +201,13 @@ All surfaces: `/v1/pair`, `/v1/agent/decide`, `/v1/gateway/completions`,
 
 The web UI has **two separate pages**: `/` is the user console (account, tier/quota,
 devices and pairing codes, language-model panel, usage, episodes with download/purge);
-`/admin` is the administration console (accounts table with tier/role selects,
-pause/activate, the sign-up switch, and per-day step totals). The admin page is
-role-gated twice: its script refuses to render for a non-admin session, and every
+`/admin` is the administration console. Its **Accounts** tab holds the accounts table
+with tier/role selects, pause/activate, the sign-up switch, and per-day step totals; its
+**Server** tab holds the deployment-wide settings that used to be env-only: the server
+default model (save, test, revert to the environment), the tier plan and default tier,
+and a read-only view of the port, bind address, database, episodes directory, worker
+count, proxy flag, token source, and vault-key source. The admin page is role-gated
+twice: its script refuses to render for a non-admin session, and every
 `/v1/dashboard/admin/*` endpoint re-checks `role` against the store per request.
 Every admin control writes immediately and reports the outcome in a toast; a failed
 write re-reads the store so the table never shows a value the server refused, and
@@ -226,12 +230,16 @@ applies on the next request with no restart.
 - Sign-up is **closed** on the live instance — the admin panel's switch reopens it
   without a restart. Tiers shipped `free/standard/pro/bench` with `free` as the starting
   tier (`402 quota` once a day's 200 steps are used).
-- **No provider API key is configured on the server yet.** Until an account saves one in
-  the vault (Language-models panel, BYO) or the operator sets the server default
-  (`LACIA_MODEL_API_KEY` in `~/lacia/etc/env` — one edit, no rebuild), model calls
-  answer `503 modelConfigMissing` (no credential at all) or `502
-  modelError`/`modelUnreachable` (a credential pointing at a provider that rejects or
-  does not answer).
+- Model credentials resolve in this order: the device owner's personal vault entry, then
+  the **server default** (admin console → Server → Save, or `LACIA_MODEL_*` in the env as
+  the fallback), then nothing. With nothing at all, model calls answer
+  `503 modelConfigMissing`; a credential pointing at a provider that rejects or does not
+  answer gives `502 modelError`/`modelUnreachable`. The Server tab stores the key
+  encrypted under the vault master key, like personal credentials; **Revert to
+  environment** deletes the stored value without a restart.
+- Tiers are editable on the same tab (`name:quota`, `-1` unlimited, plus the default
+  tier). Saving applies the new quotas from the next request; an account whose tier was
+  removed resolves to the default tier instead of breaking.
 
   From the live vault instead of the env: dashboard → **Language model** → base URL +
   model + key → **Test** → Save; the gateway and the decide path pick it up on the next

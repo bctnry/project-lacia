@@ -129,10 +129,11 @@ class AccountsStore(private val data: Db) {
                     rows.getLong(1)
                 }
             }
-            // The subscription seeds the account's tier (Plans' default) at creation.
+            // The subscription seeds the account's tier at creation: the admin console's
+            // stored default when one exists, the deployment env value otherwise.
             connection.prepareStatement("INSERT INTO subscriptions(user_id, plan, status, period_start, period_end) VALUES (?, ?, 'active', NULL, NULL)").use {
                 it.setLong(1, userId)
-                it.setString(2, Plans.DEFAULT_TIER)
+                it.setString(2, defaultTierOn(connection))
                 it.executeUpdate()
             }
             return userId
@@ -385,7 +386,7 @@ class AccountsStore(private val data: Db) {
         // Self-heal: seed the account's default tier for users created before tiers existed.
         connection.prepareStatement("INSERT INTO subscriptions(user_id, plan, status, period_start, period_end) VALUES (?, ?, 'active', NULL, NULL)").use {
             it.setLong(1, userId)
-            it.setString(2, Plans.DEFAULT_TIER)
+            it.setString(2, defaultTierOn(connection))
             it.executeUpdate()
         }
     }
@@ -400,7 +401,7 @@ class AccountsStore(private val data: Db) {
                 rows.getString(1) to rows.getString(2)
             }
         }
-        val tier = Plans.effective(plan.first)
+        val tier = Plans.effective(plan.first, tiersOn(connection), defaultTierOn(connection))
         val quotaUsed = connection.prepareStatement(
             "SELECT COUNT(*) FROM usage_records WHERE user_id = ? AND substr(at, 1, 10) = ?",
         ).use {
@@ -424,9 +425,9 @@ class AccountsStore(private val data: Db) {
         }
     }
 
-    /** Admin-side tier change; the tier must exist in [Plans]. */
+    /** Admin-side tier change; the tier must exist in the current (possibly stored) plan. */
     fun setTier(userId: Long, tier: String): Boolean {
-        require(Plans.byName(tier) != null) { "unknown tier: $tier" }
+        require(tiers().any { it.name == tier }) { "unknown tier: $tier" }
         val healed = decideAccess(userId) // seeds a missing subscription row
         return data.use { connection ->
             connection.prepareStatement("UPDATE subscriptions SET plan = ? WHERE user_id = ?").use {
@@ -489,7 +490,7 @@ class AccountsStore(private val data: Db) {
                         JSONObject()
                             .put("email", rows.getString(1))
                             .put("role", rows.getString(2))
-                            .put("tier", Plans.effective(rows.getString(3)).name)
+                            .put("tier", Plans.effective(rows.getString(3), tiersOn(connection), defaultTierOn(connection)).name)
                             .put("status", rows.getString(4))
                             .put("createdAt", rows.getString(5))
                             .put("stepsToday", rows.getInt(6)),
@@ -522,6 +523,81 @@ class AccountsStore(private val data: Db) {
                 it.executeUpdate()
             }
         }
+    }
+
+    private fun knobOn(connection: java.sql.Connection, key: String): String? =
+        connection.prepareStatement("SELECT value FROM server_knobs WHERE key = ?").use {
+            it.setString(1, key)
+            it.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+        }
+
+    private fun putKnobOn(connection: java.sql.Connection, key: String, value: String) {
+        connection.prepareStatement(
+            "INSERT INTO server_knobs(key, value) VALUES (?, ?) " +
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        ).use {
+            it.setString(1, key)
+            it.setString(2, value)
+            it.executeUpdate()
+        }
+    }
+
+    // ---- Tier plan -------------------------------------------------------------
+    // The admin console's editable plans live under one knob: a JSON document with the
+    // tier list and the default tier. Until an admin saves one, the env-defined plan
+    // (LACIA_TIERS / LACIA_DEFAULT_TIER) is the plan, so behavior is unchanged by
+    // upgrading. All reads take the connection the caller already holds: SQLite's pool
+    // is a single connection, and opening a second one inside a transaction would block.
+
+    private fun tierPlanOn(connection: java.sql.Connection): Pair<List<Plans.Tier>, String> {
+        val raw = knobOn(connection, "tier_plan") ?: return Plans.ALL to Plans.DEFAULT_TIER
+        return try {
+            val document = JSONObject(raw)
+            val array = document.getJSONArray("tiers")
+            val tiers = (0 until array.length()).map { index ->
+                val entry = array.getJSONObject(index)
+                Plans.Tier(entry.getString("name"), entry.getInt("dailyQuota"))
+            }
+            val storedDefault = document.optString("default", "")
+            if (tiers.isEmpty()) {
+                Plans.ALL to Plans.DEFAULT_TIER
+            } else {
+                tiers to (storedDefault.takeIf { name -> tiers.any { it.name == name } } ?: tiers.first().name)
+            }
+        } catch (broken: Exception) {
+            System.err.println("stored tier plan is unreadable; using the env plan: ${broken.message}")
+            Plans.ALL to Plans.DEFAULT_TIER
+        }
+    }
+
+    private fun tiersOn(connection: java.sql.Connection): List<Plans.Tier> = tierPlanOn(connection).first
+
+    private fun defaultTierOn(connection: java.sql.Connection): String = tierPlanOn(connection).second
+
+    /** The tiers the server is enforcing right now. */
+    fun tiers(): List<Plans.Tier> = data.use { tiersOn(it) }
+
+    /** The tier new accounts start on right now. */
+    fun defaultTier(): String = data.use { defaultTierOn(it) }
+
+    /**
+     * Replaces the stored plan. Validation is strict because this is a quota boundary:
+     * short lowercase names, unique, a non-negative-or-unlimited quota, and a default
+     * that names one of the tiers. Existing accounts on a removed tier resolve to the
+     * default through [Plans.effective], which the admin page warns about.
+     */
+    fun setTierPlan(tiers: List<Plans.Tier>, defaultName: String) {
+        require(tiers.isNotEmpty() && tiers.size <= 24) { "a plan needs 1 to 24 tiers" }
+        require(tiers.all { it.name.matches(Regex("[a-z0-9][a-z0-9_-]{0,31}")) }) { "tier names are a-z, 0-9, _ and -" }
+        require(tiers.map { it.name }.toSet().size == tiers.size) { "tier names must be unique" }
+        require(tiers.all { it.dailyQuota >= -1 }) { "a quota is a count, or -1 for unlimited" }
+        require(tiers.any { it.name == defaultName }) { "the default tier must be one of the tiers" }
+        val document = JSONObject()
+            .put("default", defaultName)
+            .put("tiers", org.json.JSONArray(tiers.map { tier ->
+                JSONObject().put("name", tier.name).put("dailyQuota", tier.dailyQuota)
+            }))
+        data.use { putKnobOn(it, "tier_plan", document.toString()) }
     }
 
     // ---- Account deletion ------------------------------------------------------

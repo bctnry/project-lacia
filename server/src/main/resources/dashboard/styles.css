@@ -302,6 +302,16 @@ button.danger:hover { background: var(--signal-deep); color: var(--paper); }
 
 .mono { font-family: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Menlo, monospace; }
 
+/* Read-only environment facts in the admin Server tab. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1.2rem;
+  margin: 0;
+}
+.facts dt { color: var(--muted); font-size: 0.85rem; }
+.facts dd { margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+
 /* ---- toast: the write's outcome, visible wherever the page is scrolled ---------- */
 /* ink on paper is 16:1; paper on signal-deep is ≈7.5:1 — both AAA for body text. */
 
