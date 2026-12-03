@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lacia — console</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="/">Lacia <span class="sub">console</span></a>
+  <nav id="nav" class="nav" hidden>
+    <button data-view="overview" class="tab active">Overview</button>
+    <button data-view="devices" class="tab">Devices</button>
+    <button data-view="model" class="tab">Language model</button>
+    <button data-view="usage" class="tab">Usage</button>
+    <button data-view="episodes" class="tab">Episodes</button>
+  </nav>
+  <div class="topbar-actions">
+    <a id="admin-link" class="quiet" href="/admin" hidden>administration</a>
+    <button id="logout" class="ghost small" hidden>Sign out</button>
+  </div>
+</header>
+
+<main class="page">
+
+  <div id="signed-out" class="auth">
+    <section id="login" class="card">
+      <h2>Sign in</h2>
+      <form id="login-form">
+        <label for="login-email">Email</label>
+        <input id="login-email" type="email" autocomplete="username" required placeholder="you@example.com">
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" autocomplete="current-password" required>
+        <div class="buttonrow">
+          <button type="submit" class="primary">Sign in</button>
+        </div>
+        <p id="login-error" class="notice error" role="alert"></p>
+      </form>
+      <p class="quiet">No account? <a href="#" id="show-register">Create one</a></p>
+    </section>
+
+    <section id="register" class="card" hidden>
+      <h2>Create account</h2>
+      <p id="register-tier-note" class="quiet"></p>
+      <form id="register-form">
+        <label for="register-email">Email</label>
+        <input id="register-email" type="email" autocomplete="username" required placeholder="you@example.com">
+        <label for="register-password">Password</label>
+        <input id="register-password" type="password" autocomplete="new-password" minlength="8" required placeholder="at least 8 characters">
+        <div class="buttonrow">
+          <button type="submit" class="primary">Create account</button>
+        </div>
+        <p id="register-error" class="notice error" role="alert"></p>
+      </form>
+      <p class="quiet"><a href="#" id="back-to-login">Back to sign in</a></p>
+    </section>
+  </div>
+
+  <div id="console" hidden>
+
+    <section class="view" data-view="overview">
+      <div class="cards">
+        <article class="card stat">
+          <h3>Account</h3>
+          <p id="overview-email" class="value mono"></p>
+          <p class="quiet"><span id="overview-role" class="badge"></span></p>
+        </article>
+        <article class="card stat">
+          <h3>Tier</h3>
+          <p id="overview-tier" class="value mono"></p>
+          <p class="quiet" id="overview-status"></p>
+        </article>
+        <article class="card stat wide">
+          <h3>Today's steps</h3>
+          <p class="value mono"><span id="quota-used">0</span><span class="quiet"> / </span><span id="quota-limit">—</span></p>
+          <div class="meter" aria-hidden="true"><div id="quota-bar" class="meter-fill"></div></div>
+        </article>
+      </div>
+      <div class="card">
+        <h3>Get started</h3>
+        <ul class="plain">
+          <li>Pair the phone from <strong>Devices</strong> — generate a code and type it into onboarding.</li>
+          <li>Point the agent at your own provider in <strong>Language model</strong> (or leave it on the server default).</li>
+          <li>Watch steps and spend in <strong>Usage</strong>; inspect or purge episode artifacts in <strong>Episodes</strong>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="view" data-view="devices" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>Devices</h2>
+          <button id="pair-code" class="primary">New pairing code</button>
+        </div>
+        <p id="pair-result" class="notice ok mono" role="status"></p>
+        <ul id="device-list" class="rows"></ul>
+        <p id="devices-empty" class="quiet">No devices yet.</p>
+      </div>
+    </section>
+
+    <section class="view" data-view="model" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>Language model</h2>
+          <span id="model-source" class="badge"></span>
+        </div>
+        <p class="quiet">Leave the key empty to keep the stored one. <strong>Test</strong> performs one real tiny call before anything saves.</p>
+        <form id="model-form">
+          <label for="model-baseurl">Base URL</label>
+          <input id="model-baseurl" class="mono" placeholder="https://ollama.com/v1">
+          <label for="model-name">Model</label>
+          <input id="model-name" class="mono" placeholder="glm-5.3-flash">
+          <label for="model-apikey">API key</label>
+          <input id="model-apikey" type="password" placeholder="unchanged when left empty">
+          <div class="buttonrow">
+            <button type="submit" class="primary">Save</button>
+            <button type="button" id="model-test">Test</button>
+            <button type="button" id="model-delete" class="ghost">Revert to server default</button>
+          </div>
+          <p id="model-status" class="notice" role="status"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="view" data-view="usage" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>Usage</h2>
+          <span class="quiet">last 14 days, per day</span>
+        </div>
+        <table>
+          <thead><tr><th scope="col">day</th><th scope="col">steps</th><th scope="col">tokens in</th><th scope="col">tokens out</th><th scope="col">bytes</th></tr></thead>
+          <tbody id="usage-rows"></tbody>
+        </table>
+        <p id="usage-empty" class="quiet" hidden>No metered steps yet.</p>
+      </div>
+    </section>
+
+    <section class="view" data-view="episodes" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>Episodes</h2>
+          <span class="quiet">server-side artifacts (sealed when the device sent a Layer B key)</span>
+        </div>
+        <ul id="episode-list" class="rows"></ul>
+        <p id="episodes-empty" class="quiet">No indexed episodes yet — episodes appear once a paired device decides with episode logging on.</p>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<footer class="page-footer quiet">
+  <p>model decisions for agents — episode records stay under the plan's privacy layers (§7)</p>
+</footer>
+
+<script src="/console.js"></script>
+</body>
+</html>

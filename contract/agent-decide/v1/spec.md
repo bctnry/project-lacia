@@ -10,6 +10,12 @@ Endpoint: `POST /v1/agent/decide`
 Auth: a bearer device token (the account layer is `HOSTED_LOOP_PLAN.md` §5; this contract
 does not repeat it). Scope: `agent:decide`.
 
+Evolution rule, recorded explicitly so it is not re-decided per change: **adding an
+optional field or response member keeps `protocol` at 1**, because existing servers ignore
+unknown request fields and existing clients ignore unknown response members — only an
+incompatible change (a required field, a removed member, redefined semantics) bumps the
+protocol.
+
 ## Vocabulary note
 
 The model's own JSON — what the upstream language model answers with — names the action
@@ -23,6 +29,7 @@ characters), which is the debugging record.
 |---|---|---|
 | `protocol` | integer | 1 |
 | `requestId` | string | client-generated; lets the server de-duplicate a retried decide call in its logs |
+| `episodeId` | string, optional | client-generated and stable across one episode's steps; groups the server's episode logs. Optional so a single-step caller can omit it |
 | `goal` | string | the task, in the user's words |
 | `originalUtterance` | string | the user's full spoken sentence (verbatim-value restoration uses it) |
 | `today` | string | the client's clock, English format; the date anchor for the whole episode |
@@ -44,7 +51,7 @@ carries full state, so the server keeps no per-episode state (the reasoning is
 | Field | Type | Notes |
 |---|---|---|
 | `actions` | array of action objects | possibly empty; see below |
-| `rawReply` | string or null | the model's full reply text, set only when it parsed to no actions |
+| `rawReply` | string | present only when the model's reply parsed to no actions; omitted otherwise |
 | `policyVersion` | string | the server's prompt/policy stamp; tests match on `*` |
 
 ## Action objects
@@ -72,21 +79,28 @@ kind without breaking an older client.
 | `paste` / `paste_clipboard` | `x`, `y`; `paste` also `text` |
 | `set_date` | `month`, `day`, `element` (optional) |
 | `vlc_add` | `file`, `playlist` |
+| `alarm_set` | `hour`, `minute`, `days` (optional), `vibrate`, `ringtone` (optional) |
 | `wait` | `ms` |
 | `note` | `text` |
-| `ask` | `reply` (the question for the user) |
-| `done` | `reply`; `proof` (optional, on-screen evidence text) |
+| `ask` | `reply`, `text` (the fallback when the model answered with an empty `reply`) |
+| `done` | `reply`, `proof` (optional, on-screen evidence text) |
 | `blocked` | `reply` |
+
+Kinds beyond this table pass through as `kind` + `raw` only; `raw` always carries the
+model's object verbatim, so nothing is lost to the debugging record.
 
 ## Errors
 
-Status plus `{"error": {"class": "...", "hadImage": true?}}`.
+Status plus `{"error": {"class": "..."}}`; `modelError` additionally carries `"hadImage"`.
+Statuses: 200 success, 400 `invalidRequest`, 401 `auth`, 402 `quota`, 429 `rateLimited`,
+500 `serverError`, 502 `modelUnreachable` / `modelError`.
 
 | class | meaning | client behavior (mirrors the in-app loop) |
 |---|---|---|
 | `modelUnreachable` | the server could not reach the model at the transport level, after its own 3 attempts (600 ms, then 1 500 ms backoff) | counts as one outage strike; the second consecutive strike fails the episode |
 | `modelError` | the model answered with an HTTP status error; the server never retries such an error | with `"hadImage": true`, the client's screenshot flag turns off for the rest of the episode (same coarse rule the in-app loop applies); without an image, it counts as an outage strike |
 | `auth` / `quota` / `rateLimited` | access, subscription, or limit rejection | the episode fails with that reason |
+| `serverError` | an unexpected server bug, never a model condition | the episode fails; this class exists so a bug is never reclassified as a model condition and mistakenly retried or attributed to the user's key |
 | `invalidRequest` | the payload failed server-side shape validation | the episode fails; a contract bug rather than a model problem |
 
 The retry rule that lives in the server, not the client: transport failures get the 3

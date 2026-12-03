@@ -3,6 +3,7 @@
   "request": {
     "protocol": 1,
     "requestId": "fx-tap-001",
+    "episodeId": "fx-episode-tap",
     "goal": "Open VLC and create a playlist called Late Night",
     "originalUtterance": "帮我在 VLC 建一个叫 Late Night 的播放列表",
     "today": "Tuesday, December 1, 2026",
@@ -31,7 +32,6 @@
           "raw": "{\"action\":\"tap\",\"x\":540,\"y\":1800,\"element\":\"New playlist\",\"note\":\"the playlist list is empty; create before adding\"}"
         }
       ],
-      "rawReply": null,
       "policyVersion": "*"
     }
   }

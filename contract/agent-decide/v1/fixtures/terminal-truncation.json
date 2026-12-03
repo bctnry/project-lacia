@@ -36,7 +36,6 @@
           "raw": "{\"action\":\"done\",\"reply\":\"Playlist created.\",\"proof\":\"Late Night\"}"
         }
       ],
-      "rawReply": null,
       "policyVersion": "*"
     }
   }
