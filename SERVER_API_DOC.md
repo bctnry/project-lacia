@@ -7,8 +7,17 @@ details live in `server/README.md` — this document is the client-side walk-thr
 all three, with worked examples. Nothing here requires the dashboard: a paired device is
 a first-class client, and the dashboard is only where its pairing code comes from.
 
-Deployment in use (2026-12): `http://85.190.127.7:8080` — plain HTTP for now (see
-"Security posture" at the end).
+**Live deployment (2026-12-04): `https://lacia.canton.graphics`** — TLS via Let's
+Encrypt (valid to 2027-03-03, auto-renewing); nginx on 443 proxies to the app, which
+listens on 127.0.0.1 only, and `http://…` 301s to `https://…`. The bench machine's
+`local.properties` already carries the gateway as this URL, so the app's next build
+speaks TLS automatically (a valid certificate — no pinning needed).
+
+Accounts now carry **tiers** (daily model-call quotas — `free/standard/pro/bench`
+shipped, `free` the starting tier) and a dashboard **admin role** (users table,
+tier management, sign-up switch); new accounts self-register in the console's
+sign-up panel or `POST /v1/dashboard/signup`. §5 and §6 carry the details; the
+decide path answers `402 quota` when an account's tier quota is used up for the day.
 
 ---
 
@@ -151,6 +160,12 @@ episode logging is on); there is no episode grouping — the loop holds the stru
 
 ## 4. The crypto layers (§7) — how a client participates
 
+With TLS live, **payload confidentiality in transit is already covered for plain
+clients** — the remaining value of Layer A is defense in depth: payloads stay
+sealed past the TLS terminator (invisible to the proxy process, its logs, and
+anything nginx shares a host with). Nothing changes for a client that skips it.
+
+
 - **Layer A, in transit (optional, additive).** Sealed calls keep intermediaries — even
   the TLS terminator — out of the payload. After pairing you hold the server's Layer A
   public key. Per call:
@@ -192,16 +207,33 @@ All surfaces: `/v1/pair`, `/v1/agent/decide`, `/v1/gateway/completions`,
 - The contract fixtures (`contract/agent-decide/v1/fixtures/*.json`) are both sides'
   shared test inputs — the server tests replay them against the real endpoint; the app
   client's tests should consume the same files.
-- Production facts: sign-up is **closed** on the deployed instance (admin-switched);
-  the deployed server has no model key yet — decide/gateway will classify as `modelError`
-  401s until an account credential (vault) or the server default key exists.
+- **Live-instance facts (2026-12-04):** `https://lacia.canton.graphics` — Let's Encrypt
+  TLS with automatic renewal; the app listens on 127.0.0.1:8080 behind the nginx front;
+  the dashboard admin account is `operator@lacia.local` (credentials in a 0600 file on
+  the box, `~/lacia/etc/dashboard-credentials`).
+- Sign-up is **closed** on the live instance — the admin panel's switch reopens it
+  without a restart. Tiers shipped `free/standard/pro/bench` with `free` as the starting
+  tier (`402 quota` once a day's 200 steps are used).
+- **No provider API key is configured on the server yet.** Until an account saves one in
+  the vault (Language-models panel, BYO) or the operator sets the server default
+  (`LACIA_MODEL_API_KEY` in `~/lacia/etc/env` — one edit, no rebuild), model calls
+  answer `503 modelConfigMissing` (no credential at all) or `502
+  modelError`/`modelUnreachable` (a credential pointing at a provider that rejects or
+  does not answer).
+
+  From the live vault instead of the env: dashboard → **Language model** → base URL +
+  model + key → **Test** → Save; the gateway and the decide path pick it up on the next
+  call (the panel's **Test** performs one real tiny completion before anything saves).
 
 ## 7. Security posture, in one paragraph
 
-Plain HTTP today: a network observer sees the device token unless Layer A is used —
-the durable fix is TLS (domain + Let's Encrypt, or pinned/self-signed trust in the app,
-both app-side) or universal Layer A (phone-side pairing step). The token is scoped to
-agent calls only; the dashboard, the vault, and admin sit behind cookie sessions that a
-device never touches. Server logging never prints token values; the failure limiter and
-body caps bound abuse. Full audit trail: `HOSTED_LOOP_PLAN.md` (§7, the 2026-12-03
-audit table and deployment section).
+TLS is live (`https://lacia.canton.graphics`, Let's Encrypt, auto-renewing) and the raw
+app port is loopback-only — a network observer can watch transport bytes, but the
+bearer and payloads ride inside TLS; Layer A remains worthwhile as defense in depth
+(it keeps payloads hidden even from the TLS *terminator*, nginx, its logs, and any
+future stack behind it) and turns on with the phone-side pairing step. The token is
+scoped to agent calls only; the dashboard, vault, and admin sit behind HttpOnly,
+`SameSite=Lax`, now-`Secure` cookie sessions a device never touches; login and pairing
+are failure-limited; server logging never prints token values; body caps bound abuse.
+Full audit trail: `HOSTED_LOOP_PLAN.md` (§7, the 2026-12-03 audit table and the
+2026-12-04 deployment section).
