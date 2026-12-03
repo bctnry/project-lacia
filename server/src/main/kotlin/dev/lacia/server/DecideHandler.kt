@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetSocketAddress
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.Executors
 
@@ -38,7 +39,8 @@ class DecideServer(
     }
 
     fun start(): HttpServer = HttpServer.create(InetSocketAddress(port), 0).apply {
-        executor = Executors.newCachedThreadPool()
+        val workers = System.getenv("LACIA_WORKERS")?.toIntOrNull()?.coerceIn(2, 64) ?: 12
+        executor = Executors.newFixedThreadPool(workers)
         createContext("/v1/agent/decide", this@DecideServer::handleDecide)
         createContext("/v1/pair", this@DecideServer::handlePair)
         createContext("/v1/gateway/completions", this@DecideServer::handleGateway)
@@ -84,7 +86,13 @@ class DecideServer(
      * keeps its seed working until it is revoked by omission.
      */
     private fun authenticate(bearer: String, scope: String): Principal? {
-        if (token.isNotEmpty() && bearer == token) return Principal.Seed
+        // Constant-time for the seeded token: MessageDigest.isEqual on same-length
+        // fixed digests removes the byte-by-byte timing signal a string compare carries.
+        if (token.isNotEmpty() && bearer.length == token.length &&
+            MessageDigest.isEqual(bearer.toByteArray(Charsets.UTF_8), token.toByteArray(Charsets.UTF_8))
+        ) {
+            return Principal.Seed
+        }
         val store = accounts ?: return null
         return store.authenticateDeviceToken(bearer, scope)?.let { Principal.Device(it) }
     }
@@ -137,7 +145,10 @@ class DecideServer(
                 respondError(exchange, 402, "quota")
                 return
             }
-            val bodyBytes = exchange.requestBody.readBytes()
+            val bodyBytes = Guard.readBodyCapped(exchange) ?: run {
+                respondError(exchange, 413, "invalidRequest")
+                return
+            }
             requestBytesIn = bodyBytes.size.toLong()
             val device = (principal as? Principal.Device)?.auth
             // Layer A (§7): a sealed call's body is ciphertext; the transit key arrives
@@ -351,7 +362,10 @@ class DecideServer(
                 return
             }
             val device = (principal as? Principal.Device)?.auth
-            val bodyBytes = exchange.requestBody.readBytes()
+            val bodyBytes = Guard.readBodyCapped(exchange) ?: run {
+                respondError(exchange, 413, "invalidRequest")
+                return
+            }
             requestBytesIn = bodyBytes.size.toLong()
             var contentKey: ByteArray? = null
             var requestText = bodyBytes.toString(Charsets.UTF_8)
@@ -493,6 +507,11 @@ class DecideServer(
      */
     private fun handlePair(exchange: HttpExchange) {
         try {
+            val address = Guard.callerAddress(exchange)
+            if (Guard.isBlocked("pair:$address")) {
+                respondError(exchange, 429, "rateLimited")
+                return
+            }
             val store = accounts
             if (store == null) {
                 respondError(exchange, 404, "pairingDisabled")
@@ -502,8 +521,11 @@ class DecideServer(
                 respondError(exchange, 405, "invalidRequest")
                 return
             }
-            val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
-            val json = runCatching { JSONObject(body) }.getOrNull()
+            val bodyBytes = Guard.readBodyCapped(exchange) ?: run {
+                respondError(exchange, 413, "invalidRequest")
+                return
+            }
+            val json = runCatching { JSONObject(bodyBytes.toString(Charsets.UTF_8)) }.getOrNull()
             val code = json?.optString("code")?.trim().orEmpty()
             val name = json?.optString("name")?.trim().orEmpty()
             val platform = json?.optString("platform")?.trim().orEmpty().ifBlank { "android" }
@@ -511,14 +533,22 @@ class DecideServer(
                 respondError(exchange, 400, "invalidRequest")
                 return
             }
-        val grant = store.redeemPairingCode(
-            code,
-            name,
-            platform,
-            layerBPubRaw = json?.optJSONObject("layerB")?.optString("pub")?.takeIf { it.isNotBlank() }?.let { raw ->
-                runCatching { Base64.getUrlDecoder().decode(raw) }.getOrNull()?.takeIf { it.size == 32 }
-            },
-        )
+            val grant = try {
+                store.redeemPairingCode(
+                    code,
+                    name,
+                    platform,
+                    layerBPubRaw = json?.optJSONObject("layerB")?.optString("pub")?.takeIf { it.isNotBlank() }?.let { raw ->
+                        runCatching { Base64.getUrlDecoder().decode(raw) }.getOrNull()?.takeIf { it.size == 32 }
+                    },
+                )
+            } catch (rejected: AccountsException) {
+                // Ten strikes per address per window; a valid code clears nothing — the
+                // limiter decays on its own schedule.
+                Guard.strike("pair:$address")
+                respond(exchange, 403, JSONObject().put("error", JSONObject().put("class", "pairingRejected")))
+                return
+            }
             respond(
                 exchange,
                 200,
@@ -535,8 +565,6 @@ class DecideServer(
                         } ?: JSONObject.NULL,
                     ),
             )
-        } catch (rejected: AccountsException) {
-            respond(exchange, 403, JSONObject().put("error", JSONObject().put("class", "pairingRejected")))
         } catch (throwable: Throwable) {
             respondError(exchange, 500, "serverError")
             throwable.printStackTrace()
@@ -606,7 +634,7 @@ class DecideServer(
                         respondError(exchange, 404, "dashboardDisabled")
                         return
                     }
-                    val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+                    val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
                     val baseUrl = body?.optString("baseUrl")?.trim().orEmpty()
                     val model = body?.optString("model")?.trim().orEmpty()
                     if (body == null || baseUrl.isEmpty() || model.isEmpty()) {
@@ -637,7 +665,7 @@ class DecideServer(
                         respondError(exchange, 401, "auth")
                         return
                     }
-                    val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+                    val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
                     val episodeId = body?.optString("episodeId")?.trim().orEmpty()
                     if (episodeId.isEmpty()) {
                         respondError(exchange, 400, "invalidRequest")
@@ -703,15 +731,30 @@ class DecideServer(
             respondError(exchange, 405, "invalidRequest")
             return
         }
-        val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        val address = Guard.callerAddress(exchange)
+        if (Guard.isBlocked("login:$address")) {
+            respondError(exchange, 429, "rateLimited")
+            return
+        }
+        val bodyBytes = Guard.readBodyCapped(exchange) ?: run {
+            respondError(exchange, 413, "invalidRequest")
+            return
+        }
+        val body = runCatching { JSONObject(bodyBytes.toString(Charsets.UTF_8)) }.getOrNull()
         val email = body?.optString("email")?.trim().orEmpty()
         val password = body?.optString("password") ?: ""
         if (email.isEmpty() || password.isEmpty()) {
             respondError(exchange, 400, "invalidRequest")
             return
         }
-        if (!store.verifyUserPassword(email, password)) {
+        val verified = store.verifyUserPassword(email, password)
+        if (!verified) {
             // Same answer for "no such user" and "wrong password": no oracle for either.
+            // Ten failures per address per window, plus a small constant delay — a
+            // wrong guess is cheap to make slower, and the delay is why it works with
+            // the Argon2id verification cost rather than instead of it.
+            Thread.sleep(400)
+            Guard.strike("login:$address")
             respondError(exchange, 401, "auth")
             return
         }
@@ -720,10 +763,12 @@ class DecideServer(
             return
         }
         val session = store.createSession(userId)
+        val secure = exchange.requestHeaders.getFirst("X-Forwarded-Proto") == "https" && System.getenv("LACIA_TRUST_PROXY") == "true"
         exchange.responseHeaders.add(
             "Set-Cookie",
-            "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax",
+            "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax" + if (secure) "; Secure" else "",
         )
+        Guard.reset("login:$address")
         respond(exchange, 200, JSONObject().put("email", email.trim().lowercase()))
     }
 
@@ -746,7 +791,7 @@ class DecideServer(
             respondError(exchange, 404, "dashboardDisabled")
             null
         }
-        val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
         val baseUrl = body?.optString("baseUrl")?.trim().orEmpty()
         val model = body?.optString("model")?.trim().orEmpty()
         val apiKey = body?.optString("apiKey").orEmpty()
@@ -779,7 +824,7 @@ class DecideServer(
             respondError(exchange, 403, "signupClosed")
             return
         }
-        val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
         val email = body?.optString("email")?.trim().orEmpty()
         val password = body?.optString("password") ?: ""
         if (email.isEmpty() || password.isEmpty()) {
@@ -816,7 +861,7 @@ class DecideServer(
             respondError(exchange, 401, "auth")
             return
         }
-        val body = runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+        val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (body?.optBoolean("confirm") != true) {
             respondError(exchange, 400, "invalidRequest")
             return
@@ -869,7 +914,7 @@ class DecideServer(
             raw.split('&').filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
         } ?: emptyMap()
         val body: JSONObject? = if (withBody) {
-            runCatching { JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+            Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
         } else {
             null
         }

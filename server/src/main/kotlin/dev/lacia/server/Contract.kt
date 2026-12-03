@@ -33,6 +33,9 @@ data class DecideRequest(
 )
 
 fun parseDecideRequest(body: String): DecideRequest {
+    // Structured-input caps: every array and long field is bounded so a valid-looking
+    // request cannot smuggle megabytes of junk past the body cap (10 steps of history,
+    // 240 lines each, is generous; the loop sends a 10-line tail).
     val json = try {
         JSONObject(body)
     } catch (throwable: Throwable) {
@@ -41,24 +44,30 @@ fun parseDecideRequest(body: String): DecideRequest {
     if (json.optInt("protocol", -1) != 1) throw InvalidRequest("protocol must be 1")
 
     val goal = json.optString("goal").trim()
-    if (goal.isEmpty()) throw InvalidRequest("goal is required")
+    if (goal.isEmpty() || goal.length > 4_096) throw InvalidRequest("goal is required (max 4096 characters)")
 
     val today = json.optString("today").trim()
-    if (today.isEmpty()) throw InvalidRequest("today is required")
+    if (today.isEmpty() || today.length > 64) throw InvalidRequest("today is required (max 64 characters)")
 
     val screen: String = if (json.isNull("screen")) "" else json.optString("screen")
     if (screen.isEmpty()) throw InvalidRequest("screen is required")
+    if (screen.length > 200_000) throw InvalidRequest("screen is too large (max 200000 characters)")
 
     val step = json.optInt("step", -1)
     if (step < 0) throw InvalidRequest("step must be >= 0")
 
     val historyJson = json.optJSONArray("history")
         ?: throw InvalidRequest("history must be an array (it may be empty)")
-    val history = List(historyJson.length()) { historyJson.optString(it) }
+    if (historyJson.length() > 240) throw InvalidRequest("history has too many entries (max 240)")
+    val history = List(historyJson.length()) { historyJson.optString(it).take(4_000) }
 
-    val stringList: (String) -> List<String>? = { name ->
-        val array: JSONArray? = json.optJSONArray(name)
-        array?.let { a -> List(a.length()) { a.optString(it) } }
+    val installedApps: List<String>? = json.optJSONArray("installedApps")?.let { array ->
+        if (array.length() > 512) throw InvalidRequest("installedApps has too many entries (max 512)")
+        List(array.length()) { array.optString(it).take(256) }
+    }
+    val browsers: List<String>? = json.optJSONArray("browsers")?.let { array ->
+        if (array.length() > 64) throw InvalidRequest("browsers has too many entries (max 64)")
+        List(array.length()) { array.optString(it).take(256) }
     }
 
     val screenshot: String? = if (json.isNull("screenshotJpeg")) {
@@ -68,18 +77,18 @@ fun parseDecideRequest(body: String): DecideRequest {
     }
 
     return DecideRequest(
-        requestId = json.optString("requestId"),
-        episodeId = json.optString("episodeId"),
+        requestId = json.optString("requestId").take(128),
+        episodeId = json.optString("episodeId").take(128),
         goal = goal,
-        originalUtterance = json.optString("originalUtterance"),
+        originalUtterance = json.optString("originalUtterance").take(4_096),
         today = today,
-        installedApps = stringList("installedApps"),
-        browsers = stringList("browsers"),
+        installedApps = installedApps,
+        browsers = browsers,
         step = step,
         screen = screen,
         screenshotJpeg = screenshot,
         history = history,
-        notes = json.optString("notes"),
+        notes = json.optString("notes").take(12_000),
         unchanged = json.optBoolean("unchanged", false),
     )
 }

@@ -69,6 +69,8 @@ private fun serve() {
     val port = System.getenv("LACIA_SERVER_PORT")?.toIntOrNull() ?: 8080
 
     val token = System.getenv("LACIA_SERVER_TOKEN").takeUnless { it.isNullOrBlank() }
+        ?: System.getenv("LACIA_SERVER_TOKEN_FILE")?.takeIf { it.isNotBlank() }
+            ?.let { Files.readString(Path.of(it.trim())).trim().takeUnless { value -> value.isEmpty() } }
         ?: UUID.randomUUID().toString().replace("-", "").also {
             // The one seeded device token for this run (HOSTED_LOOP_PLAN.md §5, personal mode).
             println("device token: $it")
