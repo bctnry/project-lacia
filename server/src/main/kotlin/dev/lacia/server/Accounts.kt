@@ -586,17 +586,22 @@ class AccountsStore(private val data: Db) {
         }
     }
 
-    public fun episodesOfUser(userId: Long): List<String> = data.use { connection ->
+    public fun episodesOfUser(userId: Long): List<JSONObject> = data.use { connection ->
         connection.prepareStatement(
             "SELECT episode_id, COUNT(*) AS steps, MIN(at) AS began, MAX(at) AS last_seen, MIN(outcome) AS any_outcome " +
                 "FROM episode_steps WHERE user_id = ? GROUP BY episode_id ORDER BY last_seen DESC",
         ).use {
             it.setLong(1, userId)
             it.executeQuery().use { rows ->
-                val out = ArrayList<String>()
+                val out = ArrayList<JSONObject>()
                 while (rows.next()) {
                     out.add(
-                        "${rows.getString(1)} steps=${rows.getInt(2)} began=${rows.getString(3)} last=${rows.getString(4)} outcome=${rows.getString(5)}",
+                        JSONObject()
+                            .put("episodeId", rows.getString(1))
+                            .put("steps", rows.getInt(2))
+                            .put("began", rows.getString(3))
+                            .put("lastSeen", rows.getString(4))
+                            .put("outcome", rows.getString(5)),
                     )
                 }
                 out

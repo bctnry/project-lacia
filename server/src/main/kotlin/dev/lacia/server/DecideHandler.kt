@@ -65,7 +65,10 @@ class DecideServer(
                 "/health" -> respond(exchange, 200, JSONObject().put("ok", true).put("decide", "v1"))
                 "/", "/index.html" ->
                     sendStatic(exchange, "/dashboard/index.html", contentType = "text/html; charset=utf-8")
-                "/app.js" -> sendStatic(exchange, "/dashboard/app.js", contentType = "text/javascript; charset=utf-8")
+                "/admin", "/admin/" ->
+                    sendStatic(exchange, "/dashboard/admin.html", contentType = "text/html; charset=utf-8")
+                "/console.js" -> sendStatic(exchange, "/dashboard/console.js", contentType = "text/javascript; charset=utf-8")
+                "/admin.js" -> sendStatic(exchange, "/dashboard/admin.js", contentType = "text/javascript; charset=utf-8")
                 "/styles.css" -> sendStatic(exchange, "/dashboard/styles.css", contentType = "text/css; charset=utf-8")
                 else -> respondError(exchange, 404, "invalidRequest")
             }
@@ -742,9 +745,7 @@ class DecideServer(
                     JSONObject().put("open", store.signupOpen(signupsOpen))
                 }
                 "/episodes" -> dashboardScoped(exchange, store) { _, user, _ ->
-                    val rows = JSONArray()
-                    store.episodesOfUser(user).forEach { line -> rows.put(line) }
-                    JSONObject().put("episodes", rows)
+                    JSONObject().put("episodes", JSONArray(store.episodesOfUser(user)))
                 }
                 "/episodes/purge" -> {
                     if (exchange.requestMethod != "POST") {

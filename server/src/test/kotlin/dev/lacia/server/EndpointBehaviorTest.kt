@@ -98,6 +98,24 @@ class EndpointBehaviorTest {
     }
 
     @Test
+    fun `the console and the administration page are separate, served static documents`() {
+        startEngine(ModelDecideEngine(StubModelClient("{\"action\":\"home\"}")))
+        val console = TestHttp.get(server.address.port, "/")
+        assertEquals(200, console.statusCode())
+        assertTrue(console.body().contains("console"))
+        assertTrue(console.body().contains("/console.js"))
+
+        val admin = TestHttp.get(server.address.port, "/admin")
+        assertEquals(200, admin.statusCode())
+        assertTrue(admin.body().contains("administration"))
+        assertTrue(admin.body().contains("/admin.js"))
+
+        assertEquals(200, TestHttp.get(server.address.port, "/console.js").statusCode())
+        assertEquals(200, TestHttp.get(server.address.port, "/admin.js").statusCode())
+        assertEquals(200, TestHttp.get(server.address.port, "/styles.css").statusCode())
+    }
+
+    @Test
     fun `get is not the decide method`() {
         startEngine(ModelDecideEngine(StubModelClient("{\"action\":\"home\"}")))
         val response = client.send(

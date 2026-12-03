@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lacia — administration</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="/">Lacia <span class="sub">administration</span></a>
+  <div class="topbar-actions">
+    <a class="quiet" href="/">back to console</a>
+    <button id="logout" class="ghost small" hidden>Sign out</button>
+  </div>
+</header>
+
+<main class="page">
+
+  <div id="gate" class="auth">
+    <section class="card">
+      <h2 id="gate-title">Administration</h2>
+      <p id="gate-text" class="quiet" hidden></p>
+      <form id="gate-form">
+        <label for="gate-email">Email</label>
+        <input id="gate-email" type="email" autocomplete="username" required>
+        <label for="gate-password">Password</label>
+        <input id="gate-password" type="password" autocomplete="current-password" required>
+        <div class="buttonrow"><button type="submit" class="primary">Sign in</button></div>
+        <p id="gate-error" class="notice error" role="alert"></p>
+      </form>
+    </section>
+  </div>
+
+  <div id="admin" hidden>
+    <section class="view" data-view="overview">
+      <div class="cards">
+        <article class="card stat">
+          <h3>Accounts</h3>
+          <p id="count-users" class="value mono">0</p>
+        </article>
+        <article class="card stat">
+          <h3>Steps today, all accounts</h3>
+          <p id="count-steps" class="value mono">0</p>
+        </article>
+        <article class="card stat wide">
+          <h3>Sign-up</h3>
+          <label class="switch"><input type="checkbox" id="signup-switch"> open to self-registration</label>
+          <p class="quiet">Closed means new accounts can only be minted from the admin CLI.</p>
+        </article>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Accounts</h2>
+          <span id="admin-status" class="notice" role="status"></span>
+        </div>
+        <table>
+          <thead><tr>
+            <th scope="col">email</th>
+            <th scope="col">tier</th>
+            <th scope="col">status</th>
+            <th scope="col">role</th>
+            <th scope="col">steps today</th>
+            <th scope="col">actions</th>
+          </tr></thead>
+          <tbody id="admin-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="page-footer quiet">
+  <p>administration console — role-gated server-side; every action is re-checked against the store</p>
+</footer>
+
+<script src="/admin.js"></script>
+</body>
+</html>

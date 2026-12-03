@@ -1,0 +1,280 @@
+/* The user console against the /v1/dashboard JSON API. Vanilla, no build step. */
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+
+async function api(path, options = {}) {
+  const response = await fetch("/v1/dashboard" + path, {
+    method: options.method || "GET",
+    headers: options.body ? { "Content-Type": "application/json" } : undefined,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+    credentials: "same-origin",
+  });
+  if (response.status === 401 && !options.quiet) showSignedOut();
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: { class: "unknown" } }));
+    throw new Error(error.error ? error.error.class : String(response.status));
+  }
+  return response.json();
+}
+
+function showSignedOut() {
+  $("signed-out").hidden = false;
+  $("login").hidden = false;
+  $("register").hidden = true;
+  $("console").hidden = true;
+  $("nav").hidden = true;
+  $("logout").hidden = true;
+  $("admin-link").hidden = true;
+}
+
+function showConsole() {
+  $("signed-out").hidden = true;
+  $("console").hidden = false;
+  $("nav").hidden = false;
+  $("logout").hidden = false;
+}
+
+/* --- navigation -------------------------------------------------------------- */
+
+function activateView(name) {
+  document.querySelectorAll(".view").forEach((section) => {
+    section.hidden = section.dataset.view !== name;
+  });
+  document.querySelectorAll("#nav .tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.view === name);
+  });
+}
+
+document.querySelectorAll("#nav .tab").forEach((tab) => {
+  tab.addEventListener("click", () => activateView(tab.dataset.view));
+});
+
+/* --- account & quota --------------------------------------------------------- */
+
+let quotaLimit = -1;
+
+async function loadConsole() {
+  try {
+    const me = await api("/me");
+    $("overview-email").textContent = me.email;
+    $("overview-role").textContent = me.role;
+    $("overview-tier").textContent = me.subscription.tier;
+    $("overview-status").textContent = me.subscription.status === "active" ? "active" : "paused";
+    quotaLimit = me.subscription.dailyQuota;
+    $("quota-used").textContent = me.subscription.usedToday;
+    $("quota-limit").textContent = quotaLimit < 0 ? "∞" : quotaLimit;
+    $("quota-bar").style.width = quotaLimit < 0 || quotaLimit === 0
+      ? "0%"
+      : Math.min(100, Math.round((me.subscription.usedToday / quotaLimit) * 100)) + "%";
+    $("admin-link").hidden = me.role !== "admin";
+    $("logout").textContent = "Sign out (" + me.email + ")";
+    showConsole();
+    activateView("overview");
+    refreshDevices();
+    refreshModel();
+    refreshUsage();
+    refreshEpisodes();
+  } catch (error) {
+    if (!$("signed-out").hidden) $("login-error").textContent = error.message;
+  }
+}
+
+/* --- devices ----------------------------------------------------------------- */
+
+async function refreshDevices() {
+  const data = await api("/devices");
+  const list = $("device-list");
+  list.replaceChildren();
+  $("devices-empty").hidden = data.devices.length !== 0;
+  data.devices.forEach((device) => {
+    const item = document.createElement("li");
+    const main = document.createElement("div");
+    const name = document.createElement("span");
+    name.className = "row-title";
+    name.textContent = device.name;
+    const meta = document.createElement("span");
+    meta.className = "quiet mono";
+    meta.textContent = [device.platform, "device " + device.id, device.status,
+      device.lastSeenAt ? "seen " + device.lastSeenAt : "never seen"].join(" · ");
+    main.append(name, document.createElement("br"), meta);
+    const actions = document.createElement("div");
+    if (device.status === "active") {
+      const revoke = document.createElement("button");
+      revoke.className = "danger small";
+      revoke.textContent = "Revoke";
+      revoke.addEventListener("click", async () => {
+        await api("/revoke-device", { method: "POST", body: { deviceId: device.id } });
+        refreshDevices();
+      });
+      actions.append(revoke);
+    }
+    item.append(main, actions);
+    list.append(item);
+  });
+}
+
+$("pair-code").addEventListener("click", async () => {
+  const data = await api("/pair-code", { method: "POST" });
+  $("pair-result").textContent = "code " + data.code + " — single use, expires in " + data.expiresMinutes + " min";
+});
+
+/* --- language model ----------------------------------------------------------- */
+
+async function refreshModel() {
+  const data = await api("/model");
+  $("model-source").textContent = data.source === "personal" ? "personal credentials" : "server default";
+  $("model-baseurl").value = data.baseUrl || "";
+  $("model-name").value = data.model || "";
+  $("model-apikey").value = "";
+  $("model-apikey").placeholder = data.hasApiKey ? "a key is stored — leave empty to keep it" : "unchanged when left empty";
+}
+
+function setModelStatus(text, isError) {
+  $("model-status").textContent = text;
+  $("model-status").className = "notice " + (isError ? "error" : "ok");
+}
+
+$("model-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setModelStatus("");
+  try {
+    await api("/model/save", {
+      method: "POST",
+      body: { baseUrl: $("model-baseurl").value, model: $("model-name").value, apiKey: $("model-apikey").value },
+    });
+    setModelStatus("saved.", false);
+    refreshModel();
+  } catch (error) {
+    setModelStatus("save failed: " + error.message, true);
+  }
+});
+
+$("model-test").addEventListener("click", async () => {
+  setModelStatus("testing…", false);
+  try {
+    const data = await api("/model/test", {
+      method: "POST",
+      body: { baseUrl: $("model-baseurl").value, model: $("model-name").value, apiKey: $("model-apikey").value },
+    });
+    setModelStatus("provider answered in " + data.latencyMs + " ms", false);
+  } catch (error) {
+    setModelStatus("test failed: " + error.message, true);
+  }
+});
+
+$("model-delete").addEventListener("click", async () => {
+  await api("/model/delete", { method: "POST" });
+  setModelStatus("reverted to the server's default model.", false);
+  refreshModel();
+});
+
+/* --- usage -------------------------------------------------------------------- */
+
+async function refreshUsage() {
+  const data = await api("/usage?days=14");
+  const body = $("usage-rows");
+  body.replaceChildren();
+  $("usage-empty").hidden = data.days.length !== 0;
+  data.days.forEach((line) => {
+    const m = line.match(/^(\S+) steps=(\S+) tokensIn=(\S+) tokensOut=(\S+) bytesIn=(\S+) bytesOut=(\S+)$/);
+    if (!m) return;
+    const row = document.createElement("tr");
+    [m[1], m[2], m[3], m[4], Number(m[5]) + Number(m[6])].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    });
+    body.append(row);
+  });
+}
+
+/* --- episodes ----------------------------------------------------------------- */
+
+async function refreshEpisodes() {
+  const data = await api("/episodes");
+  const list = $("episode-list");
+  list.replaceChildren();
+  $("episodes-empty").hidden = data.episodes.length !== 0;
+  data.episodes.forEach((episode) => {
+    const item = document.createElement("li");
+    const main = document.createElement("div");
+    const id = document.createElement("span");
+    id.className = "row-title mono";
+    id.textContent = episode.episodeId;
+    const meta = document.createElement("span");
+    meta.className = "quiet mono";
+    meta.textContent = episode.steps + " steps · " + episode.outcome + " · last " + episode.lastSeen;
+    main.append(id, document.createElement("br"), meta);
+    const actions = document.createElement("div");
+    const download = document.createElement("a");
+    download.className = "button small";
+    download.href = "/v1/dashboard/episodes/export?episodeId=" + encodeURIComponent(episode.episodeId);
+    download.textContent = "Download";
+    const purge = document.createElement("button");
+    purge.className = "danger small";
+    purge.textContent = "Purge";
+    purge.addEventListener("click", async () => {
+      if (!confirm("Delete this episode's server-side artifacts?")) return;
+      await api("/episodes/purge", { method: "POST", body: { episodeId: episode.episodeId } });
+      refreshEpisodes();
+    });
+    actions.append(download, purge);
+    item.append(main, actions);
+    list.append(item);
+  });
+}
+
+/* --- auth --------------------------------------------------------------------- */
+
+$("show-register").addEventListener("click", (e) => {
+  e.preventDefault();
+  $("login").hidden = true;
+  $("register").hidden = false;
+  fetch("/v1/dashboard/signup-info").then((r) => r.json()).then((info) => {
+    $("register-tier-note").textContent = "New accounts start on the " + info.defaultTier + " tier.";
+    if (!info.open) $("register-error").textContent = "Sign-up is closed on this server.";
+  });
+});
+$("back-to-login").addEventListener("click", (e) => {
+  e.preventDefault();
+  showSignedOut();
+});
+
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("login-error").textContent = "";
+  try {
+    await api("/login", {
+      method: "POST",
+      body: { email: $("login-email").value, password: $("login-password").value },
+      quiet: true,
+    });
+    loadConsole();
+  } catch (error) {
+    $("login-error").textContent = error.message === "auth" ? "wrong email or password" : "error: " + error.message;
+  }
+});
+
+$("register-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("register-error").textContent = "";
+  try {
+    await api("/signup", {
+      method: "POST",
+      body: { email: $("register-email").value, password: $("register-password").value },
+      quiet: true,
+    });
+    loadConsole();
+  } catch (error) {
+    const messages = { emailTaken: "that email is already registered", signupClosed: "sign-up is closed on this server" };
+    $("register-error").textContent = messages[error.message] || "error: " + error.message;
+  }
+});
+
+$("logout").addEventListener("click", async () => {
+  await api("/logout", { method: "POST" });
+  showSignedOut();
+});
+
+loadConsole();

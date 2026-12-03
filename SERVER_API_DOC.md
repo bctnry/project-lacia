@@ -199,6 +199,13 @@ All surfaces: `/v1/pair`, `/v1/agent/decide`, `/v1/gateway/completions`,
 `/v1/dashboard/*` (accounts+console — a client never needs these), `/health`.
 `/v1/dashboard/signup-info` is public and harmless if you ever want to render tier info.
 
+The web UI has **two separate pages**: `/` is the user console (account, tier/quota,
+devices and pairing codes, language-model panel, usage, episodes with download/purge);
+`/admin` is the administration console (accounts table with tier/role selects,
+pause/activate, the sign-up switch, and per-day step totals). The admin page is
+role-gated twice: its script refuses to render for a non-admin session, and every
+`/v1/dashboard/admin/*` endpoint re-checks `role` against the store per request.
+
 ## 6. Testing locally without touching production
 
 - Run a server from the worktree: `server/build/install/server/bin/server` with env
