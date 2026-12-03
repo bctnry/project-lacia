@@ -11,6 +11,15 @@ android {
         minSdk = 27
     }
 
+    // The observability wrapper logs through android.util.Log; unit tests run on the JVM against
+    // the stubbed android.jar unless the calls return defaults. The tests need to run the real
+    // speak path end to end.
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

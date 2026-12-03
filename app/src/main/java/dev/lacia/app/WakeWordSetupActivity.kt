@@ -1,6 +1,7 @@
 package dev.lacia.app
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +21,7 @@ import dev.lacia.app.wake.WakeWordSettings
 import dev.lacia.app.voice.VoiceGate
 import dev.lacia.core.asr.AsrEvent
 import dev.lacia.core.wake.PhraseMatcher
+import dev.lacia.app.LaciaLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.collect
@@ -40,6 +42,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * rather than what the user typed, and reports how well the three recordings agree.
  */
 class WakeWordSetupActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LaciaLocale.wrap(newBase))
+    }
 
     private lateinit var settings: WakeWordSettings
     private lateinit var statusView: TextView

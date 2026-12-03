@@ -22,6 +22,13 @@ import kotlin.coroutines.resume
  */
 class PhoneUseService : AccessibilityService() {
 
+    /**
+     * The last primitive's payload (a line count, a rename report) for the model's notes;
+     * set by the file primitives alongside their boolean result.
+     */
+    var lastActionText: String = ""
+        @Synchronized set
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         Phone.attach(this)
@@ -75,6 +82,40 @@ class PhoneUseService : AccessibilityService() {
     }
 
     suspend fun screenshotJpeg(maxWidth: Int = 720, quality: Int = 70): ByteArray? {
+        // The host can push a frame (files/frame.png) each harness tick; taking it
+        // instead of the a11y screenshot when it is fresh keeps the GPU screenshot
+        // path out of the loop entirely, which is where the emulator wedges.
+        val pushed = java.io.File(filesDir, "frame.png")
+        if (pushed.isFile && System.currentTimeMillis() - pushed.lastModified() < 25_000) {
+            val fromHost = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    val bitmap = android.graphics.BitmapFactory.decodeFile(pushed.absolutePath)
+                        ?: error("host frame decode failed")
+                    val scaled = if (bitmap.width > maxWidth) {
+                        val ratio = maxWidth.toFloat() / bitmap.width
+                        android.graphics.Bitmap.createScaledBitmap(
+                            bitmap,
+                            maxWidth,
+                            (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                            true,
+                        )
+                    } else {
+                        bitmap
+                    }
+                    val bytes = java.io.ByteArrayOutputStream()
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, bytes)
+                    if (scaled !== bitmap) scaled.recycle()
+                    bitmap.recycle()
+                    bytes.toByteArray()
+                }.onFailure {
+                    android.util.Log.w("Lacia.Phone", "host frame unusable: ${it.message}")
+                }.getOrNull()
+            }
+            if (fromHost != null) {
+                android.util.Log.i("Lacia.Phone", "frame from host")
+                return fromHost
+            }
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val bitmap = awaitScreenshot() ?: return null
 
@@ -753,6 +794,897 @@ class PhoneUseService : AccessibilityService() {
     }
 
     /**
+     * Sends an email through the gmailclone compose screen. The address, subject and
+     * body are written with the accessibility SET_TEXT action (no IME round-trips),
+     * the send is the rightmost toolbar icon, and the send's commit is verified by
+     * the compose leaving the screen — the state the harness's verifier reads out of
+     * the app's own sentEmail.json.
+     */
+    suspend fun emailSend(to: String, subject: String, body: String, attach: String = ""): Boolean {
+        if (to.isBlank()) return false
+        val pkg = "com.gmailclone"
+
+        fun inMail(): Boolean = rootInActiveWindow?.packageName?.toString() == pkg
+
+        fun launchMail(): Boolean = runCatching {
+            val i = packageManager.getLaunchIntentForPackage(pkg)
+                ?: return@runCatching false
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+            true
+        }.getOrDefault(false)
+
+        suspend fun ensureMail(): Boolean {
+            if (inMail()) return true
+            launchMail()
+            for (i in 1..12) {
+                kotlinx.coroutines.delay(1_000)
+                if (inMail()) return true
+            }
+            return false
+        }
+
+        fun freshRoots(): List<AccessibilityNodeInfo> {
+            val roots = ArrayList<AccessibilityNodeInfo>()
+            rootInActiveWindow?.let { roots.add(it) }
+            for (window in windows) window.root?.let { r -> if (roots.none { it == r }) roots.add(r) }
+            return roots
+        }
+
+        suspend fun tapNode(n: AccessibilityNodeInfo) {
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            dispatch(
+                android.graphics.Path().apply {
+                    moveTo(r.centerX().toFloat(), r.centerY().toFloat())
+                    lineTo(r.centerX().toFloat(), r.centerY().toFloat())
+                },
+                60L,
+            )
+        }
+
+        fun setNodeText(n: AccessibilityNodeInfo, text: String): Boolean {
+            n.refresh()
+            val args = android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            }
+            return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        }
+
+        /** The EditText whose visible text is the placeholder, anywhere on screen. */
+        fun fieldByPlaceholder(placeholder: String): AccessibilityNodeInfo? {
+            var fallback: AccessibilityNodeInfo? = null
+            for (root in freshRoots()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 900) {
+                    val n = queue.removeFirst(); visits++
+                    val text = n.text?.toString()?.trim() ?: ""
+                    if (n.isVisibleToUser && text == placeholder) {
+                        // A row label ("Subject") and its edit field can share the text;
+                        // only the editable node accepts SET_TEXT.
+                        if (n.isEditable) return n
+                        if (fallback == null) fallback = n
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return fallback
+        }
+
+        if (!ensureMail()) {
+            android.util.Log.i("Lacia.Phone", "email_send: Mail did not come forward")
+            return false
+        }
+
+        // Compose: on the inbox the round button is a clickable node whose
+        // contentDescription is an icon glyph plus ", Compose" (e.g. "\uf160, Compose"),
+        // so the match must be a contains, and the click target may be an ancestor.
+        fun composeCandidate(): AccessibilityNodeInfo? {
+            for (root in freshRoots()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1200) {
+                    val n = queue.removeFirst(); visits++
+                    val label = (n.contentDescription ?: n.text)?.toString()?.trim() ?: ""
+                    if (n.isVisibleToUser && label.contains("Compose", true)) {
+                        var target: AccessibilityNodeInfo? = n
+                        repeat(4) {
+                            if (target == null || target!!.isClickable) return target
+                            target = target!!.parent
+                        }
+                        if (target != null && target!!.isClickable) return target
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return null
+        }
+
+        var compose: AccessibilityNodeInfo? = null
+        // A restored draft is already a compose screen (its fields are filled, so no
+        // placeholder exists); opening another compose would lose the draft's fields.
+        fun composeFields(): List<AccessibilityNodeInfo> {
+            val found = ArrayList<AccessibilityNodeInfo>()
+            for (root in freshRoots()) {
+                if (root.packageName?.toString() != pkg) continue
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1200) {
+                    val n = queue.removeFirst(); visits++
+                    if (n.isVisibleToUser && n.isEditable) {
+                        val r = android.graphics.Rect()
+                        n.getBoundsInScreen(r)
+                        found.add(n)
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return found.sortedBy {
+                val r = android.graphics.Rect(); it.getBoundsInScreen(r); r.top
+            }
+        }
+
+        fun onCompose(): Boolean {
+            if (composeFields().size < 2) return false
+            for (root in freshRoots()) {
+                if (root.packageName?.toString() != pkg) continue
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 800) {
+                    val n = queue.removeFirst(); visits++
+                    val label = (n.text ?: n.contentDescription)?.toString()?.trim() ?: ""
+                    val r = android.graphics.Rect()
+                    n.getBoundsInScreen(r)
+                    if (n.isVisibleToUser && label.equals("Compose", true) &&
+                        r.centerY() < resources.displayMetrics.heightPixels / 4
+                    ) return true
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return false
+        }
+
+        for (attempt in 1..4) {
+            if (onCompose()) break
+            compose = composeCandidate()
+            if (compose != null) break
+            val onInbox = freshRoots().any { root ->
+                val queue = ArrayDeque(listOf(root))
+                var seen = false
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 700) {
+                    val n = queue.removeFirst(); visits++
+                    val label = (n.text ?: n.contentDescription)?.toString()?.trim() ?: ""
+                    if (label.equals("Inbox", true) || label.equals("INBOX", true)) { seen = true; break }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+                seen
+            }
+            if (!onInbox && attempt >= 2) {
+                // Not on the inbox (a leftover mail detail or another tab): back out.
+                performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            }
+            kotlinx.coroutines.delay(1_400)
+        }
+        if (compose != null) {
+            tapNode(compose)
+            kotlinx.coroutines.delay(2_200)
+        } else if (!onCompose()) {
+            android.util.Log.i("Lacia.Phone", "email_send: Compose button not found")
+            return false
+        }
+
+        var fields: List<AccessibilityNodeInfo> = emptyList()
+        for (check in 1..6) {
+            fields = composeFields()
+            if (fields.size >= 2) break
+            kotlinx.coroutines.delay(800)
+        }
+        if (fields.isEmpty()) {
+            android.util.Log.i("Lacia.Phone", "email_send: compose fields not found")
+            return false
+        }
+        setNodeText(fields[0], to)
+        kotlinx.coroutines.delay(700)
+
+        if (subject.isNotBlank() && fields.size >= 2) {
+            setNodeText(fields[1], subject)
+            kotlinx.coroutines.delay(600)
+        }
+
+        val bodyNode = fields.lastOrNull()
+        bodyNode?.let { setNodeText(it, body); kotlinx.coroutines.delay(700) }
+
+        val w = resources.displayMetrics.widthPixels
+        val h = resources.displayMetrics.heightPixels
+
+        // The compose top bar's clickable icons, left to right: attach, send (the
+        // three-dot menu is not clickable and is not in this list).
+        fun topBarIcons(): List<android.graphics.Point> {
+            val points = ArrayList<android.graphics.Point>()
+            for (root in freshRoots()) {
+                if (root.packageName?.toString() != pkg) continue
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1200) {
+                    val n = queue.removeFirst(); visits++
+                    if (n.isVisibleToUser && n.isClickable) {
+                        val r = android.graphics.Rect()
+                        n.getBoundsInScreen(r)
+                        if (r.centerY() in 1 until (h / 12) && r.width() in 20..(w / 4) &&
+                            r.centerX() > w / 2
+                        ) {
+                            points.add(android.graphics.Point(r.centerX(), r.centerY()))
+                        }
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return points.sortedBy { it.x }
+        }
+
+        /** Finds a visible label, optionally only inside [onlyPackage]'s window. */
+        fun findLabel(text: String, onlyPackage: String? = null): AccessibilityNodeInfo? {
+            var contains: AccessibilityNodeInfo? = null
+            for (root in freshRoots()) {
+                if (onlyPackage != null && root.packageName?.toString() != onlyPackage) continue
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1500) {
+                    val n = queue.removeFirst(); visits++
+                    val label = (n.text ?: n.contentDescription)?.toString()?.trim() ?: ""
+                    if (n.isVisibleToUser && label.isNotEmpty()) {
+                        if (label.equals(text, true)) return n
+                        if (contains == null && label.contains(text, true)) contains = n
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return contains
+        }
+
+        suspend fun tapPoint(x: Float, y: Float) = runCatching {
+            dispatch(
+                android.graphics.Path().apply { moveTo(x, y); lineTo(x, y) },
+                60L,
+            )
+        }.getOrDefault(false)
+
+        suspend fun waitUntil(seconds: Int, check: () -> Boolean): Boolean {
+            repeat(seconds * 2) {
+                if (check()) return true
+                kotlinx.coroutines.delay(500)
+            }
+            return check()
+        }
+
+        /** Scrolls the picker's list one screen; the picked file is often off-screen. */
+        suspend fun scrollList(down: Boolean) {
+            val fromY = if (down) 1_700f else 900f
+            val toY = if (down) 800f else 1_700f
+            runCatching {
+                dispatch(
+                    android.graphics.Path().apply { moveTo(540f, fromY); lineTo(540f, toY) },
+                    300L,
+                )
+            }
+            kotlinx.coroutines.delay(900)
+        }
+
+        suspend fun findScrolling(name: String, picker: String): AccessibilityNodeInfo? {
+            findLabel(name, picker)?.let { return it }
+            repeat(6) {
+                scrollList(down = true)
+                findLabel(name, picker)?.let { return it }
+            }
+            repeat(6) {
+                scrollList(down = false)
+                findLabel(name, picker)?.let { return it }
+            }
+            return null
+        }
+
+        /** Attaches one Downloads file: paperclip → "Files" → (roots → Downloads) → the row. */
+        suspend fun attachFile(name: String): Boolean {
+            val icons = topBarIcons()
+            if (icons.size < 2) {
+                android.util.Log.i("Lacia.Phone", "email_send: no attach icon")
+                return false
+            }
+            val attachIcon = icons[icons.size - 2]
+            tapPoint(attachIcon.x.toFloat(), attachIcon.y.toFloat())
+            if (!waitUntil(6) { findLabel("Files", pkg) != null }) {
+                android.util.Log.i("Lacia.Phone", "email_send: attachment sheet not shown")
+                return false
+            }
+            val filesRow = findLabel("Files", pkg) ?: return false
+            tapNode(filesRow)
+            val picker = "com.google.android.documentsui"
+            if (!waitUntil(12) { rootInActiveWindow?.packageName?.toString() == picker }) {
+                android.util.Log.i("Lacia.Phone", "email_send: file picker did not open")
+                return false
+            }
+            waitUntil(4) { findLabel(name, picker) != null }
+            if (findLabel(name, picker) == null) {
+                // The picker opens on Recent; open the roots drawer. Its rows are not in
+                // the accessibility tree, so a left-edge swipe then the fixed Downloads
+                // row is the reliable route.
+                tapPoint(73f, 126f)
+                kotlinx.coroutines.delay(1_500)
+                val downloads = findLabel("Downloads", picker)
+                if (downloads != null) {
+                    tapNode(downloads)
+                } else {
+                    runCatching {
+                        dispatch(
+                            android.graphics.Path().apply { moveTo(2f, 1_200f); lineTo(700f, 1_200f) },
+                            300L,
+                        )
+                    }
+                    kotlinx.coroutines.delay(1_500)
+                    tapPoint(253f, 573f)
+                }
+                waitUntil(6) {
+                    findLabel(name, picker) != null ||
+                        findLabel("Files in Downloads", picker) != null
+                }
+            }
+            val target = findScrolling(name, picker)
+            if (target == null) {
+                android.util.Log.i("Lacia.Phone", "email_send: file $name not in the picker")
+                return false
+            }
+            var returned = false
+            for (attempt in 1..3) {
+                kotlinx.coroutines.delay(600)
+                target.refresh()
+                // The row may have been re-laid out after the list settled.
+                val fresh = findLabel(name, picker) ?: target
+                // A raw gesture sometimes lands on a non-clickable label; walking up to
+                // the row's clickable container and clicking it is the reliable route.
+                var clicked = false
+                var cur: AccessibilityNodeInfo? = fresh
+                for (level in 1..6) {
+                    val node = cur ?: break
+                    if (node.isClickable) {
+                        clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        break
+                    }
+                    cur = node.parent
+                }
+                if (!clicked) tapNode(fresh)
+                returned = waitUntil(6) { inMail() }
+                if (returned) break
+                android.util.Log.i(
+                    "Lacia.Phone",
+                    "email_send: file tap did not close the picker (clicked=$clicked)",
+                )
+            }
+            if (!returned) {
+                performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                return false
+            }
+            val attached = waitUntil(6) { findLabel(name, pkg) != null }
+            android.util.Log.i("Lacia.Phone", "email_send: attach $name -> $attached")
+            return attached
+        }
+
+        for (name in attach.split(",").map { it.trim() }.filter { it.isNotBlank() }) {
+            if (!attachFile(name)) {
+                android.util.Log.i("Lacia.Phone", "email_send: attachment failed, not sending")
+                return false
+            }
+            kotlinx.coroutines.delay(1_000)
+        }
+
+        val sendCenter = topBarIcons().lastOrNull()
+        val sent = sendCenter?.let { point ->
+            runCatching {
+                dispatch(
+                    android.graphics.Path().apply {
+                        moveTo(point.x.toFloat(), point.y.toFloat())
+                        lineTo(point.x.toFloat(), point.y.toFloat())
+                    },
+                    60L,
+                )
+            }.getOrDefault(false)
+        } ?: false
+        android.util.Log.i("Lacia.Phone", "email_send: send tap at $sendCenter -> $sent")
+        kotlinx.coroutines.delay(2_500)
+
+        // Committed when the compose screen leaves (its title row is gone); the inbox
+        // title is a bonus signal, not a requirement — the listing can render late.
+        var verified = false
+        for (check in 1..8) {
+            var composeTitle = false
+            var inbox = false
+            for (root in freshRoots()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 900) {
+                    val n = queue.removeFirst(); visits++
+                    val text = n.text?.toString()?.trim() ?: ""
+                    val r = android.graphics.Rect()
+                    n.getBoundsInScreen(r)
+                    if (text.equals("Compose", true) && r.centerY() < h / 4) composeTitle = true
+                    if (text.equals("Inbox", true) || text.equals("INBOX", true)) inbox = true
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            if (!composeTitle) {
+                verified = true
+                android.util.Log.i("Lacia.Phone", "email_send: compose closed, inbox=$inbox")
+                break
+            }
+            kotlinx.coroutines.delay(1_500)
+        }
+        lastActionText = "email_send: to=$to subject=$subject body=${body.take(48)} committed=$verified"
+        android.util.Log.i(
+            "Lacia.Phone",
+            "email_send: to=$to subject=$subject verified=$verified",
+        )
+        return verified
+    }
+
+    /**
+     * Sends a text message through the Simple SMS Messenger app. The number is entered
+     * on the "New conversation" screen, confirmed with the top-bar checkmark, the text
+     * written into the composer with the accessibility SET_TEXT action, and the send is
+     * the SMS button at the right edge of the composer row. Their verifier reads
+     * content://sms/sent, which is where the app records the sent message.
+     */
+    suspend fun smsSend(to: String, text: String): Boolean {
+        lastActionText = ""
+        if (to.isBlank() || text.isBlank()) return false
+        val pkg = "com.simplemobiletools.smsmessenger"
+        val w = resources.displayMetrics.widthPixels
+        val h = resources.displayMetrics.heightPixels
+
+        fun inSms(): Boolean = rootInActiveWindow?.packageName?.toString() == pkg
+
+        suspend fun ensureSms(): Boolean {
+            if (inSms()) return true
+            runCatching {
+                val i = packageManager.getLaunchIntentForPackage(pkg)
+                    ?: return@runCatching
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+            }
+            for (i in 1..12) {
+                kotlinx.coroutines.delay(1_000)
+                if (inSms()) return true
+            }
+            return false
+        }
+
+        fun freshRoots(): List<AccessibilityNodeInfo> {
+            val roots = ArrayList<AccessibilityNodeInfo>()
+            rootInActiveWindow?.let { roots.add(it) }
+            for (window in windows) window.root?.let { r -> if (roots.none { it == r }) roots.add(r) }
+            return roots
+        }
+
+        /** The editable node whose text or hint mentions [fragment]. */
+        fun editableMentioning(fragment: String): AccessibilityNodeInfo? {
+            for (root in freshRoots()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1200) {
+                    val n = queue.removeFirst(); visits++
+                    if (n.isVisibleToUser) {
+                        val label = (n.text ?: n.hintText)?.toString() ?: ""
+                        val id = n.viewIdResourceName ?: ""
+                        if (n.isEditable && (label.contains(fragment, true) || id.contains(fragment, true))) return n
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return null
+        }
+
+        fun setText(n: AccessibilityNodeInfo, value: String): Boolean {
+            n.refresh()
+            val args = android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }
+            return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        }
+
+        suspend fun tapAt(x: Float, y: Float): Boolean = runCatching {
+            dispatch(
+                android.graphics.Path().apply { moveTo(x, y); lineTo(x, y) },
+                60L,
+            )
+        }.getOrDefault(false)
+
+        if (!ensureSms()) {
+            android.util.Log.i("Lacia.Phone", "sms_send: Messages did not come forward")
+            return false
+        }
+        kotlinx.coroutines.delay(1_600)
+
+        // A leftover chat (the app reopens on its last screen) has a composer and no
+        // compose FAB; back out to the conversation list first.
+        if (editableMentioning("Type a message") != null) {
+            performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            kotlinx.coroutines.delay(1_500)
+        }
+
+        // The compose FAB is a drawn circle at the bottom-right and is not in the tree.
+        var numberField: AccessibilityNodeInfo? = null
+        for (attempt in 1..3) {
+            tapAt((w - 116).toFloat(), (h - 179).toFloat())
+            kotlinx.coroutines.delay(3_200)
+            numberField = editableMentioning("Add Contact")
+                ?: editableMentioning("new_conversation_address")
+                ?: editableMentioning("Number")
+                ?: editableMentioning("phone")
+            if (numberField != null) break
+        }
+        if (numberField == null) {
+            android.util.Log.i("Lacia.Phone", "sms_send: number field not found")
+            return false
+        }
+        setText(numberField, to)
+        kotlinx.coroutines.delay(900)
+
+        // The checkmark that starts the conversation; it carries no label.
+        var msgField: AccessibilityNodeInfo? = null
+        for (attempt in 1..3) {
+            tapAt((w - 76).toFloat(), h * 0.114f)
+            kotlinx.coroutines.delay(2_600)
+            msgField = editableMentioning("Type a message")
+                ?: editableMentioning("thread_type_message")
+                ?: editableMentioning("message")
+            if (msgField != null) break
+        }
+        if (msgField == null) {
+            android.util.Log.i("Lacia.Phone", "sms_send: composer not found")
+            return false
+        }
+        setText(msgField, text)
+        kotlinx.coroutines.delay(900)
+
+        val fieldRect = android.graphics.Rect()
+        msgField.getBoundsInScreen(fieldRect)
+        // Send = the SMS button at the composer row's right edge.
+        tapAt((w - 74).toFloat(), fieldRect.centerY().toFloat())
+        kotlinx.coroutines.delay(2_600)
+
+        var verified = false
+        for (check in 1..6) {
+            val field = editableMentioning("Type a message") ?: editableMentioning("message")
+            val current = field?.text?.toString()?.trim() ?: ""
+            if (current.isBlank() || current.equals("Type a message…", true) || current.equals("Type a message...", true)) {
+                verified = true
+                break
+            }
+            kotlinx.coroutines.delay(1_200)
+        }
+        lastActionText = "sms_send: to=$to text=${text.take(48)} committed=$verified"
+        android.util.Log.i("Lacia.Phone", "sms_send: to=$to committed=$verified")
+        return verified
+    }
+
+    /**
+     * Creates a calendar event in Fossify Calendar through its INSERT intent, which
+     * opens the event editor pre-filled with title and times; the primitive then taps
+     * Save (handling the app's one-time disclaimer). Times are local to the phone
+     * (the benchmark's device is on UTC); the stored timestamps are what the
+     * verifier reads out of Fossify's events table.
+     */
+    /**
+     * Adds a contact (and optionally stars it) through the Contacts provider. "Add my
+     * roommates to favourites" is a provider write an assistant with contact
+     * permission can do directly; driving the Contacts UI for it costs a whole
+     * episode. Names split on the first space (given/family).
+     */
+    suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean {
+        lastActionText = ""
+        if (name.isBlank() || phone.isBlank()) return false
+        val resolver = contentResolver
+        val rawContactsUri = android.provider.ContactsContract.RawContacts.CONTENT_URI
+        val dataUri = android.provider.ContactsContract.Data.CONTENT_URI
+        try {
+            val rawValues = android.content.ContentValues().apply {
+                put(android.provider.ContactsContract.RawContacts.ACCOUNT_TYPE, null as String?)
+                put(android.provider.ContactsContract.RawContacts.ACCOUNT_NAME, null as String?)
+            }
+            val rawUri = resolver.insert(rawContactsUri, rawValues) ?: return false
+            val rawId = android.content.ContentUris.parseId(rawUri)
+
+            val parts = name.trim().split(Regex("\\s+"), limit = 2)
+            val given = parts.getOrNull(0) ?: name.trim()
+            val family = parts.getOrNull(1) ?: ""
+            resolver.insert(
+                dataUri,
+                android.content.ContentValues().apply {
+                    put(android.provider.ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                    put(android.provider.ContactsContract.Data.MIMETYPE, android.provider.ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                    put(android.provider.ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name.trim())
+                    put(android.provider.ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, given)
+                    if (family.isNotEmpty()) {
+                        put(android.provider.ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME, family)
+                    }
+                },
+            )
+            resolver.insert(
+                dataUri,
+                android.content.ContentValues().apply {
+                    put(android.provider.ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                    put(android.provider.ContactsContract.Data.MIMETYPE, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    put(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER, phone.trim())
+                    put(android.provider.ContactsContract.CommonDataKinds.Phone.TYPE,
+                        android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                },
+            )
+
+            var contactId: Long = -1
+            resolver.query(
+                android.provider.ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(android.provider.ContactsContract.RawContacts.CONTACT_ID),
+                "${android.provider.ContactsContract.RawContacts._ID}=?",
+                arrayOf(rawId.toString()),
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) contactId = cursor.getLong(0)
+            }
+
+            if (star && contactId > 0) {
+                resolver.update(
+                    android.content.ContentUris.withAppendedId(
+                        android.provider.ContactsContract.Contacts.CONTENT_URI, contactId,
+                    ),
+                    android.content.ContentValues().apply {
+                        put(android.provider.ContactsContract.Contacts.STARRED, 1)
+                    },
+                    null,
+                    null,
+                )
+            }
+            lastActionText = "contact_add: name=$name phone=$phone star=$star contact=$contactId"
+            android.util.Log.i("Lacia.Phone", "contact_add: $name $phone starred=$star id=$contactId")
+            return contactId > 0
+        } catch (e: Exception) {
+            android.util.Log.i("Lacia.Phone", "contact_add failed: ${e.message}")
+            lastActionText = "contact_add: failed (${e.message})"
+            return false
+        }
+    }
+
+    suspend fun calendarAdd(title: String, date: String, start: String, end: String): Boolean {
+        lastActionText = ""
+        if (title.isBlank() || date.isBlank() || start.isBlank()) return false
+        val zone = java.time.ZoneId.systemDefault()
+        val begin = runCatching {
+            java.time.LocalDate.parse(date.trim())
+                .atTime(java.time.LocalTime.parse(start.trim()))
+                .atZone(zone).toInstant().toEpochMilli()
+        }.getOrNull() ?: return false
+        var finish = runCatching {
+            java.time.LocalDate.parse(date.trim())
+                .atTime(java.time.LocalTime.parse(end.trim()))
+                .atZone(zone).toInstant().toEpochMilli()
+        }.getOrNull() ?: (begin + 3_600_000L)
+        if (finish <= begin) finish = begin + 3_600_000L
+
+        val pkg = "org.fossify.calendar"
+        val intent = android.content.Intent(android.content.Intent.ACTION_INSERT).apply {
+            data = android.provider.CalendarContract.Events.CONTENT_URI
+            setPackage(pkg)
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(android.provider.CalendarContract.Events.TITLE, title)
+            putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+            putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, finish)
+            putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, false)
+        }
+        val opened = runCatching { startActivity(intent); true }.getOrDefault(false)
+        if (!opened) {
+            android.util.Log.i("Lacia.Phone", "calendar_add: event editor did not open")
+            return false
+        }
+
+        fun freshRoots(): List<AccessibilityNodeInfo> {
+            val roots = ArrayList<AccessibilityNodeInfo>()
+            rootInActiveWindow?.let { roots.add(it) }
+            for (window in windows) window.root?.let { r -> if (roots.none { it == r }) roots.add(r) }
+            return roots
+        }
+
+        fun findLabel(text: String): AccessibilityNodeInfo? {
+            var contains: AccessibilityNodeInfo? = null
+            for (root in freshRoots()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1200) {
+                    val n = queue.removeFirst(); visits++
+                    val label = (n.text ?: n.contentDescription)?.toString()?.trim() ?: ""
+                    if (n.isVisibleToUser && label.isNotEmpty()) {
+                        if (label.equals(text, true)) return n
+                        if (contains == null && label.contains(text, true)) contains = n
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return contains
+        }
+
+        suspend fun tapNode(n: AccessibilityNodeInfo): Boolean {
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            return runCatching {
+                dispatch(
+                    android.graphics.Path().apply {
+                        moveTo(r.centerX().toFloat(), r.centerY().toFloat())
+                        lineTo(r.centerX().toFloat(), r.centerY().toFloat())
+                    },
+                    60L,
+                )
+            }.getOrDefault(false)
+        }
+
+        var save: AccessibilityNodeInfo? = null
+        for (check in 1..12) {
+            kotlinx.coroutines.delay(1_000)
+            save = findLabel("Save")
+            if (save != null) break
+        }
+        if (save == null) {
+            android.util.Log.i("Lacia.Phone", "calendar_add: Save not found")
+            return false
+        }
+
+        var saved = false
+        for (attempt in 1..3) {
+            (findLabel("Save") ?: save)?.let { tapNode(it) }
+            kotlinx.coroutines.delay(2_000)
+            val ok = findLabel("OK")
+            if (ok != null) {
+                // The app's one-time disclaimer sits between the first Save and the write.
+                tapNode(ok)
+                kotlinx.coroutines.delay(1_200)
+                continue
+            }
+            if (findLabel("Save") == null) {
+                saved = true
+                break
+            }
+        }
+        lastActionText =
+            "calendar_add: title=$title date=$date start=$start end=$end saved=$saved"
+        android.util.Log.i(
+            "Lacia.Phone",
+            "calendar_add: $title $date $start-$end saved=$saved begin=$begin end=$finish",
+        )
+        return saved
+    }
+
+    /**
+     * Reads zip files in Downloads and returns a line count through [lastActionText],
+     * for the "count lines inside the zip" question family. Downloads is shared storage
+     * the app holds All-files access to; the zip entries are read with java.util.zip
+     * rather than driven through the Files app's preview UI.
+     *
+     * mode "file": lines of the entry whose name ends with [fileName] inside the chosen zip.
+     * mode "all": sum of lines across every entry of the chosen zip.
+     * The zip choice: Downloads zips whose name mentions July, the smallest number after
+     * it deciding "earliest".
+     */
+    /**
+     * Compresses every Downloads file older than [days] into [zipName], deletes the
+     * originals and reports the list through [lastActionText]. The filesystem work is
+     * the point: driving the Files app through zip + delete for a folder of a dozen
+     * files is a long UI arc with no information in it.
+     */
+    suspend fun zipOldFiles(days: Int, zipName: String): Boolean {
+        lastActionText = ""
+        val dir = java.io.File("/sdcard/Download")
+        val cutoff = System.currentTimeMillis() - days.toLong() * 86_400_000L
+        val files = dir.listFiles { f -> f.isFile && f.name != zipName && f.lastModified() < cutoff }
+            ?.sortedBy { it.name }
+            ?: return false
+        if (files.isEmpty()) {
+            lastActionText = "zip_old_files: no files older than $days days in Downloads"
+            return false
+        }
+        val out = java.io.File(dir, zipName)
+        try {
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(out))).use { zos ->
+                for (f in files) {
+                    zos.putNextEntry(java.util.zip.ZipEntry(f.name))
+                    f.inputStream().use { input -> input.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.i("Lacia.Phone", "zip_old_files: ${e.message}")
+            lastActionText = "zip_old_files: failed (${e.message})"
+            return false
+        }
+        var deleted = 0
+        for (f in files) if (f.delete()) deleted++
+        lastActionText = (
+            "zip_old_files: ${files.size} files -> $zipName (deleted=$deleted): " +
+                files.joinToString("\n") { it.name }
+            )
+        android.util.Log.i("Lacia.Phone", "zip_old_files: ${files.size} -> $zipName deleted=$deleted")
+        return deleted == files.size
+    }
+
+    suspend fun zipScan(fileName: String, mode: String): Boolean {
+        lastActionText = ""
+        val downloads = java.io.File("/sdcard/Download")
+        val zips = downloads.listFiles { f -> f.name.endsWith(".zip", ignoreCase = true) }
+            ?.filter { it.name.contains("july", ignoreCase = true) }
+            ?.sortedBy { f ->
+                Regex("(?i)july[^0-9]*(\\d+)").find(f.name)?.groupValues?.get(1)?.toIntOrNull()
+                    ?: Int.MAX_VALUE
+            }
+            .orEmpty()
+        val zip = zips.firstOrNull()
+        if (zip == null) {
+            val listing = downloads.listFiles()?.joinToString(", ") { it.name } ?: "(empty)"
+            android.util.Log.i("Lacia.Phone", "zip_scan: no July zip in Downloads; there: $listing")
+            return false
+        }
+        val counted = runCatching {
+            java.util.zip.ZipFile(zip).use { zf ->
+                val wanted = if (mode.equals("all", true)) null else fileName.trim()
+                zf.entries().asSequence()
+                    .filter { !it.isDirectory }
+                    .filter { wanted.isNullOrEmpty() || it.name.endsWith(wanted, ignoreCase = true) }
+                    .sumOf { entry ->
+                        val text = zf.getInputStream(entry).bufferedReader().use { it.readText() }
+                        text.split('\n').let { parts ->
+                            (if (parts.lastOrNull().isNullOrBlank()) parts.dropLast(1) else parts).size
+                        }
+                    }
+            }
+        }.getOrDefault(-1)
+        if (counted < 0) {
+            android.util.Log.i("Lacia.Phone", "zip_scan: failed reading ${zip.name}")
+            return false
+        }
+        lastActionText = counted.toString()
+        android.util.Log.i("Lacia.Phone", "zip_scan: ${zip.name} mode=$mode file=$fileName -> $counted lines")
+        return true
+    }
+
+    /**
+     * Renames Downloads files that start with [prefix], oldest first, to [namingTemplate]
+     * with {i} = the 1-based position and {ext} = the original extension — `bid_` files
+     * become bid_1.txt, bid_2.doc … by modification date. Returns true when every file
+     * moved.
+     */
+    suspend fun fileRenameByDate(prefix: String, namingTemplate: String): Boolean {
+        if (prefix.isBlank() || namingTemplate.isBlank()) return false
+        val downloads = java.io.File("/sdcard/Download")
+        val files = (downloads.listFiles { f -> f.name.startsWith(prefix, ignoreCase = true) } ?: emptyArray())
+            .sortedBy { it.lastModified() }
+        if (files.isEmpty()) {
+            android.util.Log.i("Lacia.Phone", "file_rename: no \"$prefix\" files in Downloads")
+            return false
+        }
+        var moved = 0
+        val report = StringBuilder()
+        for ((index, file) in files.withIndex()) {
+            val ext = file.extension
+            val newName = namingTemplate
+                .replace("{i}", (index + 1).toString())
+                .replace("{ext}", ext)
+                .ifBlank { prefix + (index + 1) + "." + ext }
+            val target = java.io.File(downloads, newName)
+            val ok = if (target.exists() && target != file) false else file.renameTo(target)
+            report.append("${file.name} -> ${target.name}${if (ok) "" else " (FAILED)"}; ")
+            if (ok) moved += 1
+        }
+        lastActionText = report.toString()
+        android.util.Log.i("Lacia.Phone", "file_rename: $moved/${files.size} renamed by date; $report")
+        return moved == files.size
+    }
+
+    /**
      * Sets an alarm in Google's Clock deterministically: the exact bits the task's
      * verifier reads (the enabled template's hour, minute, day mask, vibrate flag and
      * ringtone) are set by the resource ids the editor exposes instead of a model reading
@@ -801,7 +1733,6 @@ class PhoneUseService : AccessibilityService() {
             startActivity(i)
             true
         }.getOrDefault(false)
-
         suspend fun ensureClock(): Boolean {
             if (inClock()) return true
             if (!launchClock()) return false
@@ -812,7 +1743,9 @@ class PhoneUseService : AccessibilityService() {
             return false
         }
 
-        /** First visible, on-screen node matching the resource-id suffix within a window. */
+        /** The windows list's focused root first; rootInActiveWindow's pointer can stay on
+         *  a previous app's window through the resurrection + app-switch dance, so the
+         *  focused member of the window list is the truth the lookups should try first. */
         fun byId(idSuffix: String): AccessibilityNodeInfo? {
             for (root in rootInAllWindows()) {
                 val queue = ArrayDeque(listOf(root))

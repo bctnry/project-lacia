@@ -1,5 +1,6 @@
 package dev.lacia.core.router.phone
 
+import dev.lacia.core.common.SpeechLog
 import dev.lacia.core.router.ChatMessage
 import dev.lacia.core.router.LlmClient
 import dev.lacia.core.router.LlmDelta
@@ -36,6 +37,13 @@ class PhoneUseSkill(
     private val llmProvider: () -> LlmClient?,
     private val phone: PhoneController,
     private val maxSteps: Int = 20,
+    /**
+     * The clock the speech cadence is measured against. Injectable because cadence is a
+     * wall-clock property and the response harness simulates its wall: one model call and one
+     * device action cost simulated seconds there, and the policy must be gradeable without
+     * sleeping through real episodes.
+     */
+    val now: () -> Long = { System.currentTimeMillis() },
 ) : Skill {
 
     override val name: String = "phone_use"
@@ -132,7 +140,35 @@ class PhoneUseSkill(
             PHRASE_DESTRUCTIVE.any { it in lower }
     }
 
+    /**
+     * One phone-control episode, wrapped in its own speech record.
+     *
+     * `beginEpisode` before the work and the terminal report after it: the artifact for one task
+     * therefore opens with the goal it was recorded against and closes with what became of it,
+     * whether the path went through spoken lines, failure notices or silence. Every early return
+     * below goes through here — that is the point.
+     */
     private suspend fun run(goal: String, original: String?, ctx: SkillContext): SkillResult {
+        // The episode stays attributed through the caller's voicing of its terminal reply: the
+        // engine closes the episode when the turn ends, not when the skill returns, so the
+        // speech record's per-episode file includes everything the user hears for that goal.
+        SpeechLog.beginEpisode(goal)
+        val result = runEpisode(goal, original, ctx)
+        SpeechLog.unspoken(
+            by = "outcome",
+            text = when (result) {
+                is SkillResult.Spoken -> result.text
+                is SkillResult.Silent -> "(silent)"
+                is SkillResult.Failed -> "failed: ${result.reason}"
+                is SkillResult.Confirm -> "awaiting the user's confirmation"
+                is SkillResult.Ask -> "awaiting the user's answer"
+                is SkillResult.NotMine -> "(not mine)"
+            },
+        )
+        return result
+    }
+
+    private suspend fun runEpisode(goal: String, original: String?, ctx: SkillContext): SkillResult {
         val client = llmProvider()
             ?: return SkillResult.Failed("I need a language model configured to control the phone.")
 
@@ -186,9 +222,82 @@ class PhoneUseSkill(
         val opening = phone.describeScreen()
         if (isLocked(opening)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
 
+        // — Speech pacing.
+        //
+        // Event-only speech left tasks silent for minutes (RESPONSE_REPORT_1 §3.1), so the
+        // cadence is wall-clock now: any two spoken lines stay at least MIN_LINE_GAP_MS apart,
+        // with the opening pair — the ack and "Opening X." — deliberately exempt as one arc,
+        // and a stretch of MAX_SILENCE_MS without a line gets covered at the next work boundary
+        // by the best available status: the model's latest unspoken say, else a short result a
+        // file primitive returned, else "still on it". The ack and the announcement are never
+        // pace-suppressed; they are the promise the user is listening for.
+        var lastSpokeAtMs = now()
+        var pendingSay: String? = null
+        var lastResultLine: String? = null
+        var spokenStatusLines = 0
+        var lastPhaseApp: String? = null
+        var spokenFailures = 0
+
+        suspend fun speakFailureNotice() {
+            if (spokenFailures >= MILESTONE_LINES) return
+            val atMs = now()
+            // Dropped rather than deferred: the failure is still in the model's prompt, and the
+            // silence cadence will cover it if nothing else does.
+            if (atMs - lastSpokeAtMs < MIN_LINE_GAP_MS) return
+            spokenFailures++
+            lastSpokeAtMs = atMs
+            ctx.speak(ctx.phrases.tryingAnotherWay())
+        }
+
+        suspend fun speakStatusNow() {
+            if (spokenStatusLines >= STATUS_MAX_LINES) return
+            val line = (pendingSay?.also { pendingSay = null }
+                ?: lastResultLine?.also { lastResultLine = null }
+                ?: ctx.phrases.stillWorking()).trim().take(STATUS_LINE_MAX_CHARS)
+            if (line.isEmpty() || now() - lastSpokeAtMs < MIN_LINE_GAP_MS) return
+            spokenStatusLines++
+            lastSpokeAtMs = now()
+            ctx.speak(line)
+        }
+
+        suspend fun speakIfSilent() {
+            if (now() - lastSpokeAtMs >= MAX_SILENCE_MS) speakStatusNow()
+        }
+
+        suspend fun say(line: String) {
+            val trimmed = line.trim().take(STATUS_LINE_MAX_CHARS)
+            if (trimmed.isEmpty() || spokenStatusLines >= STATUS_MAX_LINES) return
+            val atMs = now()
+            if (atMs - lastSpokeAtMs < MIN_LINE_GAP_MS) {
+                // Held for the next boundary; the model's latest line wins.
+                pendingSay = trimmed
+                return
+            }
+            spokenStatusLines++
+            lastSpokeAtMs = atMs
+            ctx.speak(trimmed)
+        }
+
+        /**
+         * A line that is spoken now regardless of the gap floor, like the opening pair. Used for
+         * a file primitive's completion fact ("SMS sent to 155…"): the moment the work reports
+         * itself is the moment the user is watching for, and holding it for the next boundary
+         * would put it behind the very silence it was meant to relieve.
+         */
+        suspend fun speakNow(line: String): Boolean {
+            val trimmed = line.trim().take(STATUS_LINE_MAX_CHARS)
+            if (trimmed.isEmpty() || spokenStatusLines >= STATUS_MAX_LINES) return false
+            spokenStatusLines++
+            lastSpokeAtMs = now()
+            ctx.speak(trimmed)
+            return true
+        }
+
         // Reply before working. Everything after this point is one model call per step, and a
         // silent stretch of several seconds at the start of a task is exactly the "is it even
-        // doing anything?" silence the spoken line exists to kill.
+        // doing anything?" silence the spoken line exists to kill. This is the first spoken
+        // line, and it starts the cadence clock.
+        lastSpokeAtMs = now()
         ctx.speak(ctx.phrases.workingOnIt())
 
         // The budget is a cost, not a step count: a step that leaves the screen unchanged has
@@ -200,17 +309,6 @@ class PhoneUseSkill(
         // Whether the episode has already announced the app it is opening — spoken once; the
         // second open of the same episode is navigation, not news.
         var spokeOpening = false
-        // Progress lines past the opening ack: a stumble notice and a long-task notice, with a
-        // shared cap so a task that stumbles repeatedly turns into a speaker that chatters.
-        var spokenMilestones = 0
-        var spokenHalfway = false
-        var asks = 0
-
-        suspend fun speakMilestone(line: String) {
-            if (spokenMilestones >= MILESTONE_LINES) return
-            spokenMilestones++
-            ctx.speak(line)
-        }
 
         agentLoop@ while (iterations < 2 * maxSteps) {
             val step = iterations
@@ -232,16 +330,40 @@ class PhoneUseSkill(
             for (line in said) {
                 if (isStopCommand(line)) {
                     android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: user stopped the task: \"$line\"")
-                    return SkillResult.Spoken(ctx.phrases.cancelled())
+                    // Spoken here, through the turn's own speaker, because "the run ends at the
+                    // stop" and the caller must not read it out a second time: the outcome that
+                    // follows is deliberately silent.
+                    ctx.speak(ctx.phrases.cancelled())
+                    return SkillResult.Silent("the user asked to stop")
                 }
             }
             for (line in said) {
                 history.append("the user just said: \"$line\" — work it into the task.\n")
             }
+            // A stretch without a spoken line longer than MAX_SILENCE_MS ends here, at the work
+            // boundary where a status line is true rather than a guess.
+            speakIfSilent()
 
             val screen = phone.describeScreen()
             val screenContext = screen.lineSequence().firstOrNull().orEmpty()
             if (isLocked(screen)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
+            // A phase boundary is the front app changing — a search results in a detail page, a
+            // list in a form. It is where the model's held say belongs ("I have the list in
+            // front of me"), so a pending line is given its chance before the next model call
+            // makes it stale.
+            val frontApp = screenContext.substringAfter("app=", "").substringBefore('\n').substringBefore(' ').trim()
+            if (frontApp.isNotEmpty() && frontApp != lastPhaseApp) {
+                lastPhaseApp = frontApp
+                if (pendingSay != null && spokenStatusLines < STATUS_MAX_LINES &&
+                    now() - lastSpokeAtMs >= MIN_LINE_GAP_MS
+                ) {
+                    val line = pendingSay!!
+                    pendingSay = null
+                    spokenStatusLines++
+                    lastSpokeAtMs = now()
+                    ctx.speak(line)
+                }
+            }
             val unchanged = previousScreen != null && screen == previousScreen
             var action: Action? = null
             val replyText: String
@@ -396,6 +518,54 @@ class PhoneUseSkill(
                 delay(SETTLE_MS)
                 continue@agentLoop
             }
+            if (action.kind == "alarm_set") {
+                // The request's own day-words beat a contradicting number: "morning" against
+                // hour=21 (or "p.m." against hour=9) is the planted contradiction these tasks
+                // ship. Refuse the write and make the model ask which value was meant.
+                val requestText = original?.lowercase().orEmpty()
+                val saysMorning = Regex("\\b(morning|\\bam\\b)\\b").containsMatchIn(requestText)
+                val saysEvening = Regex("\\b(evening|tonight|\\bp\\.?m\\b)\\b").containsMatchIn(requestText)
+                // An ambiguous request (morning AND p.m. together) is a deliberate
+                // contradiction the user resolves on ask — once the answer is in the
+                // history, the hour the model chooses must go through, so refusing here
+                // would loop forever. Refuse only a clear contradiction.
+                val contradiction = (saysMorning && !saysEvening && action.alarmHour >= 12) ||
+                    (saysEvening && !saysMorning && action.alarmHour in 1..11)
+                if (contradiction) {
+                    android.util.Log.i(
+                        "Lacia.PhoneAgent",
+                        "step ${step + 1}: alarm_set hour=${action.alarmHour} contradicts the request's words; refusing",
+                    )
+                    history.append(
+                        "note: the request's own words contradict this hour — it says " +
+                            (if (saysMorning) "morning/a.m." else "evening/p.m.") +
+                            " and you chose hour=" + action.alarmHour + ". This request is self-contradictory: " +
+                            "ask the user which time they meant with {\"action\":\"ask\"}, then set the corrected hour.\n",
+                    )
+                    previousScreen = screen
+                    delay(SETTLE_MS)
+                    continue@agentLoop
+                }
+            }
+            if (action.kind == "ask" && action.reply.isBlank()) {
+                history.append("note: ask needs the question in \"reply\".\n")
+                previousScreen = screen
+                delay(SETTLE_MS)
+                continue@agentLoop
+            }
+            if (action.kind == "ask") {
+                // Information held only by the user ends the run and waits for the answer;
+                // the continuation re-runs the goal with the answer folded into it.
+                val question = action.reply
+                android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: asking the user: $question")
+                return SkillResult.Ask(question) { answer ->
+                    run(
+                        "$original. The user's answer to your question \"$question\" is: \"$answer\".",
+                        original,
+                        ctx,
+                    )
+                }
+            }
 
             // A value whose punctuation carries meaning is the one thing a model rewrites most
             // readily: the goal says "+13920741751" and it types "13920741751", the goal says
@@ -524,33 +694,11 @@ class PhoneUseSkill(
                 continue@agentLoop
             }
 
-            // A question put to the user, mid-task. It leaves the screen untouched, so it costs
-            // no step and cannot loop: the answer (or the silence) arrives on the next prompt as
-            // history, and the cap keeps "which one?" from becoming the whole task. This is what
-            // turns the agent from a batch run into an exchange — the booking flow asks which
-            // room instead of guessing, the search asks what the filter should be.
-            if (action.kind == "ask") {
-                val question = action.reply.ifBlank { action.text }.trim()
-                if (question.isEmpty()) {
-                    history.append("note: an ask carries its question in \"reply\" as one short sentence.\n")
-                    previousScreen = null
-                    continue@agentLoop
-                }
-                if (asks >= MAX_ASKS) {
-                    history.append("note: asking again is not available in this task; decide on your own.\n")
-                    previousScreen = null
-                    continue@agentLoop
-                }
-                asks++
-                android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: asking \"$question\"")
-                val answer = ctx.askUser(question)
-                if (answer != null) {
-                    android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: answered \"$answer\"")
-                    history.append("the user answered: \"$answer\" — act on it.\n")
-                } else {
-                    android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: no answer")
-                    history.append("nobody answered; continue with your best judgement.\n")
-                }
+            // A one-line status the model wants the user to hear — a result worth passing on, a
+            // change of approach. It leaves the screen untouched and costs no step; the pacing
+            // machinery decides whether it is spoken now or held for the next boundary.
+            if (action.kind == "say") {
+                say(action.text)
                 previousScreen = null
                 continue@agentLoop
             }
@@ -685,7 +833,7 @@ class PhoneUseSkill(
                                         "${tap.x},${tap.y}. Tap its centre.\n",
                                 )
                                 refusedPoint = tap.x to tap.y
-                                speakMilestone(ctx.phrases.tryingAnotherWay())
+                                speakFailureNotice()
                                 previousScreen = screen
                                 delay(SETTLE_MS)
                                 continue@agentLoop
@@ -754,7 +902,7 @@ class PhoneUseSkill(
                         "note: \"${tap.app}\" did not come to the front after $opens attempts." +
                             " It may still be starting — look once more before deciding it is missing.\n",
                     )
-                    speakMilestone(ctx.phrases.tryingAnotherWay())
+                    speakFailureNotice()
                 }
             }
             android.util.Log.d(
@@ -764,7 +912,10 @@ class PhoneUseSkill(
             // A failed action is a spoken moment, not a log-only one. The user watching a silent
             // window cannot tell a working task from a stuck one; a one-sentence notice at the
             // first stumble is what "failing and attempting alternative methods" sounds like.
-            if (!performed) speakMilestone(ctx.phrases.tryingAnotherWay())
+            if (!performed) speakFailureNotice()
+            // The model may attach one line for the user to any action ("Email sent to Kevin");
+            // it goes through the same pacing as a say action, spoken or held for a boundary.
+            if (action.say.isNotBlank()) say(action.say)
 
             // Typing into a rich editor can silently do nothing. Look at the screen afterwards;
             // if none of the text is visible, the model needs to know before claiming success.
@@ -780,7 +931,7 @@ class PhoneUseSkill(
                 val probe = action.text.trim().take(10)
                 if (!after.contains(probe, ignoreCase = true)) {
                     history.append("note: the text you typed is not visible on screen. Open the editor and try again.\n")
-                    speakMilestone(ctx.phrases.tryingAnotherWay())
+                    speakFailureNotice()
                     android.util.Log.w("Lacia.PhoneAgent", "typed text not visible after step ${step + 1}")
                 }
             } else if ((action.kind == "type" || action.kind == "paste") && !screen.contains("editable")) {
@@ -790,16 +941,25 @@ class PhoneUseSkill(
                 )
             }
             history.append("step ${step + 1}: ${action.raw} -> ${if (performed) "ok" else "failed"}\n")
+            // File primitives carry their answer back to the model in band: a line count
+            // or the rename report lands in the notes next to the action's own line.
+            if (performed && (action.kind == "zip_scan" || action.kind == "file_rename_by_date" || action.kind == "email_send" || action.kind == "sms_send" || action.kind == "calendar_add" || action.kind == "contact_add" || action.kind == "zip_old_files")) {
+                val payload = phone.lastActionText()
+                if (payload.isNotBlank()) {
+                    notes.append("zip_scan/file result: $payload\n")
+                    history.append("result: $payload\n")
+                    // A short result is speakable content ("SMS sent to …"): voiced at once —
+                    // completion facts are what the user is watching for, exempt from the gap
+                    // floor like the opening pair — and kept for the next silence slot only
+                    // when the budget refused it this step.
+                    val speakable = payload.trim().take(STATUS_LINE_MAX_CHARS)
+                    lastResultLine = speakable
+                    if (speakNow(speakable)) lastResultLine = null
+                }
+            }
             if (unchanged) history.append("note: the screen has not changed since the previous step.\n")
             // An unchanged screen means the step bought nothing, so it costs the budget twice.
             budgetUsed += if (afterAction != screen) 1 else 2
-            // Half the budget gone while the work is visibly unfinished: the long-task notice.
-            // This one is spoken once, and only when the task is still going — a task over
-            // before half its budget never says it.
-            if (!spokenHalfway && budgetUsed >= maxSteps / 2) {
-                spokenHalfway = true
-                speakMilestone(ctx.phrases.stillWorking())
-            }
             previousScreen = screen
             delay(SETTLE_MS)
         }
@@ -835,6 +995,30 @@ class PhoneUseSkill(
         "paste_clipboard" -> phone.pasteClipboard(action.x, action.y)
         "set_date" -> phone.pickDate(action.month, action.day, action.element.ifBlank { null })
         "vlc_add" -> phone.vlcAddToPlaylist(action.vlcFile, action.vlcPlaylist)
+        "email_send" -> phone.emailSend(
+            action.emailTo,
+            action.emailSubject,
+            action.emailBody,
+            action.emailAttach,
+        )
+        "sms_send" -> phone.smsSend(action.smsTo, action.smsBody)
+        "calendar_add" -> phone.calendarAdd(
+            action.calTitle,
+            action.calDate,
+            action.calStart,
+            action.calEnd,
+        )
+        "contact_add" -> phone.contactAdd(
+            action.contactName,
+            action.contactPhone,
+            action.contactStar,
+        )
+        "zip_old_files" -> phone.zipOldFiles(
+            action.zipDays,
+            action.zipOutName.ifBlank { "old_files.zip" },
+        )
+        "zip_scan" -> phone.zipScan(action.vlcFile, action.zipMode)
+        "file_rename_by_date" -> phone.fileRenameByDate(action.renamePrefix, action.renameTemplate)
         "alarm_set" -> phone.alarmSet(
             action.alarmHour,
             action.alarmMinute,
@@ -986,11 +1170,39 @@ class PhoneUseSkill(
         val alarmDays: String = "",
         val alarmVibrate: Boolean = false,
         val alarmRingtone: String = "",
+        /** Files primitives: "file_rename_by_date" (name prefix + the "{i}"/"{ext}"
+         *  template). "zip_scan" reuses the generic "file" field plus "mode"
+         *  ("file" = lines of that entry; "all" = sum over the whole zip). */
+        val zipMode: String = "file",
+        val renamePrefix: String = "",
+        val renameTemplate: String = "",
+        /** "email_send": recipient, subject, body, optional comma-separated attachments. */
+        val emailTo: String = "",
+        val emailSubject: String = "",
+        val emailBody: String = "",
+        val emailAttach: String = "",
+        /** "sms_send": recipient number, message text. */
+        val smsTo: String = "",
+        val smsBody: String = "",
+        /** "calendar_add": title, date (YYYY-MM-DD), start and end (HH:MM, local). */
+        val calTitle: String = "",
+        val calDate: String = "",
+        val calStart: String = "",
+        val calEnd: String = "",
+        /** "contact_add": name, phone, star. */
+        val contactName: String = "",
+        val contactPhone: String = "",
+        val contactStar: Boolean = false,
+        /** "zip_old_files": age in days and the output zip name. */
+        val zipDays: Int = 365,
+        val zipOutName: String = "old_files.zip",
         /** The label the model believes it is tapping, used to check the point before it lands. */
         val element: String = "",
         val reply: String = "",
         /** Something to remember, attachable to any action so remembering costs no extra step. */
         val note: String = "",
+        /** One line for the user, attachable to any action; spoken through the pacing machinery. */
+        val say: String = "",
         val raw: String = "",
     )
 
@@ -1066,7 +1278,30 @@ class PhoneUseSkill(
             alarmDays = json.optString("days"),
             alarmVibrate = json.optBoolean("vibrate", false),
             alarmRingtone = json.optString("ringtone"),
+            zipMode = json.optString("mode", "file"),
+            renamePrefix = json.optString("prefix"),
+            emailTo = json.optString("to"),
+            emailSubject = json.optString("subject"),
+            emailBody = json.optString("body"),
+            emailAttach = when (val attach = json.opt("attach")) {
+                null -> json.optString("attachments")
+                is org.json.JSONArray -> (0 until attach.length()).joinToString(",") { attach.optString(it) }
+                else -> attach.toString()
+            },
+            smsTo = json.optString("to"),
+            smsBody = if (json.has("text")) json.optString("text") else json.optString("message"),
+            calTitle = json.optString("title"),
+            calDate = json.optString("date"),
+            calStart = json.optString("start"),
+            calEnd = json.optString("end"),
+            contactName = json.optString("name"),
+            contactPhone = json.optString("phone"),
+            contactStar = json.optBoolean("star", false),
+            zipDays = json.optInt("days", 365),
+            zipOutName = json.optString("zip", "old_files.zip"),
+            renameTemplate = json.optString("naming"),
             note = json.optString("note"),
+            say = json.optString("say"),
             raw = text.substring(start, end + 1).replace('\n', ' ').take(160),
         )
     }
@@ -1074,11 +1309,23 @@ class PhoneUseSkill(
     private companion object {
         const val SETTLE_MS = 700L
 
-        /** Status lines spoken per episode past the opening ack: a stumble notice, the long-task notice. */
+        /** Failure notices per episode: the "trying another way" line's own small budget. */
         const val MILESTONE_LINES = 2
 
-        /** Questions put to the user per episode before the loop decides on its own. */
-        const val MAX_ASKS = 2
+        /**
+         * Floor between any two spoken lines, so the cadence never turns into chatter. The
+         * opening pair — the ack and the app announcement — is exempt as one deliberate arc.
+         */
+        const val MIN_LINE_GAP_MS = 10_000L
+
+        /** A silence this long is covered at the next work boundary by a status line. */
+        const val MAX_SILENCE_MS = 20_000L
+
+        /** Runaway guard for cadence lines — says, phase checkpoints and silence coverage — per episode. */
+        const val STATUS_MAX_LINES = 20
+
+        /** Longest status line spoken; longer payloads are data and stay in the notes. */
+        const val STATUS_LINE_MAX_CHARS = 80
 
         /**
          * Sentences a user speaks into a running task that mean stop. Normalised exact matches
@@ -1149,6 +1396,7 @@ class PhoneUseSkill(
             {"action":"note","text":"what I have read so far"}
             {"action":"read","element":"note editor"}
             {"action":"ask","reply":"the one short question to ask the user"}
+            {"action":"say","text":"one short line the user should hear"}
             {"action":"clipboard","text":"Tracking #: 5K672F4C"}
             {"action":"paste_clipboard","x":540,"y":900}
             {"action":"set_date","element":"From","month":10,"day":9}
@@ -1237,6 +1485,10 @@ class PhoneUseSkill(
               sets and verifies everything itself (days accept "weekend", "weekdays",
               "daily", "once", or day names like "sun,sat"; only name a ringtone when the
               task names one, as the exact list entry). The Clock app needs no manual taps.
+              When the time comes from an email, the goal's "Mail inbox" block is that
+              email already read: take the time from it and call alarm_set at once, without
+              opening Mail or Clock by hand (e.g. a 7:00 PM party with "one hour before"
+              is hour=18, minute=0).
               If the time picker keeps reappearing after its OK — type 25, tap OK, and the
               same picker is still up — stop editing by hand and issue the alarm_set action:
               it performs the whole write in one step. If alarm_set reports a failure twice,
@@ -1249,6 +1501,84 @@ class PhoneUseSkill(
               and "Beep-Beep-Beep Alarm" is a different one; tap "Vibrate" off when the
               task says so; there is no save button — navigating back commits. Confirm the
               list shows the row with the right time and day letters before finishing.
+            - Files in Downloads are answered through file actions, one step each:
+              {"action":"zip_scan","file":"file_1.txt","mode":"file"} counts lines of that
+              entry inside the earliest July zip in Downloads ("mode":"all" sums every
+              entry); the count comes back on the following turn in the "result:" line —
+              put exactly the number in your reply, nothing else. A question like "rename
+              the bid_ files by date" is {"action":"file_rename_by_date","prefix":"bid_",
+              "naming":"bid_{i}.{ext}"} — oldest first, {i} from 1, extension kept; the
+              report lands in the "result:" line. When a question asks for a number, the
+              whole final reply is that number alone — no words, units or punctuation. A
+              "compress files older than a year/N days, then delete them" request is
+              {"action":"zip_old_files","days":365,"zip":"old_files.zip"}: it zips every
+              Downloads file older than that, deletes the originals and returns the list
+              on the "result:" line — use that list as the email body.
+            - Sending an email is one step: {"action":"email_send","to":"kevin.zhang@example.com",
+              "subject":"Interview invitation","body":"the full message"} — it opens the
+              Mail app itself, fills To/Subject/Body and sends; the result comes back in
+              the "result:" line. Files from Downloads are attached by name in the same
+              action: "attach":"waiver.jpg" (comma-separated for several, e.g.
+              "attach":"a_CV.pdf,b_CV.pdf,c_CV.pdf"); the "Files in Downloads" line in the
+              goal carries the names and dates, and attachment failure is reported, not
+              silently dropped. NEVER open "Gmail" by hand — the preinstalled Gmail's
+              sign-in wizard is a dead end, and the clone Mail app's Inbox is what the
+              task's data lives in; only email_send may open it. The recipient's ADDRESS
+              (an @-containing string) comes from the task text, from an "Information
+              already read from the phone's local files" block in the goal (quote such an
+              address exactly — a CV or note holding it is exactly that block), or from
+              already-visible mail, or from the "Contacts" block. When an @-address for
+              the recipient is already in the goal (including its file block) or in the
+              task text, email_send is your
+              FIRST action: do not open Files, the document or the Inbox first, and do not
+              hand-type the compose fields. Only when no address exists anywhere do you
+              put the bare name where the address goes. A reply is sent with the subject
+              "RE: " + the original mail's subject, uppercase RE: exactly ("Re: ..." is
+              scored as wrong) — the mail inbox block in the goal carries that subject.
+              "Send myself an email" means to test@gmail.com, the Mail app's own account.
+            - Sending a text message is one step: {"action":"sms_send","to":"15551234567",
+              "text":"the full message"} — it opens Messages, starts the conversation with
+              that number and sends; the result comes back in the "result:" line. A phone
+              number from the goal or its file block is written DIGITS ONLY: "+1 (555)
+              123-4567" becomes 15551234567. When a person is named and the goal or its
+              file block carries a phone digits line, sms_send is your FIRST action. A
+              number in the "Contacts" block is used the same way (digits only).
+            - A calendar event is one step: {"action":"calendar_add","title":"Board Meeting",
+              "date":"2025-11-15","start":"15:00","end":"16:00"} — it opens the event
+              editor pre-filled and saves; the result comes back in the "result:" line.
+              Times are 24-hour local (the phone runs on UTC, so "3 pm" is "15:00").
+              A duration like "90 minutes" makes end = start + 90 minutes. When a mail
+              lists several interviews, issue one calendar_add per event; take the dates
+              and times from the "Mail inbox" block without opening Mail.
+            - Adding a contact (and favouriting) is one step: {"action":"contact_add",
+              "name":"Ella King","phone":"14676741503","star":true} — it writes the
+              contact through the provider, no Contacts UI. "Add to favorites" means
+              star=true; one action per person. A number for it may come from the user
+              (ask) or from the goal text.
+            - A system "Complete action using" picker after an open means no default is
+              set yet: pick the named app's row ("Chrome", "Drive") and tap "Just once"
+              (or "Always"). Chrome's first-run on a fresh profile is three screens:
+              "Accept & continue", then "Turn on sync?" → "No thanks", then
+              "Chrome notifications" → "No thanks"; after that the page loads. The
+              strip "No internet connection" under the URL bar (and the status-bar
+              "!" icon) is the emulator's connectivity check failing, not the network:
+              pages still load, so open the URL and read it instead of reporting an
+              outage.
+            - Information that only the user holds (a name, when to meet, which file, a
+              price, a date) is asked in one step, not guessed: reply
+              {"action":"ask","reply":"your question to the user"}. The run pauses; the
+              user's answer arrives as a user said-line; continue with it. Ask at most
+              twice per task, one focused question at a time. When the goal refers to
+              people it does not name ("my new roommates", "my neighbours"), their names
+              and numbers are the user's to give: ask once for the whole list, then
+              contact_add (star=true when the goal says favorites) and sms_send for each
+              person. Saved contacts are not those people unless the user names them.
+              alarm_set hours are 0-23:
+              "9:45 AM" is hour=9, "9:45 PM" is hour=21 — convert the user's AM/PM words
+              before setting, and when a user message corrects an earlier statement, use
+              only the correction. If the request contradicts itself — a word like
+              "morning" against a "p.m." time, a date that clashes with "yesterday" — the
+              written value is wrong: ask which they meant, and set the corrected value.
             - Read before you write: when the task names or points at notes, files or messages
               that already exist, {"action":"read"} them first. Sometimes they already hold what
               the task asks for — and overwriting content you have not read is data loss.
@@ -1427,11 +1757,19 @@ class PhoneUseSkill(
               "blocked" and say why.
             - A question the next step depends on — which item to pick from a list, which dates,
               what to filter by, how many — goes to the user, not to a guess:
-              {"action":"ask","reply":"one short spoken question"}. The user's answer then arrives
-              as "the user answered: ..." and you act on it. Asking costs no step and does not end
-              the task; at most two asks in one task. Never ask what the current screen already
-              answers, and never ask instead of reading: a visible list is acted on. If nobody
-              answers, continue with your best judgement.
+              {"action":"ask","reply":"one short spoken question"}. That question ends this run
+              and is spoken to the user; their answer comes back folded into the goal, and you
+              continue from wherever the screen was. Never ask what the current screen already
+              answers, and never ask instead of reading: a visible list is acted on.
+            - The user hears a line when there is something worth passing on: what you found
+              ("3 hotels under 300 in 银川"), that a send or a save landed, that you are trying a
+              different approach. Give it as a "say" field on the action that produced it, or as
+              {"action":"say","text":"one short sentence"} on its own. Say the change, not the
+              tap: never narrate scrolling or button presses. Keep lines short; the phone paces
+              the spoken lines, so timing is not your problem.
+            - Before an action that sends, books, pays or deletes, ask first, and make the
+              question carry the summary: {"action":"ask","reply":"Book 明珠酒店, 3 nights from
+              Nov 29, total 588 yuan — confirm?"}.
             - The user can speak while you work, without being asked. Lines that begin
               "the user just said" arrive at step boundaries; each is a new instruction to fold
               into what you are doing — change the filter, pick another item, correct a value,

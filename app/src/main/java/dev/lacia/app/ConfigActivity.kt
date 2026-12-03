@@ -2,6 +2,7 @@ package dev.lacia.app
 
 import android.Manifest
 import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
+import dev.lacia.app.LaciaLocale
 import dev.lacia.app.onboarding.OnboardingStore
 import dev.lacia.app.voice.AssistSetup
 import dev.lacia.app.wake.WakeWordService
@@ -62,6 +64,10 @@ class ConfigActivity : ComponentActivity() {
             notice(getString(R.string.config_wake_needs_mic))
         }
         updateViews()
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LaciaLocale.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

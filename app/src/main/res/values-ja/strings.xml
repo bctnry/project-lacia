@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Japanese, for the 日本語 entry of the onboarding language screen (values-ja). Coverage follows
+    values-zh-rCN/strings.xml.
+-->
+<resources>
+    <string name="settings_title">言語モデル</string>
+    <string name="settings_provider">モデルが動く場所</string>
+    <string name="settings_provider_ollama_cloud">ollama.com の Ollama クラウド（API キーが必要）</string>
+    <string name="settings_provider_ollama_local">自分のマシンで動かす Ollama（キー不要）</string>
+    <string name="settings_provider_openai">OpenAI、または同じインターフェースのサービス</string>
+    <string name="settings_base_url">アドレス。空欄なら選択した項目の既定アドレスを使います。</string>
+    <string name="settings_base_url_hint">プロバイダーの既定アドレス</string>
+    <string name="settings_model">モデル名</string>
+    <string name="settings_api_key">API キー（選択した項目が必要な場合のみ）</string>
+    <string name="settings_api_key_hint">不要なら空欄</string>
+    <string name="settings_save">保存して使用</string>
+    <string name="settings_test">この値でテスト</string>
+    <string name="settings_reset">ビルド時の値に戻す</string>
+
+    <string name="wake_onboarding_title">常時待ち受け</string>
+    <string name="wake_onboarding_body">ウェイクワードを有効にすると、アプリの動作中はマイクが開いたままになります。そのために Android は常設の通知を要求し、電池も継続的に消費します。処理はすべてこの端末上で行われ、音声も文字も端末の外に出ず、アカウントも不要です。</string>
+    <string name="wake_onboarding_phrase_label">フレーズ</string>
+    <string name="wake_phrase_value">「lacia」または「hey lacia」</string>
+    <string name="wake_onboarding_phrase_note">内蔵フレーズは「lacia」を聴き分ける 20 KB のニューラルネットワークで、ほとんど電池を使いません。「レイシーア（LAY-see-uh）」と、最初の音節にアクセントを置きます。\n\n自分のフレーズを登録することもできます。この端末が認識できる言語ならどの言語でも構いません。そのモードは小さなネットワークの代わりに、短い発話ごとに音声認識器を動かすため、誰かが話したとき約 1 秒の処理時間がかかり、待機中も 240 MB の音声モデルを載せておく必要があります。</string>
+    <string name="wake_enroll_button">自分のフレーズを使う（3 回録音します）</string>
+    <string name="wake_reset_button">内蔵フレーズに戻す</string>
+    <string name="wake_enroll_loading">音声モデルを読み込んでいます。初回は 10 秒ほどかかります。</string>
+    <string name="wake_enroll_speak">フレーズを 3 回、間をあけて言ってください。</string>
+    <string name="wake_enroll_progress">聞いています… %1$d／3 を録音しました。</string>
+    <string name="wake_enroll_heard">認識器が聞いた内容：\n%1$s</string>
+    <string name="wake_enroll_saved">保存しました。「%1$s」を待ち受けます。\n\n発音が近ければ単語が違っても構いません（「martin」が「marvin」と聞こえるなど）。フレーズの後ろに別の単語が付いても構いません。発音がまったく違う単語には一致しません。</string>
+    <string name="wake_enroll_single_unit">「%1$s」は単一の単語なので、完全に一致しなければなりません。二語以上のフレーズのほうが確実です。</string>
+    <string name="wake_enroll_self_test">各録音は他の 2 件とも照合しました：%1$d／%2$d 件が一致。</string>
+    <string name="wake_enroll_failed">何も認識できませんでした。静かな場所に移動し、マイクがあなたの声に届いているか確かめて、もう一度お試しください。</string>
+    <string name="wake_enroll_failed_short">録音が短すぎて認識できませんでした。フレーズを通して言って、もう一度。</string>
+    <string name="wake_enroll_stopped">登録を取り消しました。</string>
+    <string name="wake_sensitivity_label">目覚めの確からしさ</string>
+    <string name="wake_sensitivity_strict">厳しい — 誤検知ゼロを測定済み。腕の届く距離</string>
+    <string name="wake_sensitivity_balanced">標準 — 1 時間の発話あたり誤検知 1 回未満</string>
+    <string name="wake_sensitivity_far">遠距離 — 1 時間あたり約 2 回。車の向こう側でも</string>
+    <string name="wake_sensitivity_note">これらの数値は、モデルが聴いたことのない 2.9 時間の音声で測りました。テレビで起きたら一段「厳しい」へ、部屋の反対側から呼んでも起きないなら一段「遠距離」へ。</string>
+    <string name="voice_title">だれの声に従うか</string>
+    <string name="voice_body">既定では、届いたどの声にも従います。一人で使うには正しく、共用の端末には不向きです。3 つの録音から話者の声紋をアプリの非公開領域に保存し、別の声のコマンドは拒否します。判定はコマンド全体の長さで行われます。それが話者モデルが信頼できる唯一の長さで、似せた発声やあなたの録音でも通過します。</string>
+    <string name="voice_enroll_button">自分の声を登録する（3 回録音します）</string>
+    <string name="voice_forget_button">登録した声を忘れる</string>
+    <string name="voice_enroll_speak">何でも構わないので文を 3 回、間をあけて言ってください。普段どおりの声と距離で。</string>
+    <string name="voice_enroll_done">%1$d 件の録音から声紋を登録しました。一致度は %2$.2f で、%3$.2f 未満のコマンドは拒否されます。</string>
+    <string name="voice_enroll_weak">一致度は %1$.2f と低めです。同じ位置でもう一度登録するか、この判定が当てにならないことをご了承ください。</string>
+    <string name="voice_enroll_failed">声を登録できませんでした：%1$s</string>
+    <string name="voice_forgotten">声判定をオフにしました。どの声でもコマンドを発せられます。</string>
+    <string name="voice_status_on">声判定オン。登録済みの声のコマンドのみ実行します。</string>
+    <string name="voice_status_off">声判定オフ。どの声でもコマンドを受け付けます。</string>
+    <string name="wake_onboarding_enable">待ち受けを開始</string>
+    <string name="wake_onboarding_disable">待ち受けを停止</string>
+    <string name="wake_onboarding_started">「%1$s」を待ち受けています。その間、通知が表示されたままになります。</string>
+    <string name="wake_onboarding_stopped">待ち受けを停止しました。</string>
+    <string name="wake_onboarding_permission_denied">待ち受けにはマイクの権限が必要です。</string>
+    <string name="wake_status_on">「%1$s」を待ち受けています。</string>
+    <string name="wake_status_off">待ち受けていません。</string>
+    <string name="wake_needs_microphone">マイクの権限がありません。</string>
+
+    <string name="timer_channel_name">タイマー</string>
+    <string name="phone_control_label">Lacia の画面操作</string>
+    <string name="phone_control_description">依頼された操作のために、他のアプリの画面を読み取り、タップできるようにします。</string>
+    <string name="wake_channel_listening">ウェイクワードを待ち受け中</string>
+    <string name="wake_channel_detected">ウェイクワードを検出</string>
+    <string name="wake_channel_problem">ウェイクワードの問題</string>
+    <string name="wake_listening_title">Lacia が待ち受け中</string>
+    <string name="wake_listening_text">「%1$s」と言ってください</string>
+    <string name="wake_listening_paused">アシスタントの発話中は一時停止し、その後再開します</string>
+    <string name="wake_detected_title">「%1$s」を検出</string>
+    <string name="wake_detected_text">タップして話す</string>
+    <string name="wake_problem_title">ウェイクワードが停止しました</string>
+
+    <string name="onb_title">初回設定</string>
+    <string name="onb_continue">続ける</string>
+    <string name="onb_back">戻る</string>
+    <string name="onb_return">戻る</string>
+    <string name="onb_retry">再試行</string>
+    <string name="onb_login">ログイン</string>
+    <string name="onb_settings">設定</string>
+    <string name="onb_skip">スキップ</string>
+    <string name="onb_confirm">確認</string>
+    <string name="onb_finish">完了</string>
+    <string name="onb_cd_back">前の画面に戻る</string>
+
+    <string name="onb_language_title">言語を選択：</string>
+    <string name="onb_language_search_hint">検索</string>
+    <string name="onb_cd_search">言語を検索</string>
+
+    <string name="onb_mic_title">音声アシスタントにはマイクの権限が必要です。</string>
+    <string name="onb_mic_aside">（でなければ、何を聞き取るというのでしょう？…）</string>
+    <string name="onb_mic_body">Project Lacia にマイクの使用を許可してください。ウェイクフレーズと、あなたの命令を聞き取ります。あなたが話すまで、録音も送信も一切行われません。また、音声がこの携帯から出ることはありません。</string>
+    <string name="onb_mic_open_settings">権限設定</string>
+
+    <string name="onb_provider_title">サービス提供元を選択：</string>
+    <string name="onb_provider_official">公式 Project Lacia サーバー</string>
+    <string name="onb_provider_selfhosted">セルフホストのサーバー</string>
+    <string name="onb_provider_llm_only">LLM のみ</string>
+    <string name="onb_provider_no_llm">LLM なし</string>
+    <string name="onb_explain_official">すべての処理は公式 Project Lacia サーバーが担います。言語モデルへの要求も含みます。</string>
+    <string name="onb_explain_selfhosted">ルーティングは公式サーバーと同じですが、自分のサーバーのアドレスを入力します。</string>
+    <string name="onb_explain_llm_only">ルーティングも言語モデルへの要求も、すべてこの携帯上で行われます。モデルは自分で設定します。</string>
+    <string name="onb_explain_no_llm">言語モデルなし。基本の音声機能はそのまま使えますが、言語理解を要する複雑な操作は期待できません。</string>
+    <string name="onb_failed">サーバーに接続できませんでした。再試行するか、他の選択肢を選んでください。</string>
+
+    <string name="onb_username">ユーザー名</string>
+    <string name="onb_password">パスワード</string>
+    <string name="onb_server_url">サーバー API アドレス</string>
+    <string name="onb_login_gmail">GMail でログイン</string>
+    <string name="onb_scan_qr">QR コードを読み取る</string>
+
+
+    <!-- SERVER_API_DOC.md: pairing and account registration (setup 1-1a / 1-2a). -->
+    <string name="onb_pairing_code">ペアリングコード</string>
+    <string name="onb_pair_with_code">コードでペアリング</string>
+    <string name="onb_email">メールアドレス</string>
+    <string name="onb_create_account">アカウントを作成</string>
+    <string name="onb_signup_closed_note">このサーバーではサインアップを受け付けていません。既存アカウントでのサインインは可能です。</string>
+    <string name="onb_err_pairing_rejected">コードが無効か、期限切れか、使用済みです。</string>
+    <string name="onb_err_rate_limited">試行が多すぎます。10分待ってからもう一度。</string>
+    <string name="onb_err_signup_closed">このサーバーはサインアップを受け付けていません。コンソール発行のペアリングコードを使うか、運営者に問い合わせてください。</string>
+    <string name="onb_err_email_taken">このメールアドレスは登録済みです。サインインしてください。</string>
+    <string name="onb_err_bad_login">メールアドレスかパスワードが違います。</string>
+    <string name="onb_err_unreachable">サーバーに接続できませんでした。アドレスと回線を確認してください。</string>
+    <string name="onb_err_generic">サーバーが要求を拒否しました。もう一度お試しください。</string>
+
+    <string name="onb_llm_type">LLM API の種類</string>
+    <string name="onb_llm_base_url">LLM ベース URL</string>
+    <string name="onb_llm_base_url_hint">空欄なら種類に応じた既定のアドレス</string>
+    <string name="onb_llm_model">モデル名</string>
+    <string name="onb_llm_api_key">API キー</string>
+    <string-array name="onb_llm_api_types">
+        <item>OpenAI 互換</item>
+        <item>Anthropic</item>
+    </string-array>
+
+    <string name="onb_no_llm_note">言語モデルがなくても Project Lacia は基本的な音声アシスタントとして動きますが、自然言語の理解を要する複雑なタスクは必ずしも成功しません。</string>
+
+    <string name="onb_wake_title">ウェイクフレーズを選択：</string>
+    <string name="onb_wake_builtin">「Hey, Lacia!」</string>
+    <string name="onb_wake_custom">自分のフレーズを入力</string>
+    <string name="onb_register_voice">音声を登録</string>
+    <string name="onb_wake_phrase">フレーズ</string>
+
+    <string name="onb_train_title">携帯を普段置く距離に構えて、ウェイクフレーズを %1$d 回繰り返してください。</string>
+    <string name="onb_train_say">「%1$s」を 3 回、間をあけて言ってください。</string>
+    <string name="onb_train_retry_hint">聞こえませんでした。もう一度。</string>
+    <string name="onb_train_mismatch_hint">「%1$s」と聞こえました。ウェイクフレーズと一致しません。もう一度。</string>
+    <string name="onb_train_done_hint">3 回とも聞こえました。準備ができたら「続ける」を押してください。</string>
+    <string name="onb_verify_title">これであなたの声が聞こえるはずです。遠慮なく声をかけてください！</string>
+    <string name="onb_verify_hint">「%1$s」と一度言ってください。</string>
+    <string name="onb_received">反応あり！</string>
+
+    <string name="onb_phone_title">端末操作を有効にする</string>
+    <string name="onb_phone_body">端末操作は、Lacia がこの携帯をあなたの代わりに操作するための機能です。命令を受けてアプリを開け、画面を読み取り、その中をタップできます。Android はこれをユーザー補助の権限の背後に置いており、システム設定で許可し、いつでも取り消せます。適用はこのアプリだけです。なくてもアシスタントは聞こえ話せますが、あなたの代わりには動けません。</string>
+    <string name="onb_phone_open">端末操作を有効にする</string>
+    <string name="onb_phone_already_on">端末操作はすでに有効です。</string>
+
+    <string name="onb_done_title">これで準備完了！</string>
+    <string name="onb_done_body">設定で Lacia を音声アシスタントに選べば、すぐ使えます！</string>
+    <string name="onb_open_settings_failed">この端末ではアシスタント設定を開けませんでした。</string>
+</resources>

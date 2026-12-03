@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Korean settings strings, matching values-ko/strings.xml.
+-->
+<resources>
+    <string name="config_title">설정</string>
+    <string name="config_status_heading">현재 상태</string>
+    <string name="config_status_language">언어</string>
+    <string name="config_language_not_chosen">선택 안 됨(첫 실행 설정을 아직 실행하지 않음)</string>
+    <string name="config_section_wake">웨이크 워드</string>
+    <string name="config_wake_listen">웨이크 워드 듣기</string>
+    <string name="config_wake_detail">구문, 감도, 목소리 검사</string>
+    <string name="config_wake_summary_off">대기하지 않음</string>
+    <string name="config_wake_summary_on">"%1$s" 기다리는 중</string>
+    <string name="config_section_llm">언어 모델</string>
+    <string name="config_llm_detail">모델, 제공자, 연결</string>
+    <string name="config_section_system">시스템</string>
+    <string name="config_assistant_detail">기본 음성 비서</string>
+    <string name="config_assistant_yes">Lacia가 기본 음성 비서입니다</string>
+    <string name="config_assistant_no">다른 앱이 기본 음성 비서입니다</string>
+    <string name="config_assistant_hint">허용할 수 있는 사람은 본인뿐이며 시스템 설정에서 진행합니다. 여기서 열 수 있습니다.</string>
+    <string name="config_version">버전</string>
+    <string name="config_wake_needs_mic">대기에는 마이크 권한이 필요합니다.</string>
+    <string name="config_wake_stopped">상시 대기를 중지했습니다.</string>
+    <string name="config_wake_started">"%1$s"을(를) 기다리는 중입니다. 그 동안 알림이 계속 표시됩니다.</string>
+    <string name="config_cd_open">열기</string>
+
+    <string name="settings2_status_label">현재 상태</string>
+    <string name="settings2_test_save">테스트 후 저장</string>
+    <string name="settings2_save_untested">테스트 없이 저장</string>
+    <string name="settings2_key_not_needed">선택한 항목에는 키가 필요 없습니다. 키 필드는 흐리게 표시되며 무시됩니다.</string>
+    <string name="settings2_saving">테스트 결과를 기다린 뒤 저장합니다…</string>
+    <string name="settings2_saved">저장했습니다. 이제 %2$s(으)로 %1$s을(를) 사용합니다.</string>
+    <string name="settings2_test_ok">정상 — 서비스 응답: %1$s</string>
+    <string name="settings2_test_empty">서비스는 응답했지만 텍스트를 반환하지 않았습니다.</string>
+    <string name="settings2_test_failed">테스트 실패: %1$s</string>
+    <string name="settings2_cannot_test">테스트할 수 없음: %1$s</string>
+    <string name="settings2_reset_done">빌드 시 내장된 값으로 되돌렸습니다.</string>
+    <string name="settings2_untested_saved">테스트 없이 저장했습니다. 다음 턴부터 사용됩니다.</string>
+
+    <string name="wake_switch_label">웨이크 워드 듣기</string>
+    <string name="wake_section_phrase">구문</string>
+    <string name="wake_section_sensitivity">깨우기 전의 확신도</string>
+    <string name="wake_sensitivity_custom_note">감도는 내장 구문에만 적용됩니다. 사용자 구문은 인식기가 들은 내용으로 비교되므로 조정할 임계값이 없습니다.</string>
+    <string name="wake_section_voice">목소리 검사</string>
+</resources>

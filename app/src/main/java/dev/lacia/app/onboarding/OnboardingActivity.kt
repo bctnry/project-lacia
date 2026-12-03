@@ -2,6 +2,7 @@ package dev.lacia.app.onboarding
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -27,10 +28,14 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import dev.lacia.app.LaciaApplication
 import dev.lacia.app.BuildConfig
+import dev.lacia.app.LaciaLocale
 import dev.lacia.app.R
 import dev.lacia.app.accessibility.PhoneUseService
 import dev.lacia.app.settings.LlmSettings
+import dev.lacia.app.server.DeviceCredentials
 import dev.lacia.app.voice.AssistSetup
+import dev.lacia.core.router.HostedServer
+import dev.lacia.core.router.X25519Math
 import dev.lacia.app.wake.WakeSampleRecorder
 import dev.lacia.app.wake.WakeWordService
 import dev.lacia.app.wake.WakeWordSettings
@@ -58,8 +63,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * The first-run onboarding of PROTOTYPE.svg, wired to what the app already has.
@@ -104,7 +107,6 @@ class OnboardingActivity : ComponentActivity() {
 
     /** The phrase typed on setup 2-1a; every training attempt is judged against it. */
     private var wakePhraseDraft = ""
-    private var providerErrorMode = false
     private var openedAssistantSettings = false
 
     private var listenJob: Job? = null
@@ -130,6 +132,11 @@ class OnboardingActivity : ComponentActivity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        // Resources follow the language chosen on the flow's own first screen (see LaciaLocale).
+        super.attachBaseContext(LaciaLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_onboarding)
@@ -145,18 +152,15 @@ class OnboardingActivity : ComponentActivity() {
             },
         )
 
-        show(
-            when {
-                // Debug affordance: jump straight to one screen for previewing, e.g.
-                //   adb root; am start -n dev.lacia.app/.onboarding.OnboardingActivity \
-                //     --es step PHONE_CONTROL
-                // A release build ignores the extra entirely.
-                BuildConfig.DEBUG -> intent?.getStringExtra(EXTRA_STEP)?.let { wanted ->
-                    Step.entries.firstOrNull { it.name == wanted }
-                } ?: Step.LANGUAGE
-                else -> Step.LANGUAGE
-            },
-        )
+        // Where to enter: an in-flow language switch hands its next step across recreate(),
+        // then the debug-build screen jump applies, then the top of the flow.
+        val entry = recreationEntryStep
+            ?: intent?.getStringExtra(EXTRA_STEP)?.takeIf { BuildConfig.DEBUG }?.let { wanted ->
+                Step.entries.firstOrNull { it.name == wanted }
+            }
+            ?: Step.LANGUAGE
+        recreationEntryStep = null
+        show(entry)
     }
 
     public override fun onResume() {
@@ -221,7 +225,7 @@ class OnboardingActivity : ComponentActivity() {
             // Only fill the address the first time; a value already typed survives a Return.
             Step.SELF_HOSTED_LOGIN -> {
                 val field = view.findViewById<EditText>(R.id.onb_self_url)
-                if (field.text.isNullOrBlank()) field.setText(store.selfHostedUrl.orEmpty())
+                if (field.text.isNullOrBlank()) field.setText(deviceCredentials.serverUrl)
             }
             Step.WAKE_TRAIN -> {
                 resetTrainingUi()
@@ -322,7 +326,12 @@ class OnboardingActivity : ComponentActivity() {
             val language = selectedLanguage ?: return@setOnClickListener
             store.language = language.tag
             store.languageLabel = language.label
-            show(if (hasMicrophone()) Step.PROVIDER else Step.MIC_NOTICE)
+            // The rest of the flow must speak the chosen language immediately — the prototype's
+            // note says the very next screen follows the preference. Resources re-resolve on
+            // recreation, when attachBaseContext applies the freshly stored tag, so hand the
+            // next step across it and rebuild there instead of inflating under the old locale.
+            recreationEntryStep = if (hasMicrophone()) Step.PROVIDER else Step.MIC_NOTICE
+            recreate()
         }
     }
 
@@ -366,19 +375,13 @@ class OnboardingActivity : ComponentActivity() {
                     Provider.NO_LLM -> R.string.onb_explain_no_llm
                 },
             )
-            // The sketch: after a failure, RETRY turns back into CONTINUE when another option
-            // is selected.
-            if (providerErrorMode) {
-                providerErrorMode = false
-                error.isVisible = false
-                continueButton.setText(R.string.onb_continue)
-            }
             setEnabledLooks(continueButton, true)
         }
 
         continueButton.setOnClickListener {
             when (provider) {
-                Provider.OFFICIAL -> checkOfficialProvider(view)
+                // SERVER_API_DOC.md §1: the pairing (or sign-in, or self-registration) screen.
+                Provider.OFFICIAL -> show(Step.OFFICIAL_LOGIN)
                 Provider.SELF_HOSTED -> show(Step.SELF_HOSTED_LOGIN)
                 Provider.LLM_ONLY -> show(Step.LLM_ONLY)
                 Provider.NO_LLM -> {
@@ -390,25 +393,284 @@ class OnboardingActivity : ComponentActivity() {
         }
     }
 
-    private fun bindOfficialLogin(view: View) {
-        view.findViewById<TextView>(R.id.onb_official_back).setOnClickListener { show(Step.PROVIDER) }
-        view.findViewById<Button>(R.id.onb_official_login).setOnClickListener { checkOfficialLogin(view) }
-    }
+    /**
+     * The official (setup 1-1a) and self-hosted (setup 1-2a) screens share one real flow per
+     * SERVER_API_DOC.md: a single-use pairing code from the dashboard, or an account session
+     * that issues the code to itself — sign in, or self-register right here. Once any of the
+     * three pairs, the device credential is stored and the flow moves to the wake phrase.
+     */
+    private fun bindOfficialLogin(view: View) =
+        bindPairScreen(
+            view,
+            step = Step.OFFICIAL_LOGIN,
+            fixedUrl = DeviceCredentials.OFFICIAL_URL,
+            urlField = null,
+            backId = R.id.onb_official_back,
+            codeFieldId = R.id.onb_pair_code,
+            pairButtonId = R.id.onb_pair_with_code,
+            emailFieldId = R.id.onb_official_email,
+            passwordFieldId = R.id.onb_official_password,
+            loginButtonId = R.id.onb_official_login,
+            createButtonId = R.id.onb_official_create,
+            noteId = R.id.onb_official_signup_note,
+            errorId = R.id.onb_official_error,
+            waitId = R.id.onb_official_wait,
+        )
 
-    private fun bindSelfHostedLogin(view: View) {
-        view.findViewById<TextView>(R.id.onb_self_back).setOnClickListener { show(Step.PROVIDER) }
-        val login = view.findViewById<Button>(R.id.onb_self_login)
-        login.setOnClickListener {
-            val url = view.findViewById<EditText>(R.id.onb_self_url)
-                .text?.toString()?.trim().orEmpty()
-            if (url.isEmpty()) {
-                view.findViewById<TextView>(R.id.onb_self_error).isVisible = true
-                login.setText(R.string.onb_retry)
-                return@setOnClickListener
+    private fun bindSelfHostedLogin(view: View) =
+        bindPairScreen(
+            view,
+            step = Step.SELF_HOSTED_LOGIN,
+            fixedUrl = null,
+            urlField = view.findViewById(R.id.onb_self_url),
+            backId = R.id.onb_self_back,
+            codeFieldId = R.id.onb_pair_code,
+            pairButtonId = R.id.onb_pair_with_code,
+            emailFieldId = R.id.onb_self_email,
+            passwordFieldId = R.id.onb_self_password,
+            loginButtonId = R.id.onb_self_login,
+            createButtonId = R.id.onb_self_create,
+            noteId = R.id.onb_self_signup_note,
+            errorId = R.id.onb_self_error,
+            waitId = R.id.onb_self_wait,
+        )
+
+    private fun bindPairScreen(
+        view: View,
+        step: Step,
+        fixedUrl: String?,
+        urlField: EditText?,
+        backId: Int,
+        codeFieldId: Int,
+        pairButtonId: Int,
+        emailFieldId: Int,
+        passwordFieldId: Int,
+        loginButtonId: Int,
+        createButtonId: Int,
+        noteId: Int,
+        errorId: Int,
+        waitId: Int,
+    ) {
+        view.findViewById<TextView>(backId).setOnClickListener { show(Step.PROVIDER) }
+
+        val codeField = view.findViewById<EditText>(codeFieldId)
+        val pairButton = view.findViewById<Button>(pairButtonId)
+        val emailField = view.findViewById<EditText>(emailFieldId)
+        val passwordField = view.findViewById<EditText>(passwordFieldId)
+        val loginButton = view.findViewById<Button>(loginButtonId)
+        val createButton = view.findViewById<Button>(createButtonId)
+
+        setEnabledLooks(loginButton, false)
+        setEnabledLooks(createButton, false)
+        codeField.doAfterTextChanged { text -> setEnabledLooks(pairButton, !text.isNullOrEmpty()) }
+        emailField.doAfterTextChanged {
+            accountFieldsChanged(emailField, passwordField, loginButton, createButton, step)
+        }
+        passwordField.doAfterTextChanged {
+            accountFieldsChanged(emailField, passwordField, loginButton, createButton, step)
+        }
+
+        // The create-account button is only worth enabling when the deployment accepts sign-ups;
+        // /v1/dashboard/signup-info is public and free, and a failed probe simply leaves the
+        // decision to the chain below. A self-hosted screen's address can change after binding,
+        // so the probe re-runs — gently — whenever the URL field settles on a new value.
+        var probedUrl: String? = fixedUrl
+        var probeJob: kotlinx.coroutines.Job? = null
+        if (fixedUrl != null && urlField == null) {
+            probeJob = lifecycleScope.launch {
+                val info = runCatching {
+                    withContext(Dispatchers.IO) { HostedServer(fixedUrl).signupInfo() }
+                }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    signUpOpenByPairScreen[step] = info == null || info.signUpOpen
+                    view.findViewById<TextView>(noteId).isVisible =
+                        info != null && !info.signUpOpen
+                    accountFieldsChanged(emailField, passwordField, loginButton, createButton, step)
+                }
             }
-            checkSelfHosted(view, url)
+        } else {
+            signUpOpenByPairScreen[step] = true
+        }
+
+        fun serverUrl(): String = urlOf(fixedUrl, urlField)
+
+        urlField?.doAfterTextChanged { text ->
+            val url = text?.toString()?.trim().orEmpty()
+            if (url == probedUrl) return@doAfterTextChanged
+            probedUrl = url
+            // An edited address invalidates the probed state: optimistic again until re-probed.
+            signUpOpenByPairScreen[step] = true
+            view.findViewById<TextView>(noteId).isVisible = false
+            accountFieldsChanged(emailField, passwordField, loginButton, createButton, step)
+            probeJob?.cancel()
+            probeJob = lifecycleScope.launch {
+                kotlinx.coroutines.delay(800)
+                val info = runCatching {
+                    withContext(Dispatchers.IO) { HostedServer(url).signupInfo() }
+                }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (url != probedUrl) return@withContext
+                    signUpOpenByPairScreen[step] = info == null || info.signUpOpen
+                    view.findViewById<TextView>(noteId).isVisible =
+                        info != null && !info.signUpOpen
+                    accountFieldsChanged(emailField, passwordField, loginButton, createButton, step)
+                }
+            }
+        }
+
+        pairButton.setOnClickListener {
+            runPairing(
+                view, step, pairButton, loginButton, createButton, codeField,
+                emailField, passwordField, errorId, waitId, serverUrl(),
+                PairVia.Code(codeField.text?.toString()?.trim().orEmpty()),
+            )
+        }
+        loginButton.setOnClickListener {
+            runPairing(
+                view, step, pairButton, loginButton, createButton, codeField,
+                emailField, passwordField, errorId, waitId, serverUrl(),
+                PairVia.Login(emailField.text?.toString()?.trim().orEmpty(), passwordField.text?.toString().orEmpty()),
+            )
+        }
+        createButton.setOnClickListener {
+            runPairing(
+                view, step, pairButton, loginButton, createButton, codeField,
+                emailField, passwordField, errorId, waitId, serverUrl(),
+                PairVia.Create(emailField.text?.toString()?.trim().orEmpty(), passwordField.text?.toString().orEmpty()),
+            )
         }
     }
+
+    private fun accountFieldsChanged(
+        emailField: EditText,
+        passwordField: EditText,
+        loginButton: Button,
+        createButton: Button,
+        step: Step,
+    ) {
+        val ready = emailField.text?.isNotBlank() == true && passwordField.text?.isNotBlank() == true
+        setEnabledLooks(loginButton, ready)
+        setEnabledLooks(createButton, ready && (signUpOpenByPairScreen[step] ?: true))
+    }
+
+    /** Per-screen sign-up state, probed when the screen was bound (signup-info is public). */
+    private val signUpOpenByPairScreen = HashMap<Step, Boolean>()
+
+    private fun urlOf(fixedUrl: String?, urlField: EditText?): String =
+        fixedUrl ?: urlField?.text?.toString()?.trim().orEmpty()
+
+    /** The three ways into a paired device: a dashboard code, a sign-in, or a fresh account. */
+    private sealed interface PairVia {
+        data class Code(val code: String) : PairVia
+        data class Login(val email: String, val password: String) : PairVia
+        data class Create(val email: String, val password: String) : PairVia
+    }
+
+    private data class PairSuccess(
+        val deviceId: Long,
+        val deviceToken: String,
+        val layerAPublicRaw: ByteArray?,
+        val email: String,
+    )
+
+    private val deviceCredentials by lazy { dev.lacia.app.server.DeviceCredentials(this) }
+
+    private fun runPairing(
+        view: View,
+        step: Step,
+        pairButton: Button,
+        loginButton: Button,
+        createButton: Button,
+        codeField: EditText,
+        emailField: EditText,
+        passwordField: EditText,
+        errorId: Int,
+        waitId: Int,
+        serverUrl: String,
+        via: PairVia,
+    ) {
+        val buttons = listOf(pairButton, loginButton, createButton)
+        checkJob?.cancel()
+        view.findViewById<ProgressBar>(waitId).isVisible = true
+        buttons.forEach { it.isEnabled = false; it.alpha = 0.45f }
+        view.findViewById<TextView>(errorId).isVisible = false
+
+        val deviceName = android.os.Build.MODEL?.ifBlank { null }?.take(64) ?: "Android device"
+
+        checkJob = lifecycleScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    val server = HostedServer(serverUrl)
+                    val grant = when (via) {
+                        is PairVia.Code -> server.pair(via.code, deviceName, deviceCredentials.ensureLayerBKeyPair())
+                        is PairVia.Login -> accountChain(server, deviceName, server.login(via.email, via.password))
+                        is PairVia.Create -> accountChain(server, deviceName, server.signup(via.email, via.password))
+                    }
+                    PairSuccess(
+                        deviceId = grant.deviceId,
+                        deviceToken = grant.deviceToken,
+                        layerAPublicRaw = grant.layerAPublicRaw,
+                        email = (via as? PairVia.Login)?.email ?: (via as? PairVia.Create)?.email.orEmpty(),
+                    )
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                view.findViewById<ProgressBar>(waitId).isVisible = false
+                outcome.fold(
+                    onSuccess = { success ->
+                        deviceCredentials.save(
+                            serverUrl,
+                            success.deviceId,
+                            success.deviceToken,
+                            deviceName,
+                            success.email,
+                            success.layerAPublicRaw?.let(X25519Math::base64Url).orEmpty(),
+                        )
+                        show(Step.WAKE_SELECT)
+                    },
+                    onFailure = { failure ->
+                        // Re-open the form for a corrected attempt; the screen stays put.
+                        buttons.forEach { button -> setEnabledLooks(button, true) }
+                        setEnabledLooks(pairButton, codeField.text.isNotBlank())
+                        accountFieldsChanged(emailField, passwordField, loginButton, createButton, step)
+                        val errorText = view.findViewById<TextView>(errorId)
+                        errorText.text = pairingErrorMessage(failure)
+                        errorText.isVisible = true
+                    },
+                )
+            }
+        }
+    }
+
+    /** The doc's error classes, in the UI's own words; transport failures get the address line. */
+    private fun pairingErrorMessage(failure: Throwable): String = when (failure) {
+        is HostedServer.HostedServerException -> when (failure.errorClass) {
+            "pairingRejected" -> getString(R.string.onb_err_pairing_rejected)
+            "rateLimited" -> getString(R.string.onb_err_rate_limited)
+            "signupClosed" -> getString(R.string.onb_err_signup_closed)
+            "emailTaken" -> getString(R.string.onb_err_email_taken)
+            "auth" -> getString(R.string.onb_err_bad_login)
+            else -> getString(R.string.onb_err_generic)
+        }
+        is java.io.IOException -> getString(R.string.onb_err_unreachable)
+        else -> getString(R.string.onb_err_generic)
+    }
+
+    /**
+     * The self-service chain for the account surfaces (SERVER_API_DOC.md §1, dashboard path):
+     * the session the signup or login created issues this device its own single-use pairing
+     * code, and the usual pairing POST turns it into the device token.
+     */
+    private fun accountChain(
+        server: HostedServer,
+        deviceName: String,
+        session: HostedServer.AccountSession,
+    ): HostedServer.PairingResult {
+        val code = server.issuePairingCode(session.sessionCookie)
+        return server.pair(code, deviceName, deviceCredentials.ensureLayerBKeyPair())
+    }
+
 
     private fun bindLlmOnly(view: View) {
         view.findViewById<TextView>(R.id.onb_llm_back).setOnClickListener { show(Step.PROVIDER) }
@@ -552,87 +814,6 @@ class OnboardingActivity : ComponentActivity() {
     }
 
     // ------------------------------------------------------------- provider checks
-
-    /**
-     * The sketch's reachability check for the official server, on the provider screen itself.
-     * Nothing answers at an official address yet, so this lands in the failure state of setup
-     * 1-1b after the sketch's waiting moment.
-     */
-    private fun checkOfficialProvider(view: View) {
-        val wait = view.findViewById<ProgressBar>(R.id.onb_provider_wait)
-        val button = view.findViewById<Button>(R.id.onb_provider_continue)
-        val error = view.findViewById<TextView>(R.id.onb_provider_error)
-        checkJob?.cancel()
-        wait.isVisible = true
-        button.isEnabled = false
-        button.alpha = 0.45f
-
-        checkJob = lifecycleScope.launch {
-            delay(WAIT_FOR_FEEL_MS)
-            wait.isVisible = false
-            button.setText(R.string.onb_retry)
-            button.isEnabled = true
-            button.alpha = 1f
-            error.isVisible = true
-            providerErrorMode = true
-        }
-    }
-
-    /** The same check from the official server's login form (setup 1-1a). */
-    private fun checkOfficialLogin(view: View) {
-        val wait = view.findViewById<ProgressBar>(R.id.onb_official_wait)
-        val button = view.findViewById<Button>(R.id.onb_official_login)
-        val error = view.findViewById<TextView>(R.id.onb_official_error)
-        checkJob?.cancel()
-        wait.isVisible = true
-        button.isEnabled = false
-        button.alpha = 0.45f
-
-        checkJob = lifecycleScope.launch {
-            delay(WAIT_FOR_FEEL_MS)
-            wait.isVisible = false
-            button.setText(R.string.onb_retry)
-            button.isEnabled = true
-            button.alpha = 1f
-            error.isVisible = true
-        }
-    }
-
-    /** Self-hosted server: one plain HTTP round trip of the typed address. */
-    private fun checkSelfHosted(view: View, url: String) {
-        val button = view.findViewById<Button>(R.id.onb_self_login)
-        checkJob?.cancel()
-        view.findViewById<ProgressBar>(R.id.onb_self_wait).isVisible = true
-        button.isEnabled = false
-        button.alpha = 0.45f
-
-        checkJob = lifecycleScope.launch {
-            val reachable = withContext(Dispatchers.IO) { probeReachable(url) }
-            view.findViewById<ProgressBar>(R.id.onb_self_wait).isVisible = false
-            button.isEnabled = true
-            button.alpha = 1f
-            if (reachable) {
-                store.selfHostedUrl = url
-                show(Step.WAKE_SELECT)
-            } else {
-                view.findViewById<TextView>(R.id.onb_self_error).isVisible = true
-                button.setText(R.string.onb_retry)
-            }
-        }
-    }
-
-    /** Any response at all (even 404) proves something answers at the address. */
-    private fun probeReachable(urlText: String): Boolean = runCatching {
-        val connection = URL(urlText).openConnection() as HttpURLConnection
-        connection.connectTimeout = PROBE_TIMEOUT_MS
-        connection.readTimeout = PROBE_TIMEOUT_MS
-        connection.requestMethod = "GET"
-        try {
-            connection.responseCode > 0
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrDefault(false)
 
     // ------------------------------------------------------------- LLM configuration
 
@@ -991,17 +1172,22 @@ class OnboardingActivity : ComponentActivity() {
     private companion object {
         const val ATTEMPTS = 3
         const val ATTEMPT_TIMEOUT_MS = 20_000L
-        const val PROBE_TIMEOUT_MS = 20_000
-        const val WAIT_FOR_FEEL_MS = 800L
         const val TYPE_OPENAI_LIKE = 0
         const val TYPE_ANTHROPIC = 1
         const val ANTHROPIC_PRESET = "https://api.anthropic.com/v1"
         const val PENDING_DOTS = "···"
         const val OK_TEXT = "OK"
         const val RECEIVED_TEXT = "received!"
+        const val PROBE_TIMEOUT_MS = 20_000
 
         /** Debug-build screen jump for previews; see onCreate. */
         const val EXTRA_STEP = "step"
+
+        /**
+         * The step to enter after the in-flow language switch; survives the recreate that
+         * applies the choice, and is cleared on use. An instance field would not survive it.
+         */
+        var recreationEntryStep: Step? = null
 
         val LAYOUTS = mapOf(
             Step.LANGUAGE to R.layout.onboard_language,

@@ -11,6 +11,12 @@ android {
         minSdk = 27
     }
 
+    // The responsiveness suite drives the real loop in a JVM test; android.util.Log is a stub
+    // there, so return defaults instead of throwing.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -31,4 +37,9 @@ dependencies {
     testImplementation(libs.junit)
     // Real org.json on the test classpath: android.jar only carries a stub that throws.
     testImplementation(libs.org.json)
+    // runTest's virtual clock skips the loop's settle delays; the suite measures a simulated
+    // wall clock of its own.
+    testImplementation(libs.kotlinx.coroutines.test)
+    // The production speech chokepoint, so the suite checks the same recording path the app uses.
+    testImplementation(project(":core:tts"))
 }

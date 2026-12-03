@@ -1,5 +1,6 @@
 package dev.lacia.app
 
+import android.content.Context
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
@@ -11,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import dev.lacia.app.settings.LlmSettings
+import dev.lacia.app.LaciaLocale
 import dev.lacia.app.settings.LlmSettingsStore
 import dev.lacia.core.router.ChatMessage
 import dev.lacia.core.router.LlmConfig
@@ -53,6 +55,10 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var saveButton: Button
 
     private var testJob: Job? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LaciaLocale.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

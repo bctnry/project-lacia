@@ -9,6 +9,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import dev.lacia.app.LaciaLocale
 import dev.lacia.app.MainActivity
 import dev.lacia.app.R
 import dev.lacia.core.tts.PlatformSynthesizer
@@ -63,16 +64,19 @@ class TimerReceiver : BroadcastReceiver() {
     }
 
     private fun postNotification(context: Context, announcement: String) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL,
-                    context.getString(R.string.timer_channel_name),
-                    NotificationManager.IMPORTANCE_HIGH,
-                ),
-            )
-        }
+        // The channel name is user-visible in the system notification settings, so resolve it
+        // under the chosen UI language like the activities do. Re-creating an existing channel
+        // is deliberately not guarded: since Android 9 the platform applies name changes, which
+        // is what lets this channel follow the UI language too (API 27 ignores renames).
+        val localized = LaciaLocale.wrap(context)
+        val manager = localized.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL,
+                localized.getString(R.string.timer_channel_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ),
+        )
 
         val open = PendingIntent.getActivity(
             context,

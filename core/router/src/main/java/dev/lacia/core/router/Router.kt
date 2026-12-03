@@ -338,7 +338,13 @@ class Router(
                 // must be handed to the tool that can.
                 "You cannot see or change the phone's screen. Any request to operate the phone — " +
                 "turn a setting on or off, open an app, create or edit a note, tap or type — must " +
-                "go to the phone_use tool with the user's request. Never say such a task is done."
+                "go to the phone_use tool with the user's request. Never say such a task is done. " +
+                "Requests about alarm clocks, timers, messages, mails, files, photos, maps, " +
+                "playlists, calendar events, contacts, browsing or purchases are phone work: " +
+                "hand them to phone_use whole, even when details are missing. " +
+                "The phone agent asks the user itself when something is missing; you must neither " +
+                "ask follow-up questions nor answer from knowledge. Only a pure question about " +
+                "the world outside the request — weather, a general fact — is an answer."
     }
 }
 

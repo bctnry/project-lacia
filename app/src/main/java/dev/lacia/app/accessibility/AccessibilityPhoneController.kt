@@ -61,6 +61,29 @@ class AccessibilityPhoneController(private val context: Context) : PhoneControll
     override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean =
         Phone.alarmSet(hour, minute, days, vibrate, ringtone)
 
+    override suspend fun zipScan(fileName: String, mode: String): Boolean =
+        Phone.zipScan(fileName, mode)
+
+    override suspend fun fileRenameByDate(prefix: String, namingTemplate: String): Boolean =
+        Phone.fileRenameByDate(prefix, namingTemplate)
+
+    override fun lastActionText(): String = Phone.lastActionText()
+
+    override suspend fun emailSend(to: String, subject: String, body: String, attach: String): Boolean =
+        Phone.emailSend(to, subject, body, attach)
+
+    override suspend fun smsSend(to: String, text: String): Boolean =
+        Phone.smsSend(to, text)
+
+    override suspend fun calendarAdd(title: String, date: String, start: String, end: String): Boolean =
+        Phone.calendarAdd(title, date, start, end)
+
+    override suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean =
+        Phone.contactAdd(name, phone, star)
+
+    override suspend fun zipOldFiles(days: Int, zipName: String): Boolean =
+        Phone.zipOldFiles(days, zipName)
+
     override suspend fun vlcAddToPlaylist(file: String, playlist: String): Boolean =
         Phone.vlcAddToPlaylist(file, playlist)
 

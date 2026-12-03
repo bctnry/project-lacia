@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dev.lacia.app.LaciaLocale
 import dev.lacia.app.MainActivity
 import dev.lacia.core.audio.AdaptiveVad
 import dev.lacia.core.wake.HotwordDetector
@@ -54,6 +55,12 @@ class WakeWordService : Service() {
 
     /** Puts the microphone back after a turn that never told us it finished. */
     private val resumeAfterTurn = Runnable { resumeListening() }
+
+    override fun attachBaseContext(newBase: Context) {
+        // Notifications and their channels take their strings from this context; see LaciaLocale
+        // for the channel-name caveat.
+        super.attachBaseContext(LaciaLocale.wrap(newBase))
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 

@@ -70,6 +70,37 @@ object Phone {
     suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean =
         service?.alarmSet(hour, minute, days, vibrate, ringtone) ?: false
 
+    /** Downloads zip line count (see [PhoneUseService.zipScan]); the number lands in [lastActionText]. */
+    suspend fun zipScan(fileName: String, mode: String): Boolean =
+        service?.zipScan(fileName, mode) ?: false
+
+    /** Downloads date-ordered rename (see [PhoneUseService.fileRenameByDate]); the report lands in [lastActionText]. */
+    suspend fun fileRenameByDate(prefix: String, namingTemplate: String): Boolean =
+        service?.fileRenameByDate(prefix, namingTemplate) ?: false
+
+    /** The last file primitive's payload for the model's notes (a count or a rename report). */
+    fun lastActionText(): String = service?.lastActionText ?: ""
+
+    /** gmailclone send (see [PhoneUseService.emailSend]). */
+    suspend fun emailSend(to: String, subject: String, body: String, attach: String = ""): Boolean =
+        service?.emailSend(to, subject, body, attach) ?: false
+
+    /** SMS send (see [PhoneUseService.smsSend]). */
+    suspend fun smsSend(to: String, text: String): Boolean =
+        service?.smsSend(to, text) ?: false
+
+    /** Calendar event (see [PhoneUseService.calendarAdd]). */
+    suspend fun calendarAdd(title: String, date: String, start: String, end: String): Boolean =
+        service?.calendarAdd(title, date, start, end) ?: false
+
+    /** Contact add (see [PhoneUseService.contactAdd]). */
+    suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean =
+        service?.contactAdd(name, phone, star) ?: false
+
+    /** Old-file zip (see [PhoneUseService.zipOldFiles]). */
+    suspend fun zipOldFiles(days: Int, zipName: String): Boolean =
+        service?.zipOldFiles(days, zipName) ?: false
+
     suspend fun vlcAddToPlaylist(file: String, playlist: String): Boolean =
         service?.vlcAddToPlaylist(file, playlist) ?: false
 

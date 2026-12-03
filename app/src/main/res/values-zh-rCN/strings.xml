@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Simplified Chinese, for the 简体中文 entry of the onboarding language screen (values-zh-rCN,
+    which resources and devices resolve as the zh-Hans script). Debug-harness-only strings stay in
+    the default file; app_name is a product name and never translated. The model-name hints keep
+    the default file's literal model id.
+-->
+<resources>
+    <string name="settings_title">语言模型</string>
+    <string name="settings_provider">模型运行的位置</string>
+    <string name="settings_provider_ollama_cloud">ollama.com 上的 Ollama 云端服务（需要 API 密钥）</string>
+    <string name="settings_provider_ollama_local">你自己机器上的 Ollama（无需密钥）</string>
+    <string name="settings_provider_openai">OpenAI，或任何接口相同的服务</string>
+    <string name="settings_base_url">地址。留空则使用所选选项的默认地址。</string>
+    <string name="settings_base_url_hint">提供方的默认地址</string>
+    <string name="settings_model">模型名称</string>
+    <string name="settings_api_key">API 密钥，仅所选选项需要时填写</string>
+    <string name="settings_api_key_hint">不需要就留空</string>
+    <string name="settings_save">保存并使用</string>
+    <string name="settings_test">测试这些值</string>
+    <string name="settings_reset">恢复编译时的默认值</string>
+
+    <string name="wake_onboarding_title">一直在听</string>
+    <string name="wake_onboarding_body">开启唤醒词意味着应用运行期间麦克风保持开启。Android 要求为此显示常驻通知，并且会持续消耗电量。所有处理都在这台设备上完成；任何声音和文字都不会离开这台设备，也不涉及任何账号。</string>
+    <string name="wake_onboarding_phrase_label">短语</string>
+    <string name="wake_phrase_value">“lacia”或“hey lacia”</string>
+    <string name="wake_onboarding_phrase_note">内置短语是一个 20 KB 的神经网络，专门监听“lacia”，几乎不耗电。念作“LAY-see-uh”，重音在第一个音节。\n\n你也可以录制自己的短语，用这台手机能识别的任何语言都可以。该模式改用语音识别器处理每段短语音，而不是小型网络，因此有人说话时大约消耗一秒的处理器时间，并且监听期间需要常驻 240 MB 的语音模型。</string>
+    <string name="wake_enroll_button">使用我自己的短语（录制三遍）</string>
+    <string name="wake_reset_button">恢复内置短语</string>
+    <string name="wake_enroll_loading">正在加载语音模型。首次加载大约需要十秒。</string>
+    <string name="wake_enroll_speak">说出你的短语三遍，每遍之间稍作停顿。</string>
+    <string name="wake_enroll_progress">正在聆听……已录制 %1$d／3。</string>
+    <string name="wake_enroll_heard">识别器听到的是：\n%1$s</string>
+    <string name="wake_enroll_saved">已保存。正在监听“%1$s”。\n\n允许听错一个词，只要发音接近——比如“martin”听成“marvin”。短语后面带其他词也可以。发音完全不同的词不会匹配。</string>
+    <string name="wake_enroll_single_unit">“%1$s”是单个单元，因此必须完全一致：任何词都不能不同。两个词的短语更可靠。</string>
+    <string name="wake_enroll_self_test">每段录音也和其他两段做了交叉比对：%1$d／%2$d 相符。</string>
+    <string name="wake_enroll_failed">什么都没有识别到。找一个更安静的地方，确认麦克风能听到你，再试一次。</string>
+    <string name="wake_enroll_failed_short">这段录音太短，无法识别。再试一次，把整个短语说完。</string>
+    <string name="wake_enroll_stopped">已取消录制。</string>
+    <string name="wake_sensitivity_label">多确定才唤醒</string>
+    <string name="wake_sensitivity_strict">严格——实测无误唤醒；手机在一臂之内</string>
+    <string name="wake_sensitivity_balanced">平衡——每小时的语音出现不到一次误唤醒</string>
+    <string name="wake_sensitivity_far">远场——大约每小时两次；手机在车内另一侧也能唤醒</string>
+    <string name="wake_sensitivity_note">这些数字来自模型未曾听过的 2.9 小时语音。如果它被电视唤醒，就向“严格”移一档；如果手机放在房间另一头时叫不醒它，就向“远场”移一档。</string>
+    <string name="voice_title">谁能对语音助手发号施令</string>
+    <string name="voice_body">默认情况下，语音助手会听从它听得到的任何声音，这适合一个人专用，不适合共用的手机。三段录音会在应用的私有存储中保存说话人的声纹，来自其他声音的指令将被拒绝。该检查以整条指令为单位进行，这是声纹模型唯一可靠的比对长度——逼真的模仿或你本人的录音仍会通过。</string>
+    <string name="voice_enroll_button">录制我的声纹（录制三遍）</string>
+    <string name="voice_forget_button">删除我的声纹</string>
+    <string name="voice_enroll_speak">随口说三句话，每句之间稍作停顿。用平时说话的音量和距离即可。</string>
+    <string name="voice_enroll_done">已由 %1$d 段录音录取声纹。三段录音的一致度为 %2$.2f，低于 %3$.2f 的指令将被拒绝。</string>
+    <string name="voice_enroll_weak">三段录音的一致度只有 %1$.2f，偏低。请从原位置重新录一次，或接受这项检查不可靠。</string>
+    <string name="voice_enroll_failed">无法录取声纹：%1$s</string>
+    <string name="voice_forgotten">声纹检查已关闭。任何声音都可以发指令。</string>
+    <string name="voice_status_on">声纹检查已开启。只有已录取的声纹发出的指令会被执行。</string>
+    <string name="voice_status_off">声纹检查已关闭。任何声音都可以发指令。</string>
+    <string name="wake_onboarding_enable">开始监听</string>
+    <string name="wake_onboarding_disable">停止监听</string>
+    <string name="wake_onboarding_started">正在监听“%1$s”。监听期间通知栏会一直显示。</string>
+    <string name="wake_onboarding_stopped">已停止监听。</string>
+    <string name="wake_onboarding_permission_denied">需要麦克风权限才能监听。</string>
+    <string name="wake_status_on">正在监听“%1$s”。</string>
+    <string name="wake_status_off">未在监听。</string>
+    <string name="wake_needs_microphone">缺少麦克风权限。</string>
+
+    <string name="timer_channel_name">定时器</string>
+    <string name="phone_control_label">Lacia 手机控制</string>
+    <string name="phone_control_description">允许语音助手在你要求它操作手机时，读取屏幕内容并点击其他应用。</string>
+    <string name="wake_channel_listening">正在监听唤醒词</string>
+    <string name="wake_channel_detected">唤醒词已触发</string>
+    <string name="wake_channel_problem">唤醒词故障</string>
+    <string name="wake_listening_title">Lacia 正在监听</string>
+    <string name="wake_listening_text">说“%1$s”</string>
+    <string name="wake_listening_paused">助手处理指令时暂停；之后自动恢复</string>
+    <string name="wake_detected_title">检测到“%1$s”</string>
+    <string name="wake_detected_text">点按后说话</string>
+    <string name="wake_problem_title">唤醒词已停止</string>
+
+    <string name="onb_title">首次启动设置</string>
+    <string name="onb_continue">继续</string>
+    <string name="onb_back">返回</string>
+    <string name="onb_return">返回</string>
+    <string name="onb_retry">重试</string>
+    <string name="onb_login">登录</string>
+    <string name="onb_settings">设置</string>
+    <string name="onb_skip">跳过</string>
+    <string name="onb_confirm">确认</string>
+    <string name="onb_finish">完成</string>
+    <string name="onb_cd_back">返回上一屏</string>
+
+    <string name="onb_language_title">选择语言：</string>
+    <string name="onb_language_search_hint">搜索</string>
+    <string name="onb_cd_search">搜索语言</string>
+
+    <string name="onb_mic_title">语音助手需要麦克风权限才能工作。</string>
+    <string name="onb_mic_aside">（不然它拿什么来听指令？…）</string>
+    <string name="onb_mic_body">我们邀请你允许 Project Lacia 使用麦克风。它靠麦克风听你的唤醒词和指令。在你开口之前，不会录制或发送任何东西；录下的声音也不会离开这台手机。</string>
+    <string name="onb_mic_open_settings">权限设置</string>
+
+    <string name="onb_provider_title">选择你的服务提供方：</string>
+    <string name="onb_provider_official">官方 Project Lacia 服务器</string>
+    <string name="onb_provider_selfhosted">自托管服务器</string>
+    <string name="onb_provider_llm_only">仅语言模型</string>
+    <string name="onb_provider_no_llm">无语言模型</string>
+    <string name="onb_explain_official">一切都由官方 Project Lacia 服务器负责，包括语言模型调用。</string>
+    <string name="onb_explain_selfhosted">路由与官方服务器相同，但由你填入自己服务器的地址。</string>
+    <string name="onb_explain_llm_only">所有路由和语言模型调用都在这台手机上完成；由你自己配置模型。</string>
+    <string name="onb_explain_no_llm">没有语言模型。基础语音功能仍然可用，但需要理解语言的复杂操作就不太可能了。</string>
+    <string name="onb_failed">无法连接服务器。请重试或选择其他选项。</string>
+
+    <string name="onb_username">用户名</string>
+    <string name="onb_password">密码</string>
+    <string name="onb_server_url">服务器 API 地址</string>
+    <string name="onb_login_gmail">使用 GMail 登录</string>
+    <string name="onb_scan_qr">扫描二维码</string>
+
+
+    <!-- SERVER_API_DOC.md: pairing and account registration (setup 1-1a / 1-2a). -->
+    <string name="onb_pairing_code">配对码</string>
+    <string name="onb_pair_with_code">使用配对码配对</string>
+    <string name="onb_email">邮箱</string>
+    <string name="onb_create_account">创建账号</string>
+    <string name="onb_signup_closed_note">此服务器未开放注册。已有账号仍可登录。</string>
+    <string name="onb_err_pairing_rejected">配对码无效、已过期或已被使用。</string>
+    <string name="onb_err_rate_limited">尝试次数过多。请等十分钟再试。</string>
+    <string name="onb_err_signup_closed">此服务器未开放注册。请使用其控制台的配对码，或联系管理人员。</string>
+    <string name="onb_err_email_taken">该邮箱已注册。请改用登录。</string>
+    <string name="onb_err_bad_login">邮箱或密码不正确。</string>
+    <string name="onb_err_unreachable">无法连接服务器。请检查地址与网络。</string>
+    <string name="onb_err_generic">服务器拒绝了该请求。请重试。</string>
+
+    <string name="onb_llm_type">LLM API 类型</string>
+    <string name="onb_llm_base_url">LLM 基础地址</string>
+    <string name="onb_llm_base_url_hint">留空则使用该类型的预设地址</string>
+    <string name="onb_llm_model">模型名称</string>
+    <string name="onb_llm_api_key">API 密钥</string>
+    <string-array name="onb_llm_api_types">
+        <item>OpenAI 兼容</item>
+        <item>Anthropic</item>
+    </string-array>
+
+    <string name="onb_no_llm_note">请注意：没有语言模型时，Project Lacia 仍可作为基础语音助手使用，但依赖理解自然语言的复杂任务未必总能成功。</string>
+
+    <string name="onb_wake_title">选择你的唤醒短语：</string>
+    <string name="onb_wake_builtin">“Hey, Lacia!”</string>
+    <string name="onb_wake_custom">输入自定义</string>
+    <string name="onb_register_voice">注册声纹</string>
+    <string name="onb_wake_phrase">唤醒短语</string>
+
+    <string name="onb_train_title">请在手机平时摆放的位置附近，对着手机把唤醒短语重复 %1$d 遍。</string>
+    <string name="onb_train_say">说“%1$s”三遍，每遍之间稍作停顿。</string>
+    <string name="onb_train_retry_hint">没有听清。我们再试一次。</string>
+    <string name="onb_train_mismatch_hint">刚才听到的是“%1$s”，不符合唤醒短语。请再说一遍。</string>
+    <string name="onb_train_done_hint">已听过三遍。准备好后请点继续。</string>
+    <string name="onb_verify_title">它现在应该能听到你了。随时叫它试试！</string>
+    <string name="onb_verify_hint">说一次“%1$s”。</string>
+    <string name="onb_received">收到！</string>
+
+    <string name="onb_phone_title">开启手机控制</string>
+    <string name="onb_phone_body">手机控制让 Lacia 能替你操作这部手机：在你指示它做事时打开应用、读取屏幕内容并进行点击。Android 将这一能力保存在无障碍权限里，你在系统设置中授予、也可以随时收回；该权限只对本应用生效。没有它，助手依然能听会说，只是无法替你操作。</string>
+    <string name="onb_phone_open">开启手机控制</string>
+    <string name="onb_phone_already_on">手机控制已在开启状态。</string>
+
+    <string name="onb_done_title">你已准备就绪！</string>
+    <string name="onb_done_body">在设置中选择 Lacia 作为你的语音助手，即可开始使用！</string>
+    <string name="onb_open_settings_failed">无法在此设备上打开助手设置。</string>
+</resources>

@@ -1,0 +1,251 @@
+# SERVER_API_DOC — how the app client talks to the hosted-loop server
+
+Audience: whoever implements the phone side (onboarding pairing, the decision client,
+crypto envelopes). The *canonical* wire definitions are the versioned specs in
+`contract/agent-decide/v1/spec.md` and `contract/gateway/v1/spec.md`, and the operational
+details live in `server/README.md` — this document is the client-side walk-through of
+all three, with worked examples. Nothing here requires the dashboard: a paired device is
+a first-class client, and the dashboard is only where its pairing code comes from.
+
+**Live deployment (2026-12-04): `https://lacia.canton.graphics`** — TLS via Let's
+Encrypt (valid to 2027-03-03, auto-renewing); nginx on 443 proxies to the app, which
+listens on 127.0.0.1 only, and `http://…` 301s to `https://…`. The bench machine's
+`local.properties` already carries the gateway as this URL, so the app's next build
+speaks TLS automatically (a valid certificate — no pinning needed).
+
+Accounts now carry **tiers** (daily model-call quotas — `free/standard/pro/bench`
+shipped, `free` the starting tier) and a dashboard **admin role** (users table,
+tier management, sign-up switch); new accounts self-register in the console's
+sign-up panel or `POST /v1/dashboard/signup`. §5 and §6 carry the details; the
+decide path answers `402 quota` when an account's tier quota is used up for the day.
+
+---
+
+## 0. The two credential types, and which one the app should use
+
+| Credential | Who holds it | How it is born | Use |
+|---|---|---|---|
+| **Seed token** | printed by the server at setup | `LACIA_SERVER_TOKEN(_FILE)` env | operator/testing only — never ship to devices |
+| **Device token** | the paired device | the pairing flow below | **what the app stores and sends** (`Authorization: Bearer …`) |
+
+Device tokens are stored server-side only as SHA-256 hashes, scoped to `agent:decide`
+(+ `agent:self`), revocable per device from the dashboard. Losing a phone = revoking one
+token; no password involved anywhere in the client.
+
+## 1. Pairing — once per device (the onboarding step)
+
+The user creates a code in the dashboard's *"New pairing code"* button (or
+`bin/server pair-code <email>`): **8 characters, single use, ~10 minutes**, from an
+alphabet without I/O/0/1. On the device, the flow is one POST plus two key decisions:
+
+```
+POST /v1/pair
+{ "code": "ABCD2345",
+  "name": "Pixel 6",
+  "platform": "android",
+  "layerB": { "pub": "<base64url, 32 bytes — OPTIONAL, see Layer B>" } }
+
+200 → { "deviceId": 7,
+        "deviceToken": "lt_<base64url>",     ← store this (private prefs / Keystore)
+        "scopes": ["agent:decide", "agent:self"],
+        "layerA": { "pub": "<base64url, 32 bytes>",   ← keep for Layer A envelopes
+                    "curve": "x25519" } }
+
+403 { "error": { "class": "pairingRejected" } }   ← unknown / expired / already used
+404 { "error": { "class": "pairingDisabled" } }   ← server has no accounts store
+429 { "error": { "class": "rateLimited" } }       ← 10 rejects per address per 10 min
+```
+
+Client rules:
+
+- **Generate the Layer B keypair on-device and keep the private half in the Android
+  Keystore.** Only the public half (32 bytes, X25519, little-endian raw) goes in
+  `layerB.pub`. From this point on, the server writes episode artifacts **sealed to that
+  key — the server itself cannot read them back**. There is no way to re-read server-side
+  artifacts later without exporting the device key, so treat it as unrecoverable.
+- Store `deviceToken` and the server's `layerA.pub` alongside it (private prefs;
+  the token value is the credential, treat it like a key).
+- There is **no refresh flow**: the device token is long-lived and dies by revocation.
+- Wrong code? `pairingRejected` — surface "code invalid, expired or already used"; do
+  NOT distinguish server-side causes (the server deliberately doesn't).
+
+## 2. The decide API — the end-state client: send observations, get actions
+
+Once Phase 1's decision mode is in the app, the per-step question "what now?" goes to
+`POST /v1/agent/decide`. The app sends the **structured observation** — never a built
+prompt — and the server owns the prompt text, the model call, the parsing, and the
+episode log. Request (contract v1):
+
+```json
+{ "protocol": 1,
+  "requestId": "<uuid, per step>",
+  "episodeId": "<uuid, stable across the episode>",     // optional; groups server logs
+  "goal": "Open VLC and create a playlist called Late Night",
+  "originalUtterance": "帮我在 VLC 建一个叫 Late Night 的播放列表",
+  "today": "Thursday, December 3, 2026",                // device clock — the date anchor
+  "installedApps": ["VLC", "Files"],                    // step 0 only; omit later
+  "browsers": ["Chrome"],                               // step 0 only
+  "step": 3,
+  "screen": "app=org.videolan.vlc\n[1] TextView …",
+  "screenshotJpeg": "<base64 or null>",
+  "history": ["step 1: {…} -> ok", …],                  // the loop's own tail (≤240 lines)
+  "notes": "…",                                         // the loop's scratchpad (≤12000)
+  "unchanged": false }
+```
+
+Response `200`:
+
+```json
+{ "actions": [ { "kind": "tap", "x": 540, "y": 1800, "element": "New playlist",
+                 "note": "…", "raw": "{\"action\":\"tap\",…}" } ],
+  "policyVersion": "…",
+  "rawReply": —omitted when the model reply parsed— }
+```
+
+`actions` matches the loop's existing `Action` vocabulary (`kind` + per-kind fields —
+`contract/agent-decide/v1/spec.md` holds the full table). Batch semantics are the loop's
+current ones: up to 4 per reply, cut at the first `done`/`blocked`, extras run in order;
+empty `actions` + present `rawReply` = the model answered unparseably, which the loop
+treats exactly as it treats a bad reply today (`badReplyStreak`).
+
+**Error classes and what the loop must do with them** — the mapping table that keeps a
+hosted run indistinguishable from a direct run:
+
+| Response | Meaning | Client behavior (mirrors the in-app loop) |
+|---|---|---|
+| `502 modelError` (+`hadImage`) | the provider answered with an HTTP status error | `hadImage: true` → turn the screenshot flag off for the rest of the episode, continue text-only; `hadImage: false` → counts as an **outage strike** |
+| `502 modelUnreachable` | server could not reach the provider after its own 3 attempts | one **outage strike**; two consecutive strikes fail the episode |
+| `402 quota` | the account's tier daily quota is used up | fail the episode with that reason |
+| `401 auth` / `403 forbidden` | token invalid / scope missing | re-pair, never retry |
+| `429 rateLimited` | pairing/login limiter only (not decide) | n/a for decide |
+| `400 invalidRequest` | your payload failed shape validation | a client bug — fix it, never retry |
+| `500 serverError` | an unexpected server bug | fail the episode; do not reclassify |
+
+Retry ownership: the **server** retries the provider (3 attempts, 600 ms / 1 500 ms,
+status errors never retried). The client retries nothing on typed errors; a
+transport-level failure (client↔server) is safe to retry because the call is idempotent
+(full state + `requestId`).
+
+## 3. The gateway — what the app uses today (the zero-refactor path)
+
+While the loop still builds its own prompts, `POST /v1/gateway/completions` behaves as
+"the provider, but on the server": raw completion in, raw completion out, the server
+resolves the model per account (vault credential → server default), meters it, and logs
+it. `HostedLlmClient` (in `core:router`) implements this as an `LlmClient`, so the loop
+and test rig can't tell it apart:
+
+```
+POST /v1/gateway/completions
+{ "system": "<the loop's system prompt>",
+  "prompt": "<the assembled per-step prompt>",
+  "imageBase64": "<base64 or omit>",
+  "requestId": "<uuid>" }
+Authorization: Bearer <device token>
+
+200 → { "content": "{\"action\":\"home\"}",
+        "promptTokens": 5, "completionTokens": 3,
+        "latencyMs": 4312, "requestId": "…" }
+
+502 → { "error": { "class": "modelError" | "modelUnreachable", "hadImage": … } }
+503 → { "error": { "class": "modelConfigMissing" } }      ← no per-account credential
+                                                            and no server default key
+```
+
+Mapping for the loop: `content` arrives as one `LlmDelta.Text` (the loop accumulates
+text anyway); status errors → `IllegalStateException` (the loop's "never retry a status
+error" class); transport → `IOException` (the loop's retryable class). **The loop keeps
+its own retries** — the gateway makes one provider attempt per call. Each call is
+metered and logged verbatim (`episodes/gateway/<requestId>.json` on the server when
+episode logging is on); there is no episode grouping — the loop holds the structure.
+
+## 4. The crypto layers (§7) — how a client participates
+
+With TLS live, **payload confidentiality in transit is already covered for plain
+clients** — the remaining value of Layer A is defense in depth: payloads stay
+sealed past the TLS terminator (invisible to the proxy process, its logs, and
+anything nginx shares a host with). Nothing changes for a client that skips it.
+
+
+- **Layer A, in transit (optional, additive).** Sealed calls keep intermediaries — even
+  the TLS terminator — out of the payload. After pairing you hold the server's Layer A
+  public key. Per call:
+  1. generate a fresh 32-byte content key;
+  2. seal it to the server's key: ephemeral X25519 keypair → ECDH → HKDF-SHA256
+     (info `"lacia-layer-v1"`) → AES-256-GCM; blob = `ephemeralPub(32) || iv(12) || ct`;
+  3. send headers `X-Lacia-Envelope: v1` and `X-Lacia-Key: <base64url blob>`, body =
+     `{"v":1,"iv":"<b64u>","ct":"<b64u>"}` over the JSON bytes;
+  4. the 200 response body is the same envelope under the same key.
+  Wrong-recipient keys answer `400 invalidRequest`. Seed-token callers cannot seal
+  (paired devices only).
+- **Layer B, artifacts at rest.** Already taken care of by `layerB.pub` in the pairing
+  request (§1): server-side episode artifacts are sealed to it per-step, and `X-Lacia-
+  Diagnostics: plaintext` per request is the explicit opt-out for reproducing a bug.
+- **Layer C, model credentials.** Saved per account in the dashboard's Language-models
+  panel; the decide path and the gateway both route through it automatically. A client
+  does nothing — but note the decide/gateway resolution order: **account credential →
+  server default**, and `modelConfigMissing` means neither exists.
+
+## 5. Limits, errors, and endpoints at a glance
+
+| Thing | Value |
+|---|---|
+| Max request body | 25 MB (413 beyond) |
+| Decide input caps | goal ≤ 4096 chars, screen ≤ 200 000, history ≤ 240×4 000, notes ≤ 12 000, installedApps ≤ 512, ids ≤ 128 |
+| Unauthenticated limiter | pairing + login: 10 failures / 10 min per address → `429 rateLimited` |
+| decide rate | bounded only by the account's tier quota (`402 quota` when exhausted, per UTC day; `bench:3, free:200, standard:2000, pro:20000` shipped) |
+| Timeouts | server model call up to 180 s; client read timeout 90 s recommended |
+
+All surfaces: `/v1/pair`, `/v1/agent/decide`, `/v1/gateway/completions`,
+`/v1/dashboard/*` (accounts+console — a client never needs these), `/health`.
+`/v1/dashboard/signup-info` is public and harmless if you ever want to render tier info.
+
+The web UI has **two separate pages**: `/` is the user console (account, tier/quota,
+devices and pairing codes, language-model panel, usage, episodes with download/purge);
+`/admin` is the administration console (accounts table with tier/role selects,
+pause/activate, the sign-up switch, and per-day step totals). The admin page is
+role-gated twice: its script refuses to render for a non-admin session, and every
+`/v1/dashboard/admin/*` endpoint re-checks `role` against the store per request.
+Every admin control writes immediately and reports the outcome in a toast; a failed
+write re-reads the store so the table never shows a value the server refused, and
+**Reload from server** re-reads on demand. The sign-up switch is a stored knob and is
+authoritative: `LACIA_SIGNUP_OPEN` only seeds it while the knob is unset, and a flip
+applies on the next request with no restart.
+
+## 6. Testing locally without touching production
+
+- Run a server from the worktree: `server/build/install/server/bin/server` with env
+  (`server/README.md` documents every variable); `LACIA_SERVER_TOKEN=<anything>` gives a
+  seed token to point fixtures at.
+- The contract fixtures (`contract/agent-decide/v1/fixtures/*.json`) are both sides'
+  shared test inputs — the server tests replay them against the real endpoint; the app
+  client's tests should consume the same files.
+- **Live-instance facts (2026-12-04):** `https://lacia.canton.graphics` — Let's Encrypt
+  TLS with automatic renewal; the app listens on 127.0.0.1:8080 behind the nginx front;
+  the dashboard admin account is `operator@lacia.local` (credentials in a 0600 file on
+  the box, `~/lacia/etc/dashboard-credentials`).
+- Sign-up is **closed** on the live instance — the admin panel's switch reopens it
+  without a restart. Tiers shipped `free/standard/pro/bench` with `free` as the starting
+  tier (`402 quota` once a day's 200 steps are used).
+- **No provider API key is configured on the server yet.** Until an account saves one in
+  the vault (Language-models panel, BYO) or the operator sets the server default
+  (`LACIA_MODEL_API_KEY` in `~/lacia/etc/env` — one edit, no rebuild), model calls
+  answer `503 modelConfigMissing` (no credential at all) or `502
+  modelError`/`modelUnreachable` (a credential pointing at a provider that rejects or
+  does not answer).
+
+  From the live vault instead of the env: dashboard → **Language model** → base URL +
+  model + key → **Test** → Save; the gateway and the decide path pick it up on the next
+  call (the panel's **Test** performs one real tiny completion before anything saves).
+
+## 7. Security posture, in one paragraph
+
+TLS is live (`https://lacia.canton.graphics`, Let's Encrypt, auto-renewing) and the raw
+app port is loopback-only — a network observer can watch transport bytes, but the
+bearer and payloads ride inside TLS; Layer A remains worthwhile as defense in depth
+(it keeps payloads hidden even from the TLS *terminator*, nginx, its logs, and any
+future stack behind it) and turns on with the phone-side pairing step. The token is
+scoped to agent calls only; the dashboard, vault, and admin sit behind HttpOnly,
+`SameSite=Lax`, now-`Secure` cookie sessions a device never touches; login and pairing
+are failure-limited; server logging never prints token values; body caps bound abuse.
+Full audit trail: `HOSTED_LOOP_PLAN.md` (§7, the 2026-12-03 audit table and the
+2026-12-04 deployment section).

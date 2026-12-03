@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Simplified Chinese settings strings, matching values-zh-rCN/strings.xml.
+-->
+<resources>
+    <string name="config_title">设置</string>
+    <string name="config_status_heading">当前状态</string>
+    <string name="config_status_language">语言</string>
+    <string name="config_language_not_chosen">未选择（尚未运行首次设置）</string>
+    <string name="config_section_wake">唤醒词</string>
+    <string name="config_wake_listen">监听唤醒词</string>
+    <string name="config_wake_detail">短语、灵敏度与声纹检查</string>
+    <string name="config_wake_summary_off">未在监听</string>
+    <string name="config_wake_summary_on">正在监听“%1$s”</string>
+    <string name="config_section_llm">语言模型</string>
+    <string name="config_llm_detail">模型、提供方与连接</string>
+    <string name="config_section_system">系统</string>
+    <string name="config_assistant_detail">默认语音助手</string>
+    <string name="config_assistant_yes">Lacia 是默认语音助手</string>
+    <string name="config_assistant_no">默认语音助手是其他应用</string>
+    <string name="config_assistant_hint">只有你本人在系统设置里才能授予，从这里即可打开。</string>
+    <string name="config_version">版本</string>
+    <string name="config_wake_needs_mic">需要麦克风权限才能监听。</string>
+    <string name="config_wake_stopped">已停止监听。</string>
+    <string name="config_wake_started">正在监听“%1$s”。监听期间通知栏会一直显示。</string>
+    <string name="config_cd_open">打开</string>
+
+    <string name="settings2_status_label">当前状态</string>
+    <string name="settings2_test_save">测试并保存</string>
+    <string name="settings2_save_untested">不测试直接保存</string>
+    <string name="settings2_key_not_needed">所选选项不需要密钥；密钥输入框已置灰，会被忽略。</string>
+    <string name="settings2_saving">待测试有结果后即保存……</string>
+    <string name="settings2_saved">已保存。现在通过 %2$s 使用 %1$s。</string>
+    <string name="settings2_test_ok">正常——服务返回：%1$s</string>
+    <string name="settings2_test_empty">服务有响应，但没有返回文本。</string>
+    <string name="settings2_test_failed">测试失败：%1$s</string>
+    <string name="settings2_cannot_test">无法测试：%1$s</string>
+    <string name="settings2_reset_done">已恢复到编译期内置的值。</string>
+    <string name="settings2_untested_saved">未经测试直接保存。下一轮对话将开始使用。</string>
+
+    <string name="wake_switch_label">监听唤醒词</string>
+    <string name="wake_section_phrase">短语</string>
+    <string name="wake_section_sensitivity">多确定才唤醒</string>
+    <string name="wake_sensitivity_custom_note">灵敏度只作用于内置短语。自定义短语按识别器实际听到什么来匹配，没有可调的阈值。</string>
+    <string name="wake_section_voice">声纹检查</string>
+</resources>

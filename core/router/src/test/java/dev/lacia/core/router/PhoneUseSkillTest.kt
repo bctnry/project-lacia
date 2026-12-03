@@ -40,6 +40,14 @@ class PhoneUseSkillTest {
         assertEquals("ask", ask?.kind)
         assertEquals("What kind of room?", ask?.reply)
 
+        // A one-line status rides either its own action or any action's "say" field, like "note".
+        val say = skill.parseAction("""{"action":"say","text":"3 hotels under 300."}""")
+        assertEquals("say", say?.kind)
+        assertEquals("3 hotels under 300.", say?.text)
+        val withSay = skill.parseAction("""{"action":"open","app":"Ctrip","say":"Searching now."}""")
+        assertEquals("open", withSay?.kind)
+        assertEquals("Searching now.", withSay?.say)
+
         val blocked = skill.parseAction("""{"action":"blocked","reply":"the app is not installed"}""")
         assertEquals("blocked", blocked?.kind)
         assertEquals("the app is not installed", blocked?.reply)
@@ -210,5 +218,16 @@ class PhoneUseSkillTest {
         override fun back(): Boolean = false
         override fun home(): Boolean = false
         override fun openApp(nameOrPackage: String): Boolean = false
+
+        /** Required since [PhoneController.pickDate] stopped carrying a default. */
+        override suspend fun pickDate(month: Int, day: Int, label: String?): Boolean = false
+
+        /** Required since [PhoneController.alarmSet] was added without a default. */
+        override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean = false
+
+        /** Required since [PhoneController.zipScan] and [PhoneController.fileRenameByDate] were added. */
+        override suspend fun zipScan(fileName: String, mode: String): Boolean = false
+
+        override suspend fun fileRenameByDate(prefix: String, namingTemplate: String): Boolean = false
     }
 }

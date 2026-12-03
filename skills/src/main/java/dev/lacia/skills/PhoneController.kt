@@ -166,7 +166,31 @@ interface PhoneController {
 
     /** Deterministic Google Clock alarm write: hour 0-23, minute, a day spec
      *  ("weekend"/"weekdays"/"daily"/"once" or day names), vibrate, ringtone entry. */
-    suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean = false
+    suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean
+
+    /** Downloads zip line count; the number is delivered via [lastActionText] after the call. */
+    suspend fun zipScan(fileName: String, mode: String): Boolean
+
+    /** Downloads date-ordered rename; the report is delivered via [lastActionText] after the call. */
+    suspend fun fileRenameByDate(prefix: String, namingTemplate: String): Boolean
+
+    /** The last file primitive's payload for the model's notes (line count/rename report). */
+    fun lastActionText(): String = ""
+
+    /** gmailclone send: to, subject, body, optional comma-separated Downloads attachments. */
+    suspend fun emailSend(to: String, subject: String, body: String, attach: String = ""): Boolean = false
+
+    /** SMS send through the Messages app: recipient number and message. */
+    suspend fun smsSend(to: String, text: String): Boolean = false
+
+    /** Calendar event via Fossify's INSERT intent: title, date (YYYY-MM-DD), start/end (HH:MM). */
+    suspend fun calendarAdd(title: String, date: String, start: String, end: String): Boolean = false
+
+    /** Contacts provider write: add a name+phone, optionally starred. */
+    suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean = false
+
+    /** Zip Downloads files older than [days] into [zipName] and delete them. */
+    suspend fun zipOldFiles(days: Int, zipName: String): Boolean = false
 
     suspend fun vlcAddToPlaylist(file: String, playlist: String): Boolean = false
 

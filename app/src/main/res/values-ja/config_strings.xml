@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Japanese settings strings, matching values-ja/strings.xml.
+-->
+<resources>
+    <string name="config_title">設定</string>
+    <string name="config_status_heading">現在の状態</string>
+    <string name="config_status_language">言語</string>
+    <string name="config_language_not_chosen">未選択（初回設定をまだ実行していません）</string>
+    <string name="config_section_wake">ウェイクワード</string>
+    <string name="config_wake_listen">ウェイクワードを聞く</string>
+    <string name="config_wake_detail">フレーズ、感度、声の判定</string>
+    <string name="config_wake_summary_off">待ち受けていません</string>
+    <string name="config_wake_summary_on">「%1$s」を待ち受け中</string>
+    <string name="config_section_llm">言語モデル</string>
+    <string name="config_llm_detail">モデル、提供元、接続</string>
+    <string name="config_section_system">システム</string>
+    <string name="config_assistant_detail">既定の音声アシスタント</string>
+    <string name="config_assistant_yes">Lacia が既定のアシスタントです</string>
+    <string name="config_assistant_no">既定のアシスタントは別のアプリです</string>
+    <string name="config_assistant_hint">許可できるのはあなただけで、システム設定から行います。ここから開けます。</string>
+    <string name="config_version">バージョン</string>
+    <string name="config_wake_needs_mic">待ち受けにはマイクの権限が必要です。</string>
+    <string name="config_wake_stopped">待ち受けを停止しました。</string>
+    <string name="config_wake_started">「%1$s」を待ち受けています。その間、通知が表示されたままになります。</string>
+    <string name="config_cd_open">開く</string>
+
+    <string name="settings2_status_label">現在の状態</string>
+    <string name="settings2_test_save">テストして保存</string>
+    <string name="settings2_save_untested">テストせずに保存</string>
+    <string name="settings2_key_not_needed">選択した項目にキーは不要です。キー欄は無効化され、無視されます。</string>
+    <string name="settings2_saving">テストの回答を待って保存します…</string>
+    <string name="settings2_saved">保存しました。%2$s 経由で %1$s を使用します。</string>
+    <string name="settings2_test_ok">OK — サービスの返答：%1$s</string>
+    <string name="settings2_test_empty">サービスは応答しましたが、テキストを返しませんでした。</string>
+    <string name="settings2_test_failed">テスト失敗：%1$s</string>
+    <string name="settings2_cannot_test">テストできません：%1$s</string>
+    <string name="settings2_reset_done">ビルド時に組み込まれた値に戻しました。</string>
+    <string name="settings2_untested_saved">テストせずに保存しました。次のターンから使われます。</string>
+
+    <string name="wake_switch_label">ウェイクワードを聞く</string>
+    <string name="wake_section_phrase">フレーズ</string>
+    <string name="wake_section_sensitivity">目覚めの確からしさ</string>
+    <string name="wake_sensitivity_custom_note">感度は内蔵フレームのみに作用します。自分のフレーズは認識器が聞いた内容で照合するため、調整するしきい値がありません。</string>
+    <string name="wake_section_voice">声の判定</string>
+</resources>

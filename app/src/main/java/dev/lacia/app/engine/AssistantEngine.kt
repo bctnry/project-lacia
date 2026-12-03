@@ -10,6 +10,7 @@ import dev.lacia.core.audio.VadSegmenter
 import dev.lacia.core.audio.VoiceActivityDetector
 import dev.lacia.core.common.Phrases
 import dev.lacia.core.common.PipelineEvent
+import dev.lacia.core.common.SpeechLog
 import dev.lacia.core.common.TurnTrace
 import dev.lacia.core.router.Conversation
 import dev.lacia.core.router.Outcome
@@ -129,6 +130,9 @@ class AssistantEngine(
     fun listenOnce(noSpeechTimeoutMs: Long? = null): Flow<PipelineEvent> = channelFlow {
         val trace = TurnTrace()
         trace.mark("wake")
+        // Speech produced from here to the turn's end is a record line naming this turn, which
+        // is what makes a spoken transcript joinable against the latency trace.
+        SpeechLog.turnTag = "voice-${System.currentTimeMillis()}"
         send(PipelineEvent.HotwordDetected)
 
         // The wake phrase is answered before the request is even made: a user who wonders
@@ -299,6 +303,9 @@ class AssistantEngine(
             // waits out a transcription already in flight; the timeout keeps a slow model from
             // delaying the next turn by more than a couple of seconds.
             withTimeoutOrNull(2_000) { ambient.cancelAndJoin() }
+            // The phone-control episode's record closes with the turn: the caller's spoken
+            // terminal reply already happened above, still carrying the episode tag.
+            SpeechLog.endEpisode()
         }
 
         send(PipelineEvent.TurnFinished(trace.flush()))
@@ -374,13 +381,19 @@ class AssistantEngine(
      * debug screen to check the language model end to end.
      */
     suspend fun ask(text: String): Outcome {
+        // Benchmark requests speak through the same record: without a turn tag their milestone
+        // lines would be unattributable against a pulled speech artifact.
+        SpeechLog.turnTag = "bench-${System.currentTimeMillis()}"
         val ctx = SkillContext(
             appContext = appContext,
             speak = { reply -> synthesizer.speak(reply) },
             trace = null,
             phrases = Phrases.forText(text),
         )
-        return conversation.say(text, ctx)
+        val outcome = conversation.say(text, ctx)
+        // Same record boundary as the voice turn: benchmark speech is attributed per request.
+        SpeechLog.endEpisode()
+        return outcome
     }
 
     /**

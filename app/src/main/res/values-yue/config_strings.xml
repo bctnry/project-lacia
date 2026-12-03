@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cantonese settings strings, matching values-yue/strings.xml.
+-->
+<resources>
+    <string name="config_title">設定</string>
+    <string name="config_status_heading">而家嘅狀態</string>
+    <string name="config_status_language">語言</string>
+    <string name="config_language_not_chosen">未揀（未行過首次啟動設定）</string>
+    <string name="config_section_wake">喚醒詞</string>
+    <string name="config_wake_listen">聽住喚醒詞</string>
+    <string name="config_wake_detail">短語、靈敏度同聲紋檢查</string>
+    <string name="config_wake_summary_off">冇聽住</string>
+    <string name="config_wake_summary_on">聽住「%1$s」</string>
+    <string name="config_section_llm">語言模型</string>
+    <string name="config_llm_detail">模型、提供方同連線</string>
+    <string name="config_section_system">系統</string>
+    <string name="config_assistant_detail">預設語音助理</string>
+    <string name="config_assistant_yes">Lacia 係預設語音助理</string>
+    <string name="config_assistant_no">預設語音助理係第個應用程式</string>
+    <string name="config_assistant_hint">只有你本人喺系統設定度先授權到，喺呢度打開就得。</string>
+    <string name="config_version">版本</string>
+    <string name="config_wake_needs_mic">要有麥克風權限先可以聽。</string>
+    <string name="config_wake_stopped">已經唔再聽住。</string>
+    <string name="config_wake_started">聽住「%1$s」。聽住嗰陣通知會一路喺度。</string>
+    <string name="config_cd_open">打開</string>
+
+    <string name="settings2_status_label">而家嘅狀態</string>
+    <string name="settings2_test_save">測試然後儲存</string>
+    <string name="settings2_save_untested">唔測試就儲存</string>
+    <string name="settings2_key_not_needed">所揀選項唔使金鑰；金鑰欄位已調暗，會被忽略。</string>
+    <string name="settings2_saving">等測試有結果即刻儲存……</string>
+    <string name="settings2_saved">儲存咗。而家經 %2$s 用緊 %1$s。</string>
+    <string name="settings2_test_ok">冇問題——服務回覆：%1$s</string>
+    <string name="settings2_test_empty">服務有回覆，但係冇返文字。</string>
+    <string name="settings2_test_failed">測試失敗：%1$s</string>
+    <string name="settings2_cannot_test">測試唔到：%1$s</string>
+    <string name="settings2_reset_done">已經轉返編譯時內置嘅值。</string>
+    <string name="settings2_untested_saved">冇測試就儲存咗。下一輪對話就會用。</string>
+
+    <string name="wake_switch_label">聽住喚醒詞</string>
+    <string name="wake_section_phrase">短語</string>
+    <string name="wake_section_sensitivity">幾肯定先會醒</string>
+    <string name="wake_sensitivity_custom_note">靈敏度只對內置短語有效。自己錄嘅短語係睇識別器實際聽到乜嚟對，冇得較嘅門檻。</string>
+    <string name="wake_section_voice">聲紋檢查</string>
+</resources>

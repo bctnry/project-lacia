@@ -10,11 +10,14 @@ import dev.lacia.core.asr.Transcriber
 import dev.lacia.core.audio.AdaptiveVad
 import dev.lacia.core.audio.AudioCapture
 import dev.lacia.core.common.Phrases
+import dev.lacia.core.common.SpeechLog
 import dev.lacia.core.router.Conversation
 import dev.lacia.core.router.IntentClassifier
 import dev.lacia.core.router.phone.PhoneUseSkill
 import dev.lacia.core.router.Router
 import dev.lacia.core.tts.PlatformSynthesizer
+import dev.lacia.core.tts.FileSpeechLogSink
+import dev.lacia.core.tts.RecordedSynthesizer
 import dev.lacia.core.tts.ScriptSynthesizer
 import dev.lacia.core.tts.SherpaSynthesizer
 import dev.lacia.skills.SkillRegistry
@@ -70,6 +73,28 @@ class LaciaApplication : Application() {
 
         voiceGate = dev.lacia.app.voice.VoiceGate(this)
 
+        // The phone agent may route its model calls through the hosted-loop server's
+        // gateway (SERVER_API_DOC.md): the server then holds the model keys, meters and
+        // logs every agent decision. The device's own pairing (onboarding) wins over the
+        // build-time bench credential, and is read per call so pairing mid-session takes
+        // effect from the next step. Chat and the router keep the in-app provider, whose
+        // streaming protects time-to-first-word.
+        val deviceCredentials = dev.lacia.app.server.DeviceCredentials(this)
+        // Resolved per call: SharedPreferences reads are cheap, and this is what makes a
+        // pairing completed during the same session apply from the very next agent step.
+        val agentGatewayProvider: () -> dev.lacia.core.router.LlmClient? = {
+            when {
+                deviceCredentials.isPaired -> deviceCredentials.gatewayClient()
+                BuildConfig.AGENT_GATEWAY_URL.isNotBlank() -> {
+                    dev.lacia.core.router.HostedLlmClient(
+                        BuildConfig.AGENT_GATEWAY_URL,
+                        BuildConfig.AGENT_GATEWAY_TOKEN,
+                    )
+                }
+                else -> null
+            }
+        }
+
         val timerAlarm = AndroidTimerAlarm(this)
         val phoneController = AccessibilityPhoneController(this)
         val registry = SkillRegistry(
@@ -85,7 +110,7 @@ class LaciaApplication : Application() {
                  * spends 5–10 steps reading it and 5–8 more per converted item, and the early
                  * cap is what made multi-item tasks end in "I could not finish that in N steps".
                  */
-                PhoneUseSkill({ llm.current }, phoneController, maxSteps = 84),
+                PhoneUseSkill({ agentGatewayProvider() ?: llm.current }, phoneController, maxSteps = 160),
             ),
         )
 
@@ -112,7 +137,14 @@ class LaciaApplication : Application() {
 
         val router = Router(registry, llmProvider = { llm.current }, intents = intents)
 
-        synthesizer = ScriptSynthesizer(PlatformSynthesizer(this), SherpaSynthesizer(this))
+        // Speech is wired behind the observability chokepoint: logcat sees every utterance as
+        // `Lacia.Speech`, and the same lines land in files/speech/*.jsonl, one file per episode.
+        // The artifact exists because the benchmark emulator has no audio sink and its verdicts
+        // judge app state — this record is how responsiveness gets looked at at all.
+        SpeechLog.sink = FileSpeechLogSink(java.io.File(filesDir, "speech"))
+        synthesizer = RecordedSynthesizer(
+            ScriptSynthesizer(PlatformSynthesizer(this), SherpaSynthesizer(this)),
+        )
         applicationScope.launch { runCatching { synthesizer.warmUp() } }
 
         engine = AssistantEngine(

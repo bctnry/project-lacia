@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cantonese, for the 粤語 entry of the onboarding language screen (values-yue), written in
+    colloquial Cantonese over traditional characters. Coverage follows values-zh-rCN/strings.xml.
+-->
+<resources>
+    <string name="settings_title">語言模型</string>
+    <string name="settings_provider">模型喺邊度行</string>
+    <string name="settings_provider_ollama_cloud">ollama.com 嘅 Ollama 雲端（要 API 金鑰）</string>
+    <string name="settings_provider_ollama_local">你自己部機度行嘅 Ollama（唔使金鑰）</string>
+    <string name="settings_provider_openai">OpenAI，或者其他介面一樣嘅服務</string>
+    <string name="settings_base_url">地址。留空就用所揀選項嘅預設地址。</string>
+    <string name="settings_base_url_hint">提供方嘅預設地址</string>
+    <string name="settings_model">模型名稱</string>
+    <string name="settings_api_key">API 金鑰（所揀選項需要先填）</string>
+    <string name="settings_api_key_hint">唔需要就留空</string>
+    <string name="settings_save">儲存並使用</string>
+    <string name="settings_test">試下呢啲值</string>
+    <string name="settings_reset">轉返編譯時嘅預設值</string>
+
+    <string name="wake_onboarding_title">一路聽住</string>
+    <string name="wake_onboarding_body">開咗喚醒詞即係應用程式行緊嗰陣麥克風都會開住。Android 要求為此常駐一個通知，而且會一直耗電。所有處理都喺呢部機度做；任何聲音同文字都唔會離開呢部機，亦都唔涉及任何帳號。</string>
+    <string name="wake_onboarding_phrase_label">短語</string>
+    <string name="wake_phrase_value">「lacia」或者「hey lacia」</string>
+    <string name="wake_onboarding_phrase_note">內置短語係一個 20 KB 嘅神經網絡，專門聽「lacia」，基本上唔耗電。讀做「LAY-see-uh」，第一個音節重音。\n\n你自己錄短語都得，呢部手機識別到嘅任何語言都得。嗰個模式會用語音識別器處理每下短嘅講話，唔係細網絡，所以有人講嘢嗰陣大概用一秒處理器時間，而且聽住嗰陣要常駐個 240 MB 語音模型。</string>
+    <string name="wake_enroll_button">用我自己嘅短語（錄三次）</string>
+    <string name="wake_reset_button">轉返用內置短語</string>
+    <string name="wake_enroll_loading">載入緊語音模型。第一次大概要十秒。</string>
+    <string name="wake_enroll_speak">講三次你嘅短語，每下之後停一停。</string>
+    <string name="wake_enroll_progress">聽緊……錄咗 %1$d／3。</string>
+    <string name="wake_enroll_heard">識別器聽到：\n%1$s</string>
+    <string name="wake_enroll_saved">儲存咗。而家聽住「%1$s」。\n\n可以容許一個詞嘅出入，只要音近——例如「martin」聽成「marvin」。短語後面多咗其他詞都得。音完全唔同嘅詞就唔會對上。</string>
+    <string name="wake_enroll_single_unit">「%1$s」係單一單位，所以一定要百分百一樣：一個詞都唔可以唔同。兩個詞嘅短語穩陣啲。</string>
+    <string name="wake_enroll_self_test">每段錄音都同另外兩段對過：%1$d／%2$d 相符。</string>
+    <string name="wake_enroll_failed">乜都識別唔到。搵個靜啲嘅地方，確定下麥克風聽到你，再試多次。</string>
+    <string name="wake_enroll_failed_short">呢段錄音太短，識別唔到。試多次，成句短語一次過講晒。</string>
+    <string name="wake_enroll_stopped">已取消錄製。</string>
+    <string name="wake_sensitivity_label">幾肯定先會醒</string>
+    <string name="wake_sensitivity_strict">嚴格——實測零誤喚醒；手機喺一隻手嘅範圍內</string>
+    <string name="wake_sensitivity_balanced">平衡——每個鐘頭語音唔夠一次誤喚醒</string>
+    <string name="wake_sensitivity_far">遠場——大概每個鐘頭兩次；手機喺車廂另一邊都喚醒到</string>
+    <string name="wake_sensitivity_note">呢啲數字嚟自模型從未聽過嘅 2.9 個鐘頭語音。如果佢畀電視喚醒，就向「嚴格」嗰邊移一級；如果手機喺房另一邊叫極都唔醒，就向「遠場」移一級。</string>
+    <string name="voice_title">語音助理聽邊個嘅指令</string>
+    <string name="voice_body">預設係任何聲音落嚟都會跟，一個人用就啱，幾個人共用就唔啱。三段錄音會喺應用程式私人儲存空間度存起把聲嘅聲紋，第把聲嚟嘅指令會被拒絕。呢個檢查係成句咁做，呢個長度先係聲紋模型靠得住嘅範圍——模仿得似樣，或者你把聲嘅錄音，都一樣過到關。</string>
+    <string name="voice_enroll_button">錄低我嘅聲紋（錄三次）</string>
+    <string name="voice_forget_button">刪除我嘅聲紋</string>
+    <string name="voice_enroll_speak">隨便講三句，每句之間停一停。用你平時講嘢嘅音量同距離就得。</string>
+    <string name="voice_enroll_done">已經由 %1$d 段錄音登記聲紋。三段錄音一致度 %2$.2f，低過 %3$.2f 嘅指令會被拒絕。</string>
+    <string name="voice_enroll_weak">三段錄音一致度得 %1$.2f，算低。原位再錄一次，或者接受呢個檢查唔係好準。</string>
+    <string name="voice_enroll_failed">登記唔到聲紋：%1$s</string>
+    <string name="voice_forgotten">關咗聲紋檢查。乜聲音都指令到。</string>
+    <string name="voice_status_on">開咗聲紋檢查。只有登記咗嗰把聲嘅指令會執行。</string>
+    <string name="voice_status_off">關咗聲紋檢查。任何聲音都指令到。</string>
+    <string name="wake_onboarding_enable">開始監聽</string>
+    <string name="wake_onboarding_disable">停止監聽</string>
+    <string name="wake_onboarding_started">而家聽住「%1$s」。聽住嗰陣通知會一路喺度。</string>
+    <string name="wake_onboarding_stopped">已經唔再聽住。</string>
+    <string name="wake_onboarding_permission_denied">要有麥克風權限先可以聽。</string>
+    <string name="wake_status_on">聽住「%1$s」。</string>
+    <string name="wake_status_off">冇聽住。</string>
+    <string name="wake_needs_microphone">冇麥克風權限。</string>
+
+    <string name="timer_channel_name">計時器</string>
+    <string name="phone_control_label">Lacia 手機控制</string>
+    <string name="phone_control_description">容許語音助理喺你叫佢幫你搞手機嘅時候，讀熒幕內容同喺其他應用程式入面㩒掣。</string>
+    <string name="wake_channel_listening">聽住喚醒詞</string>
+    <string name="wake_channel_detected">觸發咗喚醒詞</string>
+    <string name="wake_channel_problem">喚醒詞有問題</string>
+    <string name="wake_listening_title">Lacia 聽緊</string>
+    <string name="wake_listening_text">講「%1$s」</string>
+    <string name="wake_listening_paused">助理處理緊指令時暫停；搞掂之後會繼續</string>
+    <string name="wake_detected_title">聽到「%1$s」</string>
+    <string name="wake_detected_text">撳一下先講嘢</string>
+    <string name="wake_problem_title">喚醒詞停咗</string>
+
+    <string name="onb_title">首次啟動設定</string>
+    <string name="onb_continue">繼續</string>
+    <string name="onb_back">返回</string>
+    <string name="onb_return">返回</string>
+    <string name="onb_retry">再試</string>
+    <string name="onb_login">登入</string>
+    <string name="onb_settings">設定</string>
+    <string name="onb_skip">跳過</string>
+    <string name="onb_confirm">確認</string>
+    <string name="onb_finish">完成</string>
+    <string name="onb_cd_back">返回上一頁</string>
+
+    <string name="onb_language_title">揀語言：</string>
+    <string name="onb_language_search_hint">搜尋</string>
+    <string name="onb_cd_search">搜尋語言</string>
+
+    <string name="onb_mic_title">語音助理要麥克風權限先可以用到。</string>
+    <string name="onb_mic_aside">（唔係嘅話，佢攞啲乜嚟聽指令？…）</string>
+    <string name="onb_mic_body">我哋想邀請你允許 Project Lacia 用麥克風。佢靠麥克風聽你嘅喚醒詞同指令。你未開口之前，乜都唔會錄低、唔會傳出去；錄低嘅聲都唔會離開部機。</string>
+    <string name="onb_mic_open_settings">權限設定</string>
+
+    <string name="onb_provider_title">揀你嘅服務提供方：</string>
+    <string name="onb_provider_official">官方 Project Lacia 伺服器</string>
+    <string name="onb_provider_selfhosted">自架伺服器</string>
+    <string name="onb_provider_llm_only">淨係 LLM</string>
+    <string name="onb_provider_no_llm">冇 LLM</string>
+    <string name="onb_explain_official">所有嘢都由官方 Project Lacia 伺服器處理，包括語言模型嗰啲呼叫。</string>
+    <string name="onb_explain_selfhosted">路由同官方伺服器一樣，不過你自己入自己部伺服器嘅地址。</string>
+    <string name="onb_explain_llm_only">路由同所有語言模型呼叫都喺部手機度做；模型你自己設定。</string>
+    <string name="onb_explain_no_llm">冇語言模型。基本語音功能照用到，但要明人話嘅複雜動作就可能做唔到。</string>
+    <string name="onb_failed">連唔到去伺服器。請再試過或者揀其他選項。</string>
+
+    <string name="onb_username">用戶名稱</string>
+    <string name="onb_password">密碼</string>
+    <string name="onb_server_url">伺服器 API 位址</string>
+    <string name="onb_login_gmail">用 GMail 登入</string>
+    <string name="onb_scan_qr">掃 QR 碼</string>
+
+
+    <!-- SERVER_API_DOC.md: pairing and account registration (setup 1-1a / 1-2a). -->
+    <string name="onb_pairing_code">配對碼</string>
+    <string name="onb_pair_with_code">用配對碼配對</string>
+    <string name="onb_email">電郵</string>
+    <string name="onb_create_account">開新帳號</string>
+    <string name="onb_signup_closed_note">呢個伺服器未開放註冊。有帳號嘅照樣可以登入。</string>
+    <string name="onb_err_pairing_rejected">配對碼無效、過咗期或者已經用咗。</string>
+    <string name="onb_err_rate_limited">試太多次喇。等十分鐘再試。</string>
+    <string name="onb_err_signup_closed">呢個伺服器未開放註冊。就用佢個控制台畀嘅配對碼，或者搵管理員。</string>
+    <string name="onb_err_email_taken">呢個電郵已經註冊咗。改為登入啦。</string>
+    <string name="onb_err_bad_login">電郵或者密碼唔啱。</string>
+    <string name="onb_err_unreachable">連唔上伺服器。檢查下地址同網絡。</string>
+    <string name="onb_err_generic">伺服器拒絕咗個請求。再試一次。</string>
+
+    <string name="onb_llm_type">LLM API 類型</string>
+    <string name="onb_llm_base_url">LLM 基礎位址</string>
+    <string name="onb_llm_base_url_hint">留空就用呢個類型嘅預設地址</string>
+    <string name="onb_llm_model">模型名稱</string>
+    <string name="onb_llm_api_key">API 金鑰</string>
+    <string-array name="onb_llm_api_types">
+        <item>OpenAI 相容</item>
+        <item>Anthropic</item>
+    </string-array>
+
+    <string name="onb_no_llm_note">注意：冇 LLM 嘅時候，Project Lacia 仲係可以用嚟做基本嘅語音助理，不過要明人話嘅複雜任務就可能唔係樣樣都得。</string>
+
+    <string name="onb_wake_title">揀你嘅喚醒詞：</string>
+    <string name="onb_wake_builtin">「Hey, Lacia!」</string>
+    <string name="onb_wake_custom">自己輸入</string>
+    <string name="onb_register_voice">註冊聲紋</string>
+    <string name="onb_wake_phrase">喚醒詞</string>
+
+    <string name="onb_train_title">請喺手機平時擺嗰個距離，對住部手機將喚醒詞重複 %1$d 次。</string>
+    <string name="onb_train_say">講「%1$s」三次，每次之後停一停。</string>
+    <string name="onb_train_retry_hint">聽唔到。我哋試多次。</string>
+    <string name="onb_train_mismatch_hint">啱啱聽到嘅係「%1$s」，同喚醒詞唔符。再講一次。</string>
+    <string name="onb_train_done_hint">聽完三次喇。準備好就㩒繼續。</string>
+    <string name="onb_verify_title">佢而家應該聽得到你講嘢喇。得閒就嗌佢啦！</string>
+    <string name="onb_verify_hint">嗌一次「%1$s」。</string>
+    <string name="onb_received">收到喇！</string>
+
+    <string name="onb_phone_title">開啟手機控制</string>
+    <string name="onb_phone_body">手機控制就係畀 Lacia 幫你操作部機嘅能力：你嗌佢做嘢嗰陣，佢識開應用程式、讀熒幕上嘅內容，然後喺入面㩒。Android 將呢樣嘢收喺無障礙權限度，喺系統設定授權，亦可隨時收返；只對呢個應用程式生效。冇咗佢，助理照樣聽到講到，但幫唔到你郁部機。</string>
+    <string name="onb_phone_open">開啟手機控制</string>
+    <string name="onb_phone_already_on">手機控制已經開咗。</string>
+
+    <string name="onb_done_title">你搞掂喇！</string>
+    <string name="onb_done_body">喺設定度揀 Lacia 做你嘅語音助理，就可以開始用喇！</string>
+    <string name="onb_open_settings_failed">呢部機開唔到助理設定。</string>
+</resources>

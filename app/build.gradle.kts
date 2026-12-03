@@ -56,6 +56,20 @@ android {
             buildConfigString(localOr("lacia.llm.apiKey", "")),
         )
 
+        // The hosted-loop gateway (HOSTED_LOOP_PLAN.md §4): when set, the phone agent's
+        // model calls cross to the served gateway (its keys, its metering, its logs)
+        // instead of calling the provider from the phone. Empty = direct, as always.
+        buildConfigField(
+            "String",
+            "AGENT_GATEWAY_URL",
+            buildConfigString(localOr("lacia.agent.gateway", "")),
+        )
+        buildConfigField(
+            "String",
+            "AGENT_GATEWAY_TOKEN",
+            buildConfigString(localOr("lacia.agent.gatewayToken", "")),
+        )
+
         // Language used for replies before any transcript exists (mic failures, silence), and
         // the fallback when the utterance has no letters at all. "zh" or "en".
         buildConfigField(
