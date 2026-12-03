@@ -75,6 +75,8 @@ private fun serve() {
             // The one seeded device token for this run (HOSTED_LOOP_PLAN.md §5, personal mode).
             println("device token: $it")
         }
+        // Shape, not value: enough to debug credential loading without leaking the secret.
+        println("token loaded: length=${token.length} first=${token.first()} last=${token.last()}")
 
     val baseUrl = System.getenv("LACIA_MODEL_BASE_URL").orEmpty().trim()
     val model = System.getenv("LACIA_MODEL_MODEL").orEmpty().trim()
