@@ -28,6 +28,8 @@ class DecideServer(
     private val signupsOpen: Boolean = true,
     private val vault: CredentialVault? = null,
     private val defaultModelConfig: ModelConfig? = null,
+    private val bindAddress: String = "*",
+    private val trustProxy: Boolean = false,
 ) {
 
     companion object {
@@ -38,15 +40,19 @@ class DecideServer(
         const val SESSION_COOKIE = "lacia_session"
     }
 
-    fun start(): HttpServer = HttpServer.create(InetSocketAddress(port), 0).apply {
+    fun start(): HttpServer = run {
+        System.setProperty("LACIA_TRUST_PROXY", System.getenv("LACIA_TRUST_PROXY") ?: (if (trustProxy) "true" else "false"))
+        val socketAddress = if (bindAddress == "*" || bindAddress.isBlank()) InetSocketAddress(port) else InetSocketAddress(bindAddress, port)
+        val http = HttpServer.create(socketAddress, 0)
         val workers = System.getenv("LACIA_WORKERS")?.toIntOrNull()?.coerceIn(2, 64) ?: 12
-        executor = Executors.newFixedThreadPool(workers)
-        createContext("/v1/agent/decide", this@DecideServer::handleDecide)
-        createContext("/v1/pair", this@DecideServer::handlePair)
-        createContext("/v1/gateway/completions", this@DecideServer::handleGateway)
-        createContext("/v1/dashboard", this@DecideServer::handleDashboard)
-        createContext("/", this@DecideServer::handleRoot)
-        start()
+        http.executor = Executors.newFixedThreadPool(workers)
+        http.createContext("/v1/agent/decide", this@DecideServer::handleDecide)
+        http.createContext("/v1/pair", this@DecideServer::handlePair)
+        http.createContext("/v1/gateway/completions", this@DecideServer::handleGateway)
+        http.createContext("/v1/dashboard", this@DecideServer::handleDashboard)
+        http.createContext("/", this@DecideServer::handleRoot)
+        http.start()
+        return http
     }
 
     private fun handleRoot(exchange: HttpExchange) {
@@ -848,7 +854,7 @@ class DecideServer(
             return
         }
         val session = store.createSession(userId)
-        val secure = exchange.requestHeaders.getFirst("X-Forwarded-Proto") == "https" && System.getenv("LACIA_TRUST_PROXY") == "true"
+        val secure = exchange.requestHeaders.getFirst("X-Forwarded-Proto") == "https" && System.getProperty("LACIA_TRUST_PROXY") == "true"
         exchange.responseHeaders.add(
             "Set-Cookie",
             "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax" + if (secure) "; Secure" else "",

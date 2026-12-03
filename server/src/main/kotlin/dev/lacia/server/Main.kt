@@ -98,6 +98,9 @@ private fun adminArg(command: String, args: Array<String>, index: Int): String =
 
 private fun serve() {
     val port = System.getenv("LACIA_SERVER_PORT")?.toIntOrNull() ?: 8080
+    // Bind address: loopback in deployments that terminate TLS in front (nginx on 443),
+    // so the only public entry is the TLS front; "*" listens on every interface.
+    val bind = System.getenv("LACIA_BIND").orEmpty().ifBlank { "*" }
 
     val token = System.getenv("LACIA_SERVER_TOKEN").takeUnless { it.isNullOrBlank() }
         ?: System.getenv("LACIA_SERVER_TOKEN_FILE")?.takeIf { it.isNotBlank() }
@@ -148,9 +151,8 @@ private fun serve() {
         signupsOpen = System.getenv("LACIA_SIGNUP_OPEN") != "false",
         vault = vault,
         defaultModelConfig = ModelConfig(baseUrl = baseUrl, apiKey = apiKey, model = model),
+        bindAddress = bind,
+        trustProxy = System.getenv("LACIA_TRUST_PROXY") == "true",
     ).start()
-    println(
-        "decide v1 listening on :$port" +
-            if (episodesDir != null) ", episodes at $episodesDir" else ", episode logging off",
-    )
+    println("decide v1 listening on $bind:$port" + if (episodesDir != null) ", episodes at $episodesDir" else ", episode logging off")
 }
