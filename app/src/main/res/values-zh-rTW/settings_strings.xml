@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The preferred-language and agent-ability-provider screens, in the same words the
+     onboarding's own translations use (伺服器, 配對碼, 僅語言模型…). -->
+<resources>
+    <string name="language_title">語言偏好</string>
+    <string name="language_note">此偏好會套用到本應用程式的介面。回覆本身已會跟隨你說話的語言。</string>
+
+    <string name="provider_title">智能體能力提供方</string>
+    <string name="provider_paired_heading">已配對的裝置</string>
+    <string name="provider_paired_server">部署位址</string>
+    <string name="provider_paired_name">裝置名稱</string>
+    <string name="provider_paired_email">帳號</string>
+    <string name="provider_unpair">解除配對</string>
+    <string name="provider_unpair_confirm">要從 %1$s 解除此裝置的配對嗎？重新配對之前，智能體能力將不再來自該部署。</string>
+    <string name="provider_apply">套用</string>
+    <string name="provider_nollm_done">助手現在不使用語言模型運作。</string>
+    <string name="provider_nollm_kept_note">在「僅語言模型」下填寫的模型資訊會保留，切換回來時原樣恢復。</string>
+    <string name="provider_paired">已配對到 %1$s。</string>
+    <string name="provider_unpaired">已解除配對。請重新配對，或切換到「僅語言模型」來使用裝置上的模型。</string>
+
+    <string name="config_section_provider">智能體能力提供方</string>
+    <string name="config_provider_row">提供方、配對與模型</string>
+    <string name="config_language_row_text">語言偏好</string>
+</resources>

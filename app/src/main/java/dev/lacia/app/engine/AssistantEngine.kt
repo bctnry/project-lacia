@@ -17,12 +17,15 @@ import dev.lacia.core.router.Outcome
 import dev.lacia.core.tts.Synthesizer
 import dev.lacia.skills.SkillContext
 import dev.lacia.skills.UtteranceMailbox
+import dev.lacia.app.onboarding.OnboardingStore
+import dev.lacia.app.wake.WakeWordService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
@@ -46,8 +49,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - ASR then runs over the buffered audio. Streaming partials during VAD needs both consumers
  *   fed from a shared channel and is the M1.5 upgrade.
  *
- * Language is decided from the transcript, not from a setting: [defaultPhrases] is only used
- * before we have heard anything (mic failures, silence).
+ * The reply language follows a user lock when one is set ([phrasesFor]); without a lock it is
+ * decided from the transcript itself, and [defaultPhrases] only covers the lines spoken before
+ * anything was heard (mic failures, silence).
  */
 class AssistantEngine(
     context: Context,
@@ -63,6 +67,15 @@ class AssistantEngine(
 
     private val appContext = context.applicationContext
     private val segmenter = VadSegmenter(vad)
+
+    /**
+     * One voice at a time. The microphone is a single HAL device and the assistant speaks with
+     * the same speaker it listens with: two turns running at once overlap their answers — a wake
+     * hit that fired mid-turn used to open a second screen while the first turn was still
+     * talking, and the user heard the reply twice. A turn that arrives while another holds the
+     * lock is refused, not queued; whoever asked can simply ask again.
+     */
+    private val turnMutex = Mutex()
 
     /**
      * Debug: writes the exact audio the voice gate scores to files/turn.wav.
@@ -120,6 +133,17 @@ class AssistantEngine(
     }
 
     /**
+     * The phrases this turn speaks with: a locked assistant-reply language (user's choice, set
+     * in settings — deliberately not the app's screen language) wins; without a lock the
+     * utterance decides, and before anything was heard the build default applies.
+     */
+    private fun phrasesFor(utterance: String?): Phrases {
+        val lock = OnboardingStore(appContext).assistantLanguage
+        if (lock != null) return Phrases.forTag(lock) ?: defaultPhrases
+        return utterance?.let { Phrases.forText(it) } ?: defaultPhrases
+    }
+
+    /**
      * One conversational turn.
      *
      * [noSpeechTimeoutMs] turns the turn into a follow-up window: if nobody starts speaking within
@@ -128,6 +152,14 @@ class AssistantEngine(
      */
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     fun listenOnce(noSpeechTimeoutMs: Long? = null): Flow<PipelineEvent> = channelFlow {
+        if (!turnMutex.tryLock()) {
+            android.util.Log.w("Lacia.Engine", "turn refused: another turn is active")
+            send(PipelineEvent.Failed("the assistant is already in a conversation"))
+            return@channelFlow
+        }
+        // The wake service holds the microphone between turns and is how a second capture fails;
+        // it also cannot fire while the assistant is talking if it is not listening at all.
+        WakeWordService.suspend(appContext)
         val trace = TurnTrace()
         trace.mark("wake")
         // Speech produced from here to the turn's end is a record line naming this turn, which
@@ -144,7 +176,7 @@ class AssistantEngine(
         // conversation, and "Yes?" at each one would interrupt the answer being given to it.
         if (noSpeechTimeoutMs == null) {
             trace.mark("ack")
-            speakAndTrace(defaultPhrases.wakeAck(), trace)
+            speakAndTrace(phrasesFor(null).wakeAck(), trace)
         }
 
         val segment = try {
@@ -154,7 +186,7 @@ class AssistantEngine(
             // how "StandaloneCoroutine was cancelled" reached the screen.
             throw cancelled
         } catch (throwable: Throwable) {
-            send(PipelineEvent.Failed(defaultPhrases.noMicrophone(throwable.message.orEmpty()), throwable))
+            send(PipelineEvent.Failed(phrasesFor(null).noMicrophone(throwable.message.orEmpty()), throwable))
             return@channelFlow
         }
 
@@ -162,7 +194,7 @@ class AssistantEngine(
             if (noSpeechTimeoutMs != null) {
                 send(PipelineEvent.FollowUpExpired)
             } else {
-                send(PipelineEvent.Failed(defaultPhrases.nothingHeard()))
+                send(PipelineEvent.Failed(phrasesFor(null).nothingHeard()))
             }
             return@channelFlow
         }
@@ -197,8 +229,13 @@ class AssistantEngine(
 
         // Room noise reaches the recogniser as a single common word: "The." in the log, five turns
         // in a row. Routing that spends a model call and speaks an answer to a fridge.
-        if (utterance != null && isProbableNoise(utterance)) {
-            android.util.Log.d("Lacia.Engine", "ignoring probable noise transcript: '$utterance'")
+        val speechMs = segment.speechEndMs - segment.speechStartMs
+        // Noise reaches the recogniser as something word-shaped in two ways: a blip too short to
+        // be a request (the VAD opened on the sound, the recogniser barely answered), and a
+        // rendering of a real noise word. The floor is kept under every confirmation length so
+        // "好" and "yes" survive; anything at or below it is the room, not the user.
+        if (utterance != null && (isProbableNoise(utterance) || speechMs < MIN_SPEECH_MS)) {
+            android.util.Log.d("Lacia.Engine", "ignoring noise input: '$utterance', ${speechMs}ms")
             if (noSpeechTimeoutMs != null) {
                 send(PipelineEvent.FollowUpExpired)
             } else {
@@ -219,35 +256,43 @@ class AssistantEngine(
 
         // The reply language follows the request language, so a Mandarin question gets a
         // Mandarin answer even on an English phone.
-        val phrases = Phrases.forText(utterance)
+        val phrases = phrasesFor(utterance)
 
         // Who is speaking, checked before what was said is acted on. The wake word accepts anybody;
         // this is the first point where refusing is both possible and useful, and a command is long
         // enough for a speaker model to mean something.
+        var speaker: String? = null
+        var phoneControlAllowed = true
         val gate = voiceGate
         if (gate != null) {
             // Debug capture happens whether or not a voiceprint exists, so the audio can be
             // examined while the gate is switched off.
             saveTurnAudio(segment.pcm)
 
-            val print = gate.current()
-            if (print != null) {
-                val voiceStarted = System.currentTimeMillis()
-                val score = gate.score(segment.pcm.toShortArray(), print)
-                trace.mark("voice")
+            // Several voices can be enrolled, each with its own permissions; the utterance's
+            // embedding is computed once and compared against every stored print.
+            val started = System.currentTimeMillis()
+            val matched = gate.match(segment.pcm.toShortArray())
+            trace.mark("voice")
+            if (matched != null) {
+                speaker = matched.name
+                phoneControlAllowed = gate.phoneControlAllowed(matched.name)
                 android.util.Log.i(
                     "Lacia.Voice",
-                    "voice check: score ${score?.let { "%.3f".format(it) } ?: "unavailable"}, " +
-                        "threshold ${"%.3f".format(print.threshold)}, " +
-                        "${System.currentTimeMillis() - voiceStarted} ms",
+                    "voice match \u201C${matched.name}\u201D: score ${"%.3f".format(matched.score)}, " +
+                        "threshold ${"%.3f".format(matched.print.threshold)}, " +
+                        "${System.currentTimeMillis() - started} ms",
                 )
-                if (score == null || score < print.threshold) {
-                    val refusal = phrases.voiceNotRecognised()
-                    send(PipelineEvent.Reply(refusal))
-                    speakAndTrace(refusal, trace)
-                    send(PipelineEvent.TurnFinished(trace.flush()))
-                    return@channelFlow
-                }
+            } else if (gate.isEnrolled()) {
+                android.util.Log.i(
+                    "Lacia.Voice",
+                    "voice refused: no enrolled print matched, ${System.currentTimeMillis() - started} ms",
+                )
+                val refusal = phrases.voiceNotRecognised()
+                send(PipelineEvent.Reply(refusal))
+                speakAndTrace(refusal, trace)
+                send(PipelineEvent.TurnFinished(trace.flush()))
+                return@channelFlow
             }
         }
 
@@ -269,6 +314,16 @@ class AssistantEngine(
             phrases = phrases,
             askUser = { question -> hearAnswer(question, trace, captureLock) },
             utterances = mailbox,
+            speaker = speaker,
+            phoneControlAllowed = phoneControlAllowed,
+            // The one capture a skill may request: speaker enrollment records the actual voice.
+            // Same lock as hearAnswer, so it cannot collide with the ambient listener.
+            recordUtterance = {
+                kotlinx.coroutines.delay(250)
+                captureLock.withLock {
+                    segmenter.collect(capture.blocks(), capture.blockDurationMs, trace, QUESTION_WINDOW_MS)
+                }?.pcm
+            },
         )
 
         try {
@@ -309,6 +364,10 @@ class AssistantEngine(
         }
 
         send(PipelineEvent.TurnFinished(trace.flush()))
+    }.onCompletion {
+        // Runs on completion, cancellation AND failure: the wake word comes back exactly once.
+        turnMutex.unlock()
+        WakeWordService.resume(appContext)
     }
 
     /**
@@ -331,12 +390,12 @@ class AssistantEngine(
             // how "StandaloneCoroutine was cancelled" reached the screen.
             throw cancelled
         } catch (throwable: Throwable) {
-            send(PipelineEvent.Failed(defaultPhrases.noMicrophone(throwable.message.orEmpty()), throwable))
+            send(PipelineEvent.Failed(phrasesFor(null).noMicrophone(throwable.message.orEmpty()), throwable))
             return@channelFlow
         }
 
         if (segment == null) {
-            send(PipelineEvent.Failed(defaultPhrases.nothingHeard()))
+            send(PipelineEvent.Failed(phrasesFor(null).nothingHeard()))
             return@channelFlow
         }
 
@@ -452,13 +511,10 @@ class AssistantEngine(
                 }
             val line = heard?.takeIf { it.isNotBlank() && !isProbableNoise(it) } ?: continue
 
-            val print = gate?.current()
-            if (print != null) {
-                val score = gate.score(segment.pcm.toShortArray(), print)
-                if (score == null || score < print.threshold) {
-                    android.util.Log.i("Lacia.Ambient", "mid-task line refused by the voice gate")
-                    continue
-                }
+            val matched = gate?.match(segment.pcm.toShortArray())
+            if (gate?.isEnrolled() == true && matched == null) {
+                android.util.Log.i("Lacia.Ambient", "mid-task line refused by the voice gate")
+                continue
             }
             android.util.Log.i("Lacia.Ambient", "mid-task: \"$line\"")
             mailbox.put(line)
@@ -523,7 +579,13 @@ class AssistantEngine(
         val KEEP = setOf("no", "yes", "ok", "okay", "stop", "cancel", "不", "是", "好", "对")
 
         /** What a noise burst decodes to on this recogniser. */
-        val NOISE = setOf("the", "a", "an", "and", "but", "oh", "uh", "um", "嗯", "呃")
+        val NOISE = setOf(
+            "the", "a", "an", "and", "but", "oh", "uh", "um", "hmm", "er", "huh",
+            "嗯", "呃", "哦", "噢", "喔", "哎", "嗯嗯", "呃呃",
+        )
+
+        /** Shorter than this, a transcript is the room: see the noise check in [listenOnce]. */
+        const val MIN_SPEECH_MS = 350L
 
         /**
          * How long a question may wait for its answer. Matches the session's answer window: a

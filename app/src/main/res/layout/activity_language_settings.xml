@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Preferred language: the six entries the onboarding language screen offers, written straight
+    into the same preference that screen writes. Selecting an entry saves immediately and
+    recreates the screen so its own strings re-resolve in the new language — the same mechanics
+    the onboarding screen uses. Rows are built in code because the list comes from
+    OnboardingLanguage.ALL.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/language_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/onb_background"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingBottom="32dp">
+
+        <TextView
+            android:id="@+id/language_back"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/onb_cd_back"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/onb_ic_back"
+            android:gravity="center_vertical"
+            android:text="@string/config_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="20sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/language_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/language_note"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <RadioGroup
+            android:id="@+id/language_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/config_card"
+            android:orientation="vertical"
+            android:paddingVertical="6dp" />
+
+        <!-- The ASSISTANT's reply language, deliberately separate from the screen language:
+             one is what this app looks like, the other is what the assistant speaks. -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/assistant_reply_section"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/assistant_reply_note"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <RadioGroup
+            android:id="@+id/assistant_language_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/config_card"
+            android:orientation="vertical"
+            android:paddingVertical="6dp" />
+    </LinearLayout>
+</ScrollView>

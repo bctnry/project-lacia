@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The app theme: the framework Material Light base every screen already assumed, plus light
+    status/navigation bars. With Android 15+ forcing edge-to-edge for targetSdk 35, the white
+    screens run under the system bars, so dark icons are what stays readable there. Screens pad
+    themselves by the real bar/cutout insets through DisplayInsets.applyToRoot.
+-->
+<resources>
+    <style name="LaciaTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

@@ -9,6 +9,7 @@
     Colours and the contrast budget are the onboarding palette (onboarding_colors.xml).
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wake_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/onb_background"
@@ -277,6 +278,15 @@
                 android:textColor="@color/onb_text_secondary"
                 android:textSize="13sp" />
 
+            <!-- One row per enrolled voiceprint: name, whether it may act on the phone, and
+                 a delete affordance. Built in code because the count is not fixed. -->
+            <LinearLayout
+                android:id="@+id/voice_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical" />
+
             <Button
                 android:id="@+id/enroll_voice"
                 android:layout_width="match_parent"
@@ -284,17 +294,6 @@
                 android:layout_marginTop="12dp"
                 android:background="@drawable/onb_button_outline"
                 android:text="@string/voice_enroll_button"
-                android:textColor="@color/onb_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/forget_voice"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/onb_button_outline"
-                android:text="@string/voice_forget_button"
                 android:textColor="@color/onb_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />

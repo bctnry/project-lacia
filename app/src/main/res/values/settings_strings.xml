@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The two settings screens added with the home shell: the preferred language and the
+    agent-ability provider, the latter following the onboarding's provider step (its own
+    strings — onb_provider_*, onb_explain_*, onb_llm_*, onb_pairing_*, onb_err_* — are reused
+    verbatim so the two flows read identically).
+-->
+<resources>
+
+    <!-- Preferred language -->
+    <string name="language_title">Preferred language</string>
+    <string name="language_note">Kept as your preference and applied to this app’s screens. The replies themselves already follow the language you speak.</string>
+
+    <!-- Agent ability provider -->
+    <string name="provider_title">Agent ability provider</string>
+    <string name="provider_paired_heading">Paired device</string>
+    <string name="provider_paired_server">Deployment</string>
+    <string name="provider_paired_name">Device name</string>
+    <string name="provider_paired_email">Account</string>
+    <string name="provider_unpair">UNPAIR</string>
+    <string name="provider_unpair_confirm">Unpair this device from %1$s? Agent abilities stop coming from that deployment until it is paired again.</string>
+    <string name="provider_apply">APPLY</string>
+    <string name="provider_nollm_done">The assistant now runs without a language model.</string>
+    <string name="provider_nollm_kept_note">The model details typed under LLM-only are kept and return when you switch back.</string>
+    <string name="provider_paired">Paired to %1$s.</string>
+    <string name="provider_unpaired">Device unpaired. Pair again, or switch the mode to LLM-only for the on-device model.</string>
+
+    <!-- Settings hub rows for the two screens -->
+    <string name="config_section_provider">Agent ability provider</string>
+    <string name="config_provider_row">Provider, pairing and model</string>
+    <string name="config_language_row_text">Preferred language</string>
+</resources>

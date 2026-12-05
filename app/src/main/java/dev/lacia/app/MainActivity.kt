@@ -357,7 +357,7 @@ class MainActivity : ComponentActivity() {
         val gate = (application as LaciaApplication).voiceGate
         val started = System.currentTimeMillis()
         val recordings = files.map { readWavBlocks(it).toShortArray() }
-        val result = runCatching { gate.enroll(recordings) }.getOrElse { throwable ->
+        val result = runCatching { gate.enroll("probe", recordings) }.getOrElse { throwable ->
             android.util.Log.e(SAMPLE_TAG, "voice probe: enrollment failed", throwable)
             files.forEach { it.delete() }
             return
@@ -367,7 +367,8 @@ class MainActivity : ComponentActivity() {
             is dev.lacia.app.voice.VoiceGate.Enrollment.Saved -> {
                 android.util.Log.i(
                     SAMPLE_TAG,
-                    "voice probe: enrolled ${result.used} clips in ${System.currentTimeMillis() - started} ms, " +
+                    "voice probe: enrolled \u201C${result.name}\u201D from ${result.used} clips in " +
+                        "${System.currentTimeMillis() - started} ms, " +
                         "agreement %.3f, threshold %.3f".format(result.agreement, result.print.threshold),
                 )
             }
@@ -380,22 +381,22 @@ class MainActivity : ComponentActivity() {
         }
 
         val probe = java.io.File(filesDir, "verify.wav")
-        val print = gate.current()
-        if (probe.exists() && print != null) {
+        if (probe.exists()) {
             val pcm = readWavBlocks(probe).toShortArray()
-            val score = gate.score(pcm, print)
+            val match = gate.match(pcm)
             android.util.Log.i(
                 SAMPLE_TAG,
-                "voice probe: verify score ${score?.let { "%.3f".format(it) } ?: "unavailable"}, " +
-                    "threshold ${"%.3f".format(print.threshold)} -> " +
-                    if (score != null && score >= print.threshold) "accepted" else "refused",
+                "voice probe: matched ${match?.name ?: "none"}, " +
+                    "score ${match?.score?.let { "%.3f".format(it) } ?: "unavailable"}, " +
+                    "threshold ${match?.print?.threshold?.let { t -> "%.3f".format(t) } ?: "n/a"} -> " +
+                    if (match != null) "accepted" else "refused",
             )
             probe.delete()
         }
 
-        gate.forget()
+        gate.prints().forEach { gate.forget(it) }
         files.forEach { it.delete() }
-        append("voice probe done; stored voiceprint removed again")
+        append("voice probe done; stored voiceprints removed again")
     }
 
     /**
@@ -672,7 +673,8 @@ class MainActivity : ComponentActivity() {
 
         private const val KEY_TRANSCRIBE_ONLY = "transcribeOnly"
 
-        private const val FOLLOW_UP_WINDOW_MS = 6_000L
+        // Matches the home screen's window; both were reported too short in use.
+        private const val FOLLOW_UP_WINDOW_MS = 10_000L
         private const val ANSWER_WINDOW_MS = 20_000L
 
         /** Matched with the session loop: a booking-length exchange spends a dozen turns. */

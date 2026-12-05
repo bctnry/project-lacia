@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import dev.lacia.app.LaciaLocale
 import dev.lacia.app.onboarding.OnboardingStore
+import dev.lacia.app.settings.StatusSummary
 import dev.lacia.app.voice.AssistSetup
 import dev.lacia.app.wake.WakeWordService
 import dev.lacia.app.wake.WakeWordSettings
@@ -73,6 +74,7 @@ class ConfigActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_config)
+        DisplayInsets.applyToRoot(this, findViewById(R.id.config_root))
 
         statusView = findViewById(R.id.config_status)
         noticeView = findViewById(R.id.config_notice)
@@ -89,7 +91,10 @@ class ConfigActivity : ComponentActivity() {
             startActivity(Intent(this, WakeWordSetupActivity::class.java))
         }
         findViewById<View>(R.id.config_llm_row).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            startActivity(Intent(this, ProviderSettingsActivity::class.java))
+        }
+        findViewById<View>(R.id.config_language_row).setOnClickListener {
+            startActivity(Intent(this, LanguageSettingsActivity::class.java))
         }
         findViewById<View>(R.id.config_assistant_row).setOnClickListener {
             AssistSetup.openAssistantSettings(this)
@@ -165,18 +170,7 @@ class ConfigActivity : ComponentActivity() {
         val application = application as LaciaApplication
         val wake = WakeWordSettings(this)
 
-        statusView.text = buildString {
-            append("model:     ").append(
-                application.llm.status.lineSequence().firstOrNull().orEmpty(),
-            )
-            append("\nwake:      ").append(
-                if (wake.enabled) "on — “${wake.phraseForDisplay()}”" else "off",
-            )
-            append("\nspeech:    ").append(application.speechStatus)
-            append("\nassistant: ").append(
-                if (AssistSetup.isDefaultAssistant(this@ConfigActivity)) "yes" else "no",
-            )
-        }
+        statusView.text = StatusSummary.summary(this)
 
         wakeSummary.text = if (wake.enabled) {
             getString(R.string.config_wake_summary_on, wake.phraseForDisplay())
@@ -184,8 +178,9 @@ class ConfigActivity : ComponentActivity() {
             getString(R.string.config_wake_summary_off)
         }
 
-        // LlmRuntime.status is "model via provider" plus the address, or the reason it is off.
-        llmSummary.text = application.llm.status
+        // The row's head line names the mode in the onboarding's own words; the state card above
+        // carries the detail, which the mode now drives (hosted answers included).
+        llmSummary.text = modeLabelText()
 
         val isDefault = AssistSetup.isDefaultAssistant(this)
         assistantSummary.text = getString(
@@ -195,6 +190,14 @@ class ConfigActivity : ComponentActivity() {
 
         languageSummary.text = OnboardingStore(this).languageLabel
             ?: getString(R.string.config_language_not_chosen)
+    }
+
+    /** The provider mode, named exactly as the onboarding names its provider options. */
+    private fun modeLabelText(): String = when (OnboardingStore(this).effectiveMode()) {
+        OnboardingStore.MODE_OFFICIAL -> getString(R.string.onb_provider_official)
+        OnboardingStore.MODE_SELF_HOSTED -> getString(R.string.onb_provider_selfhosted)
+        OnboardingStore.MODE_NO_LLM -> getString(R.string.onb_provider_no_llm)
+        else -> getString(R.string.onb_provider_llm_only)
     }
 
     private fun granted(permission: String): Boolean =

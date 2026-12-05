@@ -181,4 +181,13 @@
 
     <string name="open_settings">Settings</string>
     <string name="open_onboarding">First-run onboarding (prototype)</string>
+    <string name="voice_permission">Phone control</string>
+    <string name="voice_delete">Delete voice</string>
+    <string name="voice_name_title">Name this voice</string>
+
+    <!-- The assistant's reply-language lock (deliberately separate from the screen language) -->
+    <string name="assistant_reply_section">Assistant reply language</string>
+    <string name="assistant_reply_follow">Follow the conversation</string>
+    <string name="assistant_reply_note">Applies to what the assistant SPEAKS: its fixed phrases and the model\u2019s answers. The screens of this app keep the language chosen above.</string>
+
 </resources>

@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
@@ -57,7 +59,7 @@ class WakeWordSetupActivity : ComponentActivity() {
     private lateinit var sensitivityBlock: View
     private lateinit var sensitivityCustomNote: TextView
     private lateinit var enrollVoiceButton: Button
-    private lateinit var forgetVoiceButton: Button
+    private lateinit var voiceListContainer: LinearLayout
     private lateinit var voiceStatusView: TextView
 
     private val permissionLauncher = registerForActivityResult(
@@ -118,6 +120,7 @@ class WakeWordSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_wake_word)
+        DisplayInsets.applyToRoot(this, findViewById(R.id.wake_root))
 
         settings = WakeWordSettings(this)
         statusView = findViewById(R.id.status)
@@ -129,7 +132,7 @@ class WakeWordSetupActivity : ComponentActivity() {
         sensitivityBlock = findViewById(R.id.sensitivity_block)
         sensitivityCustomNote = findViewById(R.id.sensitivity_custom_note)
         enrollVoiceButton = findViewById(R.id.enroll_voice)
-        forgetVoiceButton = findViewById(R.id.forget_voice)
+        voiceListContainer = findViewById(R.id.voice_list)
         voiceStatusView = findViewById(R.id.voice_status)
 
         val sensitivity = findViewById<RadioGroup>(R.id.sensitivity)
@@ -161,11 +164,6 @@ class WakeWordSetupActivity : ComponentActivity() {
             if (hasMicrophone()) enrollVoice() else voicePermissionLauncher.launch(
                 Manifest.permission.RECORD_AUDIO,
             )
-        }
-        forgetVoiceButton.setOnClickListener {
-            voiceGate()?.forget()
-            refreshStatus()
-            show(getString(R.string.voice_forgotten))
         }
 
         resetButton.setOnClickListener {
@@ -331,12 +329,33 @@ class WakeWordSetupActivity : ComponentActivity() {
      * across a room will not match how they actually talk to the phone.
      */
     private fun enrollVoice() {
+        val input = EditText(this)
+        android.app.AlertDialog.Builder(this)
+            .setTitle(getString(R.string.voice_name_title))
+            .setView(input)
+            .setPositiveButton(android.R.string.ok) { dialog, _ ->
+                dialog.dismiss()
+                startVoiceEnrollment(input.text.toString().trim())
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** The recording flow for one named voice: the person speaking now becomes that print. */
+    private fun startVoiceEnrollment(name: String) {
         val gate = voiceGate() ?: return
+        if (name.isEmpty()) {
+            show(getString(R.string.voice_name_title))
+            return
+        }
+        if (gate.exists(name)) {
+            show(getString(R.string.voice_enroll_failed, "a voice called \u201C$name\u201D is already enrolled"))
+            return
+        }
         val wasEnabled = settings.enabled
 
         WakeWordService.stop(this)
         enrollVoiceButton.isEnabled = false
-        forgetVoiceButton.isEnabled = false
 
         lifecycleScope.launch {
             try {
@@ -358,7 +377,7 @@ class WakeWordSetupActivity : ComponentActivity() {
                     files.map { WakeSampleRecorder.readPcm(it) }
                 }
 
-                when (val result = gate.enroll(recordings)) {
+                when (val result = gate.enroll(name, recordings)) {
                     is VoiceGate.Enrollment.Saved -> {
                         show(
                             getString(
@@ -383,7 +402,6 @@ class WakeWordSetupActivity : ComponentActivity() {
                 show(getString(R.string.voice_enroll_failed, throwable.message.orEmpty()))
             } finally {
                 enrollVoiceButton.isEnabled = true
-                forgetVoiceButton.isEnabled = true
                 if (wasEnabled) WakeWordService.start(this@WakeWordSetupActivity)
             }
         }
@@ -413,6 +431,73 @@ class WakeWordSetupActivity : ComponentActivity() {
         } else {
             getString(R.string.voice_status_off)
         }
+        refreshVoiceList()
+    }
+
+    /**
+     * One row per enrolled voiceprint: its name, whether it may act on the phone, and a ✕ that
+     * deletes it after a confirmation. Rebuilt from storage on every refresh, so deletions made
+     * by the spoken skill show up the moment the screen comes back.
+     */
+    private fun refreshVoiceList() {
+        val gate = voiceGate()
+        val names = gate?.prints().orEmpty()
+        voiceListContainer.isVisible = names.isNotEmpty()
+        voiceListContainer.removeAllViews()
+        if (gate == null) return
+
+        val density = resources.displayMetrics.density
+        fun px(v: Int) = (density * v).toInt()
+
+        for (name in names) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = px(52)
+            }
+            row.addView(TextView(this).apply {
+                text = name
+                textSize = 16f
+                setTextColor(getColor(R.color.onb_text_primary))
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f,
+                ).apply { marginEnd = px(8) }
+            })
+            row.addView(Switch(this).apply {
+                isChecked = gate.phoneControlAllowed(name)
+                contentDescription = getString(R.string.voice_permission)
+                setOnCheckedChangeListener { _, checked ->
+                    gate.setPhoneControl(name, checked)
+                    android.util.Log.d("Lacia.Voice", "phone control for “$name”: $checked")
+                }
+            })
+            row.addView(TextView(this).apply {
+                text = "✕"
+                textSize = 20f
+                setTextColor(getColor(R.color.onb_text_secondary))
+                val pad = px(12)
+                setPadding(pad, pad / 2, pad / 2, pad / 2)
+                contentDescription = getString(R.string.voice_delete)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { confirmDeleteVoice(name) }
+            })
+            voiceListContainer.addView(row)
+        }
+    }
+
+    private fun confirmDeleteVoice(name: String) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle(name)
+            .setPositiveButton(R.string.voice_delete) { dialog, _ ->
+                dialog.dismiss()
+                voiceGate()?.forget(name)
+                refreshStatus()
+            }
+            .setNegativeButton(android.R.string.cancel) { dialog, _ -> dialog.dismiss() }
+            .show()
     }
 
     private fun refreshStatus() {

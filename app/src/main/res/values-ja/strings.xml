@@ -161,4 +161,12 @@
     <string name="onb_done_title">これで準備完了！</string>
     <string name="onb_done_body">設定で Lacia を音声アシスタントに選べば、すぐ使えます！</string>
     <string name="onb_open_settings_failed">この端末ではアシスタント設定を開けませんでした。</string>
+    <string name="voice_permission">この声の操作許可</string>
+    <string name="voice_delete">声の登録を削除</string>
+    <string name="voice_name_title">この声の名前を付ける</string>
+
+    <string name="assistant_reply_section">返信の言語</string>
+    <string name="assistant_reply_follow">会話の言語に合わせる</string>
+    <string name="assistant_reply_note">アシスタントが\u201c発話する\u201d内容に適用されます。定型フレーズとモデルの返信の両方です。このアプリの画面は上で選んだ言語のままです。</string>
+
 </resources>

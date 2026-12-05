@@ -67,9 +67,26 @@ class PhoneUseSkill(
     )
 
     override suspend fun execute(args: Args, ctx: SkillContext): SkillResult {
+        // Acting on the phone is the capability voiceprints are permitted or denied per voice:
+        // the gate decided who is speaking, this decides what that voice may ask for. Silent,
+        // because the refusal was already spoken into the turn.
+        if (!ctx.phoneControlAllowed) {
+            ctx.speak(ctx.phrases.voiceNotPermitted())
+            return SkillResult.Silent("voice ${ctx.speaker ?: "(unknown)"} lacks phone-control permission")
+        }
         val request = args.text("request")?.trim()?.takeIf { it.isNotEmpty() }
             ?: args.utterance.trim()
         if (request.isEmpty()) return SkillResult.Failed("I need to know what to do on the phone.")
+        if (!phone.available) {
+            // The binding is asynchronous and the platform drops it when the process is
+            // restarted. Ask for a rebind and give the service a moment to attach before
+            // telling the user it is off; a transient state should not fail the task.
+            phone.requestRebind()
+            val deadline = System.currentTimeMillis() + PHONE_BIND_WAIT_MS
+            while (!phone.available && System.currentTimeMillis() < deadline) {
+                delay(250)
+            }
+        }
         if (!phone.available) {
             return SkillResult.Failed(
                 "phone control is off. Enable it in Settings, Accessibility, Lacia.",
@@ -1308,6 +1325,9 @@ class PhoneUseSkill(
 
     private companion object {
         const val SETTLE_MS = 700L
+
+        /** How long a task waits for the accessibility service to bind before giving up. */
+        const val PHONE_BIND_WAIT_MS = 10_000L
 
         /** Failure notices per episode: the "trying another way" line's own small budget. */
         const val MILESTONE_LINES = 2

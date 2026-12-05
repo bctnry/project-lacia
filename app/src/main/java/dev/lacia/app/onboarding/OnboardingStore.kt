@@ -13,13 +13,27 @@ import dev.lacia.app.R
  * simplified versus traditional Chinese — that the recogniser output will follow later; nothing in
  * the pipeline reads it yet. `serverUrl` keeps the self-hosted address typed during setup.
  *
+ * `providerMode` is the onboarding's provider decision ("setup 1"), now also editable in
+ * settings, and it decides which provider actually serves the agent's abilities:
+ *
+ * - [MODE_OFFICIAL]: the official deployment (pairing stored in [dev.lacia.app.server.DeviceCredentials]).
+ * - [MODE_SELF_HOSTED]: the user's own deployment, the same pairing with their address.
+ * - [MODE_LLM_ONLY]: the on-device language model, configured in settings.
+ * - [MODE_NO_LLM]: no language model at all.
+ *
+ * A null value means the decision was never recorded (a check-out nobody onboarded, or a device
+ * paired before this existed). The effective mode then derives from the pairing state: paired
+ * devices are hosted, everything else is the build's on-device default.
+ *
  * `completed` is the "first time onboarding (no local data)" boundary of the prototype: while it
  * is false the flow should be reachable, once true it should stay out of the way.
  */
 class OnboardingStore(context: Context) {
 
+    private val appContext = context.applicationContext
+
     private val preferences =
-        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     var completed: Boolean
         get() = preferences.getBoolean(KEY_COMPLETED, false)
@@ -39,12 +53,47 @@ class OnboardingStore(context: Context) {
         get() = preferences.getString(KEY_SERVER_URL, null)
         set(value) = preferences.edit().putString(KEY_SERVER_URL, value).apply()
 
+    /**
+     * The language the ASSISTANT replies in, or null to follow the conversation: fixed phrases
+     * then follow the utterance (the CJK heuristic) and the model is asked to mirror the user.
+     * A locked tag pins both the fixed phrases (Phrases.forTag) and the model's reply language.
+     * Deliberately separate from [language], which is the app's screen language.
+     */
+    var assistantLanguage: String?
+        get() = preferences.getString(KEY_ASSISTANT_LANGUAGE, null)
+        set(value) = preferences.edit().putString(KEY_ASSISTANT_LANGUAGE, value).apply()
+
+    /** One of [MODE_OFFICIAL], [MODE_SELF_HOSTED], [MODE_LLM_ONLY], [MODE_NO_LLM], or null. */
+    var providerMode: String?
+        get() = preferences.getString(KEY_PROVIDER_MODE, null)
+        set(value) = preferences.edit().putString(KEY_PROVIDER_MODE, value).apply()
+
+    /**
+     * The mode actually in force: the stored decision is authoritative, and a device with no
+     * recorded decision keeps working the way it was before the modes existed — a paired device
+     * is hosted, an unpaired one runs the on-device model the build defaults to.
+     */
+    fun effectiveMode(): String {
+        providerMode?.let { return it }
+        val credentials = dev.lacia.app.server.DeviceCredentials(appContext)
+        if (!credentials.isPaired) return MODE_LLM_ONLY
+        val official = credentials.serverUrl == dev.lacia.app.server.DeviceCredentials.OFFICIAL_URL
+        return if (official) MODE_OFFICIAL else MODE_SELF_HOSTED
+    }
+
     companion object {
         private const val FILE = "lacia.onboarding"
         private const val KEY_COMPLETED = "completed"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_LANGUAGE_LABEL = "language-label"
         private const val KEY_SERVER_URL = "server-url"
+        private const val KEY_PROVIDER_MODE = "provider-mode"
+        private const val KEY_ASSISTANT_LANGUAGE = "assistant-language"
+
+        const val MODE_OFFICIAL = "official"
+        const val MODE_SELF_HOSTED = "self-hosted"
+        const val MODE_LLM_ONLY = "llm-only"
+        const val MODE_NO_LLM = "no-llm"
     }
 }
 

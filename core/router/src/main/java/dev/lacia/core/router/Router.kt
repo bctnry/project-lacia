@@ -32,6 +32,12 @@ class Router(
     private val llmProvider: () -> LlmClient? = { null },
     private val intents: IntentClassifier? = null,
     private val minimumIntentConfidence: Float = 0.62f,
+    /**
+     * The reply-language instruction for the model, resolved per turn: null keeps the default
+     * "mirror the user", a locked tag pins the model to one language. Built by the caller so
+     * this core class stays free of Android storage.
+     */
+    private val replyDirective: () -> String? = { null },
 ) {
 
     suspend fun handle(
@@ -117,6 +123,10 @@ class Router(
         return escalate(utterance, client, ctx, history)
     }
 
+    /** The system prompt with the reply-language sentence swapped for a locked tag's directive. */
+    private fun systemPrompt(): String =
+        SYSTEM_PROMPT.replace(REPLY_LANGUAGE_DEFAULT, replyDirective() ?: REPLY_LANGUAGE_DEFAULT)
+
     private suspend fun escalate(
         utterance: String,
         client: LlmClient,
@@ -124,7 +134,7 @@ class Router(
         history: List<ChatMessage>,
     ): Outcome {
         val request = LlmRequest(
-            system = SYSTEM_PROMPT,
+            system = systemPrompt(),
             messages = history + ChatMessage.user(utterance),
             tools = registry.toolSchemas(),
         )
@@ -323,6 +333,12 @@ class Router(
         /** Longest run before a comma is treated as a sentence end anyway. */
         private const val CLAUSE_CJK_CHARS = 20
         private const val CLAUSE_LATIN_CHARS = 80
+
+        /**
+         * The default reply-language sentence, also the replace-anchor when a lock pins one.
+         * The app resolves a locked tag into a per-language directive ("Always reply in …").
+         */
+        private const val REPLY_LANGUAGE_DEFAULT = "Reply in the same language the user used."
 
         /**
          * Kept short on purpose. Long system prompts cost first-token latency on every single

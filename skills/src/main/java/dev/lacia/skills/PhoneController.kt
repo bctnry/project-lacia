@@ -13,6 +13,16 @@ interface PhoneController {
     /** False until the user enables the accessibility service. */
     val available: Boolean
 
+    /**
+     * Asks the platform to reconnect the accessibility service.
+     *
+     * Android drops the binding when the hosting process is force-stopped and does not
+     * restore it on its own. Rewriting the enabled-services setting makes the system bind
+     * again. Returns false when the app cannot write secure settings or the service is not
+     * listed as enabled, in which case the caller still has to send the user to Settings.
+     */
+    fun requestRebind(): Boolean = false
+
     /** A text listing of the current screen: labels, roles, and tap coordinates. */
     fun describeScreen(): String
 

@@ -161,4 +161,12 @@
     <string name="onb_done_title">你搞掂喇！</string>
     <string name="onb_done_body">喺設定度揀 Lacia 做你嘅語音助理，就可以開始用喇！</string>
     <string name="onb_open_settings_failed">呢部機開唔到助理設定。</string>
+    <string name="voice_permission">操作手機權限</string>
+    <string name="voice_delete">刪除聲紋</string>
+    <string name="voice_name_title">幫呢個聲紋改名</string>
+
+    <string name="assistant_reply_section">回覆語言</string>
+    <string name="assistant_reply_follow">跟隨對話語言</string>
+    <string name="assistant_reply_note">淨係適用於個助手 \u201c講出嚟\u201d 嘅內容：固定句子同模型嘅回覆都算。呢個 App 嘅畫面照舊用上面揀嘅語言。</string>
+
 </resources>

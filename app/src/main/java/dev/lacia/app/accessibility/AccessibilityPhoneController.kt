@@ -14,6 +14,39 @@ class AccessibilityPhoneController(private val context: Context) : PhoneControll
 
     override val available: Boolean get() = Phone.available
 
+    /**
+     * Rewrites the enabled-services setting so the platform binds the service again.
+     *
+     * `am force-stop` (which the benchmark harness uses to get a clean process between
+     * tasks) unbinds an accessibility service, and Android never rebinds it until the
+     * setting changes. The debug build is installed with WRITE_SECURE_SETTINGS, so the
+     * app can repair its own binding instead of asking the user to visit Settings.
+     */
+    override fun requestRebind(): Boolean {
+        if (Phone.available) return true
+        val component = android.content.ComponentName(context, PhoneUseService::class.java)
+            .flattenToString()
+        val resolver = context.contentResolver
+        val enabled = android.provider.Settings.Secure.getString(
+            resolver,
+            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ).orEmpty()
+        if (!enabled.split(':').contains(component)) return false
+        return runCatching {
+            android.provider.Settings.Secure.putString(
+                resolver,
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                enabled,
+            )
+            android.provider.Settings.Secure.putInt(
+                resolver,
+                android.provider.Settings.Secure.ACCESSIBILITY_ENABLED,
+                1,
+            )
+            true
+        }.getOrDefault(false)
+    }
+
     override fun describeScreen(): String = Phone.describeScreen()
 
     override suspend fun tap(x: Int, y: Int): Boolean = Phone.tap(x, y)

@@ -22,6 +22,7 @@ import dev.lacia.core.tts.ScriptSynthesizer
 import dev.lacia.core.tts.SherpaSynthesizer
 import dev.lacia.skills.SkillRegistry
 import dev.lacia.app.accessibility.AccessibilityPhoneController
+import dev.lacia.app.onboarding.OnboardingStore
 import dev.lacia.app.timer.AndroidTimerAlarm
 import dev.lacia.skills.impl.CancelTimerSkill
 import dev.lacia.skills.impl.OpenAppSkill
@@ -75,23 +76,50 @@ class LaciaApplication : Application() {
 
         // The phone agent may route its model calls through the hosted-loop server's
         // gateway (SERVER_API_DOC.md): the server then holds the model keys, meters and
-        // logs every agent decision. The device's own pairing (onboarding) wins over the
-        // build-time bench credential, and is read per call so pairing mid-session takes
-        // effect from the next step. Chat and the router keep the in-app provider, whose
+        // logs every agent decision. Chat and the router keep the in-app provider, whose
         // streaming protects time-to-first-word.
         val deviceCredentials = dev.lacia.app.server.DeviceCredentials(this)
-        // Resolved per call: SharedPreferences reads are cheap, and this is what makes a
-        // pairing completed during the same session apply from the very next agent step.
+        val onboardingStoreForMode = OnboardingStore(this)
+        llmSettings = LlmSettingsStore(this)
+
+        // The provider mode chosen in onboarding or settings decides who serves the agent's
+        // abilities, resolved per call so a settings change applies from the very next step:
+        //
+        // - a recorded hosted decision (official / self-hosted): the paired deployment's gateway;
+        // - a recorded llm-only decision: the on-device model exactly as configured — whatever
+        //   pairing exists stays unused for abilities, which is the point of the switch;
+        // - a recorded no-llm decision: nothing;
+        // - no recorded decision: the exact precedence this build has always had — a paired
+        //   device is hosted, an unpaired one falls to the build-time bench credential (whose
+        //   benchmark episodes must keep working) and then to the on-device model.
+        //
+        // LlmRuntime gates the on-device model by the same mode, so in hosted and no-llm modes
+        // its status line carries the hosted answer instead of a client.
+        llm = LlmRuntime(
+            llmSettings,
+            modeProvider = { onboardingStoreForMode.effectiveMode() },
+            hostedServerName = { deviceCredentials.serverUrl.ifBlank { null } },
+        )
         val agentGatewayProvider: () -> dev.lacia.core.router.LlmClient? = {
-            when {
-                deviceCredentials.isPaired -> deviceCredentials.gatewayClient()
-                BuildConfig.AGENT_GATEWAY_URL.isNotBlank() -> {
-                    dev.lacia.core.router.HostedLlmClient(
-                        BuildConfig.AGENT_GATEWAY_URL,
-                        BuildConfig.AGENT_GATEWAY_TOKEN,
-                    )
+            when (onboardingStoreForMode.providerMode) {
+                OnboardingStore.MODE_NO_LLM -> null
+                OnboardingStore.MODE_OFFICIAL,
+                OnboardingStore.MODE_SELF_HOSTED,
+                -> deviceCredentials.gatewayClient().takeIf { deviceCredentials.isPaired }
+
+                OnboardingStore.MODE_LLM_ONLY -> llm.current
+                null -> when {
+                    deviceCredentials.isPaired -> deviceCredentials.gatewayClient()
+                    BuildConfig.AGENT_GATEWAY_URL.isNotBlank() -> {
+                        dev.lacia.core.router.HostedLlmClient(
+                            BuildConfig.AGENT_GATEWAY_URL,
+                            BuildConfig.AGENT_GATEWAY_TOKEN,
+                        )
+                    }
+                    else -> llm.current
                 }
-                else -> null
+
+                else -> llm.current
             }
         }
 
@@ -110,7 +138,11 @@ class LaciaApplication : Application() {
                  * spends 5–10 steps reading it and 5–8 more per converted item, and the early
                  * cap is what made multi-item tasks end in "I could not finish that in N steps".
                  */
-                PhoneUseSkill({ agentGatewayProvider() ?: llm.current }, phoneController, maxSteps = 160),
+                PhoneUseSkill(agentGatewayProvider, phoneController, maxSteps = 160),
+                // The spoken form of the wake screen's voice enrollment (「开始声纹录制」):
+                // with prints enrolled the engine's gate only reaches skills for matched
+                // voices, so who may enroll is decided before this runs.
+                dev.lacia.app.voice.VoiceEnrollSkill(voiceGate),
             ),
         )
 
@@ -119,9 +151,6 @@ class LaciaApplication : Application() {
         // The wake matcher compares what the recogniser wrote across its per-utterance language
         // flips; the platform's ICU supplies the sound spellings that make those comparable.
         dev.lacia.core.wake.PhraseMatcher.romanizer = dev.lacia.app.wake.IcuRomanizer
-
-        llmSettings = LlmSettingsStore(this)
-        llm = LlmRuntime(llmSettings)
 
         val defaultPhrases = if (BuildConfig.ASSISTANT_LANG.startsWith("zh")) {
             Phrases.chinese
@@ -135,7 +164,25 @@ class LaciaApplication : Application() {
             assets.open("model-intents/lacia-intents.bin").use { IntentClassifier(it.readBytes()) }
         }.onFailure { android.util.Log.w("Lacia.Router", "intent model unavailable", it) }.getOrNull()
 
-        val router = Router(registry, llmProvider = { llm.current }, intents = intents)
+        // The reply-language lock: null follows the conversation; a locked tag pins both the
+        // model (this directive) and the fixed phrases (Phrases.forTag in the engine).
+        val replyDirective: () -> String? = {
+            when (onboardingStoreForMode.assistantLanguage?.lowercase()) {
+                "en" -> "Always reply in English."
+                "ja" -> "Always reply in Japanese."
+                "ko" -> "Always reply in Korean."
+                "zh-hans" -> "Always reply in Simplified Chinese (简体中文)."
+                "zh-hant" -> "Always reply in Traditional Chinese (繁體中文)."
+                "yue" -> "Always reply in Cantonese, written in Traditional Chinese (廣東話，用繁體中文書寫)."
+                else -> null
+            }
+        }
+        val router = Router(
+            registry,
+            llmProvider = { llm.current },
+            intents = intents,
+            replyDirective = replyDirective,
+        )
 
         // Speech is wired behind the observability chokepoint: logcat sees every utterance as
         // `Lacia.Speech`, and the same lines land in files/speech/*.jsonl, one file per episode.

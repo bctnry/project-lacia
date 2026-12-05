@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The agent-ability provider, in settings, following the onboarding's provider step: the same
+    four options and explanation lines, with each option's setup expanding underneath —
+    pairing against the deployment (official: fixed address; self-hosted: typed address), the
+    on-device model fields (LLM-only), or the no-model apply. The mode itself is applied by the
+    option's own action, exactly like the onboarding flow applies on its CONTINUE/LOGIN buttons.
+    Palette: onboarding_colors.xml. Localised option labels come from the onboarding strings.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/provider_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/onb_background"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingBottom="32dp">
+
+        <TextView
+            android:id="@+id/provider_back"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/onb_cd_back"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/onb_ic_back"
+            android:gravity="center_vertical"
+            android:text="@string/config_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="20sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/provider_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/provider_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/config_card"
+            android:fontFamily="monospace"
+            android:padding="14dp"
+            android:textColor="@color/onb_text_primary"
+            android:textIsSelectable="true"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:labelFor="@id/provider_group"
+            android:text="@string/onb_provider_title"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/provider_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/config_card"
+            android:orientation="vertical"
+            android:paddingVertical="6dp">
+
+            <RadioButton
+                android:id="@+id/provider_mode_official"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:buttonTint="@color/onb_primary"
+                android:minHeight="48dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/onb_provider_official"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="16sp" />
+
+            <RadioButton
+                android:id="@+id/provider_mode_selfhosted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:buttonTint="@color/onb_primary"
+                android:minHeight="48dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/onb_provider_selfhosted"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="16sp" />
+
+            <RadioButton
+                android:id="@+id/provider_mode_llm"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:buttonTint="@color/onb_primary"
+                android:minHeight="48dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/onb_provider_llm_only"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="16sp" />
+
+            <RadioButton
+                android:id="@+id/provider_mode_nollm"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:buttonTint="@color/onb_primary"
+                android:minHeight="48dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/onb_provider_no_llm"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="16sp" />
+        </RadioGroup>
+
+        <TextView
+            android:id="@+id/provider_explain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <!-- LLM-only: the on-device model form -->
+        <LinearLayout
+            android:id="@+id/provider_llm_block"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:labelFor="@+id/provider_llm_type"
+                android:text="@string/onb_llm_type"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="18sp" />
+
+            <Spinner
+                android:id="@+id/provider_llm_type"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/onb_field"
+                android:entries="@array/onb_llm_api_types" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:labelFor="@id/provider_llm_url"
+                android:text="@string/onb_llm_base_url"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="18sp" />
+
+            <EditText
+                android:id="@+id/provider_llm_url"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:autofillHints="url"
+                android:background="@drawable/onb_field"
+                android:hint="@string/onb_llm_base_url_hint"
+                android:inputType="textUri"
+                android:minHeight="48dp"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/onb_text_primary"
+                android:textColorHint="@color/onb_text_secondary" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:labelFor="@id/provider_llm_model"
+                android:text="@string/onb_llm_model"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="18sp" />
+
+            <EditText
+                android:id="@+id/provider_llm_model"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:autofillHints=""
+                android:background="@drawable/onb_field"
+                android:hint="@string/onb_llm_model_hint"
+                android:inputType="text"
+                android:minHeight="48dp"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/onb_text_primary"
+                android:textColorHint="@color/onb_text_secondary" />
+
+            <TextView
+                android:id="@+id/provider_llm_key_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:labelFor="@id/provider_llm_key"
+                android:text="@string/onb_llm_api_key"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="18sp" />
+
+            <EditText
+                android:id="@+id/provider_llm_key"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:autofillHints=""
+                android:background="@drawable/onb_field"
+                android:inputType="textPassword"
+                android:minHeight="48dp"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/onb_text_primary" />
+
+            <Button
+                android:id="@+id/provider_llm_save"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="24dp"
+                android:background="@drawable/onb_button"
+                android:text="@string/settings2_test_save"
+                android:textColor="@color/onb_on_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/provider_llm_save_untested"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/onb_button_outline"
+                android:text="@string/settings2_save_untested"
+                android:textColor="@color/onb_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/provider_llm_reset"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="@string/settings_reset"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <!-- Official: fixed deployment; pairing form or the paired card -->
+        <LinearLayout
+            android:id="@+id/provider_official_block"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <include layout="@layout/provider_pair_section" android:id="@+id/provider_official_pair" />
+        </LinearLayout>
+
+        <!-- Self-hosted: typed deployment; pairing form or the paired card -->
+        <LinearLayout
+            android:id="@+id/provider_selfhosted_block"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <include layout="@layout/provider_pair_section" android:id="@+id/provider_selfhosted_pair" />
+        </LinearLayout>
+
+        <!-- No LLM: note + apply -->
+        <LinearLayout
+            android:id="@+id/provider_nollm_block"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="@string/onb_no_llm_note"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="15sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/provider_nollm_kept_note"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/provider_nollm_apply"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="24dp"
+                android:background="@drawable/onb_button"
+                android:text="@string/provider_apply"
+                android:textColor="@color/onb_on_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/provider_wait"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="16dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/provider_error"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:textColor="@color/onb_error"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/provider_result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textColor="@color/onb_text_primary"
+            android:textIsSelectable="true"
+            android:textSize="14sp" />
+    </LinearLayout>
+</ScrollView>

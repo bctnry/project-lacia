@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The pairing section shared by the official and self-hosted options in the provider settings:
+    a paired-device card when a pairing exists, otherwise the onboarding's pairing form (a
+    dashboard pairing code, or an account sign-in / sign-up). The same layout is included twice
+    — once per option — and each inclusion is addressed through its own root id; the ids inside
+    repeat per inclusion on purpose, and lookups always run from an inclusion’s root.
+    The URL field is shown only for the self-hosted inclusion.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- Paired state -->
+    <LinearLayout
+        android:id="@+id/pair_paired_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:background="@drawable/config_card"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/provider_paired_heading"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/provider_paired_server"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/pair_server"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textIsSelectable="true"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/provider_paired_name"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/pair_device"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/provider_paired_email"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/pair_account"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/pair_unpair"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/onb_button_outline"
+            android:text="@string/provider_unpair"
+            android:textColor="@color/onb_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Pairing form (hidden while paired) -->
+    <LinearLayout
+        android:id="@+id/pair_form"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/pair_url_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:labelFor="@id/pair_url"
+            android:text="@string/onb_server_url"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
+
+        <EditText
+            android:id="@+id/pair_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:autofillHints="url"
+            android:background="@drawable/onb_field"
+            android:inputType="textUri"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/onb_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:labelFor="@id/pair_code"
+            android:text="@string/onb_pairing_code"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
+
+        <EditText
+            android:id="@+id/pair_code"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:autofillHints=""
+            android:background="@drawable/onb_field"
+            android:inputType="text"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/onb_text_primary" />
+
+        <Button
+            android:id="@+id/pair_with_code"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/onb_button"
+            android:text="@string/onb_pair_with_code"
+            android:textColor="@color/onb_on_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/pair_signup_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/onb_signup_closed_note"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:labelFor="@id/pair_email"
+            android:text="@string/onb_email"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
+
+        <EditText
+            android:id="@+id/pair_email"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:autofillHints="email"
+            android:background="@drawable/onb_field"
+            android:inputType="textEmailAddress"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/onb_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:labelFor="@id/pair_password"
+            android:text="@string/onb_password"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
+
+        <EditText
+            android:id="@+id/pair_password"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:autofillHints=""
+            android:background="@drawable/onb_field"
+            android:inputType="textPassword"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/onb_text_primary" />
+
+        <Button
+            android:id="@+id/pair_login"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/onb_button"
+            android:text="@string/onb_login"
+            android:textColor="@color/onb_on_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/pair_create"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/onb_button"
+            android:text="@string/onb_create_account"
+            android:textColor="@color/onb_on_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

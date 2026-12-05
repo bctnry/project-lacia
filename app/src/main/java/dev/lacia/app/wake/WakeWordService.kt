@@ -16,7 +16,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.lacia.app.LaciaLocale
-import dev.lacia.app.MainActivity
+import dev.lacia.app.HomeActivity
 import dev.lacia.core.audio.AdaptiveVad
 import dev.lacia.core.wake.HotwordDetector
 import dev.lacia.core.wake.PhraseGateHotwordDetector
@@ -66,6 +66,7 @@ class WakeWordService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        serviceRunning = true
         createChannels()
 
         val settings = WakeWordSettings(this)
@@ -173,9 +174,9 @@ class WakeWordService : Service() {
 
             // Opening the app from the background is restricted. Try it, and keep the
             // notification as the fallback so the user is never left with a silent miss.
-            val intent = Intent(this@WakeWordService, MainActivity::class.java).apply {
+            val intent = Intent(this@WakeWordService, HomeActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra(MainActivity.EXTRA_AUTO_LISTEN, true)
+                putExtra(HomeActivity.EXTRA_AUTO_LISTEN, true)
             }
             runCatching { startActivity(intent) }
                 .onFailure { Log.w(TAG, "could not open the app; notification only", it) }
@@ -239,6 +240,7 @@ class WakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        serviceRunning = false
         main.removeCallbacks(resumeAfterTurn)
         listenJob?.cancel()
         detector?.release()
@@ -282,7 +284,7 @@ class WakeWordService : Service() {
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, HomeActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -301,7 +303,7 @@ class WakeWordService : Service() {
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, HomeActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -320,9 +322,9 @@ class WakeWordService : Service() {
         val open = PendingIntent.getActivity(
             this,
             1,
-            Intent(this, MainActivity::class.java).apply {
+            Intent(this, HomeActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra(MainActivity.EXTRA_AUTO_LISTEN, true)
+                putExtra(HomeActivity.EXTRA_AUTO_LISTEN, true)
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -369,8 +371,17 @@ class WakeWordService : Service() {
         const val ACTION_SUSPEND = "dev.lacia.app.wake.SUSPEND"
         const val ACTION_RESUME = "dev.lacia.app.wake.RESUME"
 
+        /**
+         * True while this process actually runs the service. The engine hands the microphone
+         * over around every turn; on a device where the wake word is off, those hand-overs must
+         * not start a foreground microphone service from nothing.
+         */
+        @Volatile
+        private var serviceRunning = false
+
         /** Called when the assistant starts a turn; frees the microphone for it. */
         fun suspend(context: Context) {
+            if (!serviceRunning) return
             context.startService(
                 Intent(context, WakeWordService::class.java).setAction(ACTION_SUSPEND),
             )
@@ -378,6 +389,7 @@ class WakeWordService : Service() {
 
         /** Called when a turn is over; the wake word becomes available again. */
         fun resume(context: Context) {
+            if (!serviceRunning) return
             context.startService(
                 Intent(context, WakeWordService::class.java).setAction(ACTION_RESUME),
             )

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The preferred-language and agent-ability-provider screens, in the same words the
+     onboarding's own translations use (サーバー, ペアリング, LLM のみ…). -->
+<resources>
+    <string name="language_title">使用する言語</string>
+    <string name="language_note">選択は保存され、このアプリの画面に適用されます。返事そのものは、あなたが話した言語に従います。</string>
+
+    <string name="provider_title">エージェント機能の提供元</string>
+    <string name="provider_paired_heading">ペアリング済みデバイス</string>
+    <string name="provider_paired_server">デプロイ先</string>
+    <string name="provider_paired_name">デバイス名</string>
+    <string name="provider_paired_email">アカウント</string>
+    <string name="provider_unpair">ペアリング解除</string>
+    <string name="provider_unpair_confirm">このデバイスを %1$s とのペアリングを解除しますか？再度ペアリングするまで、機能はそのサーバーから提供されません。</string>
+    <string name="provider_apply">適用</string>
+    <string name="provider_nollm_done">アシスタントは言語モデルなしで動作します。</string>
+    <string name="provider_nollm_kept_note">「LLM のみ」で入力したモデル情報は保持され、戻したときにそのまま使えます。</string>
+    <string name="provider_paired">%1$s とペアリングしました。</string>
+    <string name="provider_unpaired">ペアリングを解除しました。再度ペアリングするか、「LLM のみ」に切り替えて端末側のモデルを使ってください。</string>
+
+    <string name="config_section_provider">エージェント機能の提供元</string>
+    <string name="config_provider_row">提供元・ペアリング・モデル</string>
+    <string name="config_language_row_text">使用する言語</string>
+</resources>

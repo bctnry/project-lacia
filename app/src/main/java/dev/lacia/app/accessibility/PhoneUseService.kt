@@ -1024,6 +1024,36 @@ class PhoneUseService : AccessibilityService() {
             return points.sortedBy { it.x }
         }
 
+        /**
+         * The compose top bar's *rightmost* node, clickable or not. The clone's send
+         * glyph is a non-clickable TextView inside a non-clickable ViewGroup, so the
+         * clickable-only [topBarIcons] list stops at the icon before it; tapping that
+         * one closes compose without sending. The paperclip search still uses the
+         * clickable list, because its second-to-last entry is the attachment icon.
+         */
+        fun sendIcon(): android.graphics.Point? {
+            var best: android.graphics.Point? = null
+            for (root in freshRoots()) {
+                if (root.packageName?.toString() != pkg) continue
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1200) {
+                    val n = queue.removeFirst(); visits++
+                    if (n.isVisibleToUser) {
+                        val r = android.graphics.Rect()
+                        n.getBoundsInScreen(r)
+                        if (r.centerY() in (h / 30) until (h / 12) && r.width() in 20..(w / 4) &&
+                            r.centerX() > w / 2 && (best == null || r.centerX() > best!!.x)
+                        ) {
+                            best = android.graphics.Point(r.centerX(), r.centerY())
+                        }
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return best
+        }
+
         /** Finds a visible label, optionally only inside [onlyPackage]'s window. */
         fun findLabel(text: String, onlyPackage: String? = null): AccessibilityNodeInfo? {
             var contains: AccessibilityNodeInfo? = null
@@ -1178,7 +1208,7 @@ class PhoneUseService : AccessibilityService() {
             kotlinx.coroutines.delay(1_000)
         }
 
-        val sendCenter = topBarIcons().lastOrNull()
+        val sendCenter = sendIcon()
         val sent = sendCenter?.let { point ->
             runCatching {
                 dispatch(

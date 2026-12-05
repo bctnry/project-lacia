@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The app-icon home shell: top bar, drawer and the Talk button. Style stays with the
+    onboarding palette (onboarding_colors.xml); the drawer rows reuse labels from the other
+    screens where those already exist (config_title, config_section_wake, open_onboarding,
+    config_version), so only the genuinely new labels live here.
+-->
+<resources>
+
+    <string name="home_drawer_home">Home</string>
+    <string name="home_drawer_debug">Debug screen</string>
+    <string name="home_drawer_version">version %1$s</string>
+    <string name="home_cd_menu">Menu</string>
+    <string name="home_cd_close">Close menu</string>
+    <string name="home_talk">TALK</string>
+</resources>

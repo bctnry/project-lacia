@@ -28,9 +28,14 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import dev.lacia.app.LaciaApplication
 import dev.lacia.app.BuildConfig
+import dev.lacia.app.DisplayInsets
+import dev.lacia.app.HomeActivity
 import dev.lacia.app.LaciaLocale
 import dev.lacia.app.R
 import dev.lacia.app.accessibility.PhoneUseService
+import dev.lacia.app.onboarding.OnboardingFlow.Provider
+import dev.lacia.app.onboarding.OnboardingFlow.Step
+import dev.lacia.app.onboarding.OnboardingFlow.WakeRoute
 import dev.lacia.app.settings.LlmSettings
 import dev.lacia.app.server.DeviceCredentials
 import dev.lacia.app.voice.AssistSetup
@@ -90,16 +95,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class OnboardingActivity : ComponentActivity() {
 
-    private enum class Step {
-        LANGUAGE, MIC_NOTICE, PROVIDER,
-        OFFICIAL_LOGIN, SELF_HOSTED_LOGIN, LLM_ONLY, NO_LLM,
-        WAKE_SELECT, WAKE_CUSTOM, WAKE_TRAIN, WAKE_VERIFY, PHONE_CONTROL, DONE,
-    }
-
-    private enum class Provider { OFFICIAL, SELF_HOSTED, LLM_ONLY, NO_LLM }
-
-    private enum class WakeRoute { BUILT_IN, CUSTOM }
-
     private val screens = HashMap<Step, View>()
     private var step: Step? = null
     private var provider: Provider? = null
@@ -140,6 +135,7 @@ class OnboardingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_onboarding)
+        DisplayInsets.applyToRoot(this, findViewById(R.id.onb_container))
         container = findViewById(R.id.onb_container)
         store = OnboardingStore(this)
 
@@ -166,7 +162,7 @@ class OnboardingActivity : ComponentActivity() {
     public override fun onResume() {
         super.onResume()
         when (step) {
-            Step.MIC_NOTICE -> if (hasMicrophone()) show(Step.PROVIDER)
+            Step.MIC_NOTICE -> if (hasMicrophone()) show(OnboardingFlow.afterLanguage(true))
             Step.WAKE_TRAIN -> if (listenJob == null) {
                 resetTrainingUi()
                 startTraining()
@@ -198,19 +194,7 @@ class OnboardingActivity : ComponentActivity() {
     /** The prototype's own back graph; false means the flow has no earlier screen. */
     private fun goBack(): Boolean {
         val current = step ?: return false
-        return when (current) {
-            Step.LANGUAGE -> false
-            Step.MIC_NOTICE, Step.PROVIDER -> show(Step.LANGUAGE)
-            Step.OFFICIAL_LOGIN, Step.SELF_HOSTED_LOGIN, Step.LLM_ONLY, Step.NO_LLM, Step.WAKE_SELECT ->
-                show(Step.PROVIDER)
-            Step.WAKE_CUSTOM -> show(Step.WAKE_SELECT)
-            // The prototype notes that setup 4 and even the last screen return to setup 3. The
-            // phone-control screen sits between setup 4 and the end: back goes to setup 4, whose
-            // SKIP makes coming forward again cost nothing.
-            Step.WAKE_TRAIN, Step.DONE -> show(Step.WAKE_TRAIN)
-            Step.WAKE_VERIFY -> show(Step.WAKE_TRAIN)
-            Step.PHONE_CONTROL -> show(Step.WAKE_VERIFY)
-        }
+        return OnboardingFlow.backTarget(current)?.let { show(it) } ?: false
     }
 
     private fun show(target: Step): Boolean {
@@ -330,7 +314,7 @@ class OnboardingActivity : ComponentActivity() {
             // note says the very next screen follows the preference. Resources re-resolve on
             // recreation, when attachBaseContext applies the freshly stored tag, so hand the
             // next step across it and rebuild there instead of inflating under the old locale.
-            recreationEntryStep = if (hasMicrophone()) Step.PROVIDER else Step.MIC_NOTICE
+            recreationEntryStep = OnboardingFlow.afterLanguage(hasMicrophone())
             recreate()
         }
     }
@@ -379,17 +363,10 @@ class OnboardingActivity : ComponentActivity() {
         }
 
         continueButton.setOnClickListener {
-            when (provider) {
-                // SERVER_API_DOC.md §1: the pairing (or sign-in, or self-registration) screen.
-                Provider.OFFICIAL -> show(Step.OFFICIAL_LOGIN)
-                Provider.SELF_HOSTED -> show(Step.SELF_HOSTED_LOGIN)
-                Provider.LLM_ONLY -> show(Step.LLM_ONLY)
-                Provider.NO_LLM -> {
-                    configureNoLlm()
-                    show(Step.WAKE_SELECT)
-                }
-                null -> {}
-            }
+            val chosen = provider ?: return@setOnClickListener
+            // SERVER_API_DOC.md §1: the pairing (or sign-in, or self-registration) screen.
+            if (chosen == Provider.NO_LLM) configureNoLlm()
+            show(OnboardingFlow.afterProvider(chosen))
         }
     }
 
@@ -627,7 +604,16 @@ class OnboardingActivity : ComponentActivity() {
                             success.email,
                             success.layerAPublicRaw?.let(X25519Math::base64Url).orEmpty(),
                         )
-                        show(Step.WAKE_SELECT)
+                        // The provider decision is recorded: official and self-hosted pair the
+                        // same way and differ only in the deployment they belong to, so the
+                        // completed screen names the mode.
+                        OnboardingStore(this@OnboardingActivity).providerMode =
+                            if (step == Step.OFFICIAL_LOGIN) {
+                                OnboardingStore.MODE_OFFICIAL
+                            } else {
+                                OnboardingStore.MODE_SELF_HOSTED
+                            }
+                        show(OnboardingFlow.afterSetup())
                     },
                     onFailure = { failure ->
                         // Re-open the form for a corrected attempt; the screen stays put.
@@ -698,7 +684,7 @@ class OnboardingActivity : ComponentActivity() {
         view.findViewById<TextView>(R.id.onb_nollm_back).setOnClickListener { show(Step.PROVIDER) }
         view.findViewById<Button>(R.id.onb_nollm_continue).setOnClickListener {
             configureNoLlm()
-            show(Step.WAKE_SELECT)
+            show(OnboardingFlow.afterSetup())
         }
     }
 
@@ -718,14 +704,13 @@ class OnboardingActivity : ComponentActivity() {
         }
 
         continueButton.setOnClickListener {
-            when (group.checkedRadioButtonId) {
-                R.id.onb_wake_builtin -> {
-                    wakeRoute = WakeRoute.BUILT_IN
-                    show(Step.WAKE_TRAIN)
-                }
-                R.id.onb_wake_custom -> show(Step.WAKE_CUSTOM)
-                else -> {}
+            val route = when (group.checkedRadioButtonId) {
+                R.id.onb_wake_builtin -> WakeRoute.BUILT_IN
+                R.id.onb_wake_custom -> WakeRoute.CUSTOM
+                else -> return@setOnClickListener
             }
+            wakeRoute = route
+            show(OnboardingFlow.afterWakeSelect(route))
         }
     }
 
@@ -742,7 +727,7 @@ class OnboardingActivity : ComponentActivity() {
             // The typed phrase is what every attempt below is judged against.
             wakePhraseDraft = phraseField.text?.toString()?.trim().orEmpty()
             wakeRoute = WakeRoute.CUSTOM
-            show(Step.WAKE_TRAIN)
+            show(OnboardingFlow.afterWakeCustom())
         }
     }
 
@@ -750,7 +735,7 @@ class OnboardingActivity : ComponentActivity() {
         view.findViewById<TextView>(R.id.onb_train_back)
             .setOnClickListener { show(Step.WAKE_SELECT) }
         view.findViewById<Button>(R.id.onb_train_continue).setOnClickListener {
-            show(Step.WAKE_VERIFY)
+            show(OnboardingFlow.afterWakeTrain())
         }
     }
 
@@ -758,10 +743,10 @@ class OnboardingActivity : ComponentActivity() {
         view.findViewById<TextView>(R.id.onb_verify_back)
             .setOnClickListener { show(Step.WAKE_TRAIN) }
         view.findViewById<Button>(R.id.onb_verify_continue).setOnClickListener {
-            show(Step.PHONE_CONTROL)
+            show(OnboardingFlow.afterWakeVerify())
         }
         view.findViewById<Button>(R.id.onb_verify_skip).setOnClickListener {
-            show(Step.PHONE_CONTROL)
+            show(OnboardingFlow.afterWakeVerify())
         }
     }
 
@@ -777,7 +762,7 @@ class OnboardingActivity : ComponentActivity() {
                 }
         }
         view.findViewById<Button>(R.id.onb_phone_continue).setOnClickListener {
-            show(Step.DONE)
+            show(OnboardingFlow.afterPhoneControl())
         }
         if (phoneControlEnabled()) {
             view.findViewById<TextView>(R.id.onb_phone_status)
@@ -865,8 +850,10 @@ class OnboardingActivity : ComponentActivity() {
                         onSuccess = {
                             val application = application as LaciaApplication
                             application.llmSettings.save(LlmSettings(providerId, url, model, key))
+                            OnboardingStore(this@OnboardingActivity).providerMode =
+                                OnboardingStore.MODE_LLM_ONLY
                             application.llm.refresh()
-                            show(Step.WAKE_SELECT)
+                            show(OnboardingFlow.afterSetup())
                         },
                         onFailure = {
                             error.setText(R.string.onb_failed)
@@ -911,6 +898,9 @@ class OnboardingActivity : ComponentActivity() {
                 apiKey = "",
             ),
         )
+        // Note this wipes the typed model configuration — the first-run flow has no prior to
+        // keep, whereas settings' no-LLM apply deliberately keeps the typed fields.
+        OnboardingStore(this).providerMode = OnboardingStore.MODE_NO_LLM
         application.llm.refresh()
     }
 
@@ -1134,6 +1124,13 @@ class OnboardingActivity : ComponentActivity() {
         if (wakeRoute == WakeRoute.BUILT_IN) wake.useBuiltInPhrase()
         wake.enabled = true
         WakeWordService.start(this)
+        // The launcher routes here on a fresh install; finishing has to land the user on the
+        // app's home, not on an empty task. CLEAR_TOP reuses a home that opened onboarding from
+        // its own drawer instead of stacking a second copy.
+        startActivity(
+            Intent(this, HomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
         finish()
     }
 

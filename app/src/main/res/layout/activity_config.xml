@@ -5,6 +5,7 @@
     here: no adapter, noViewHolder recycling, and the accessibility tree stays flat.
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/config_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/onb_background"
@@ -153,7 +154,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
-            android:text="@string/config_section_llm"
+            android:text="@string/config_section_provider"
             android:textColor="@color/onb_text_secondary"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -178,7 +179,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/config_llm_detail"
+                    android:text="@string/config_provider_row"
                     android:textColor="@color/onb_text_primary"
                     android:textSize="16sp" />
 
@@ -259,8 +260,10 @@
             <View style="@style/ConfigDivider" />
 
             <LinearLayout
+                android:id="@+id/config_language_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="?android:attr/selectableItemBackground"
                 android:minHeight="52dp"
                 android:orientation="horizontal"
                 android:paddingVertical="8dp"
@@ -270,7 +273,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/config_status_language"
+                    android:text="@string/config_language_row_text"
                     android:textColor="@color/onb_text_primary"
                     android:textSize="16sp" />
 

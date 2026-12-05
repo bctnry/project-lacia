@@ -163,4 +163,12 @@
     <string name="onb_done_title">你已准备就绪！</string>
     <string name="onb_done_body">在设置中选择 Lacia 作为你的语音助手，即可开始使用！</string>
     <string name="onb_open_settings_failed">无法在此设备上打开助手设置。</string>
+    <string name="voice_permission">手机操作权限</string>
+    <string name="voice_delete">删除声纹</string>
+    <string name="voice_name_title">为这个声纹取名</string>
+
+    <string name="assistant_reply_section">回复语言</string>
+    <string name="assistant_reply_follow">跟随对话语言</string>
+    <string name="assistant_reply_note">仅适用于助手 \u201c说出来的\u201d 内容：固定句子与模型回复都包括。本应用的屏幕仍使用上面选择的语言。</string>
+
 </resources>

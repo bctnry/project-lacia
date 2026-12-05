@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home shell's own labels, and the drawer's onboarding entry, which overrides the
+     English base string for this language. The debug-screen entry deliberately stays English:
+     the debug harness is the benchmark target and stays English by the app's stated policy. -->
+<resources>
+    <string name="home_drawer_home">首页</string>
+    <string name="home_drawer_version">版本 %1$s</string>
+    <string name="home_cd_menu">菜单</string>
+    <string name="home_cd_close">关闭菜单</string>
+    <string name="home_talk">开始对话</string>
+    <string name="open_onboarding">首次设置（原型）</string>
+</resources>

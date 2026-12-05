@@ -93,6 +93,28 @@ class SkillContext(
      * at its step boundaries; see [UtteranceMailbox].
      */
     val utterances: UtteranceMailbox? = null,
+
+    /**
+     * The name of the voiceprint that matched this turn's utterance, or null when nobody is
+     * enrolled or the turn ran without a microphone. Skills that change who the phone answers
+     * to read this rather than re-opening the gate.
+     */
+    val speaker: String? = null,
+
+    /**
+     * Whether the voice that spoke this turn may act on the phone. True whenever no voiceprints
+     * are enrolled (the gate is off); otherwise it is the matched voiceprint's grant, which the
+     * owner manages in the wake-word screen.
+     */
+    val phoneControlAllowed: Boolean = true,
+
+    /**
+     * Captures one utterance's audio and hands back the raw PCM, or null when nobody spoke
+     * within the answer window. Exists for the one skill that needs the actual voice rather
+     * than its transcript — speaker enrollment; a stub where listening makes no sense (typed
+     * debug turns), which surfaces as "nothing was heard" rather than a crash.
+     */
+    val recordUtterance: (suspend () -> List<ShortArray>?)? = null,
 )
 
 data class ToolParameter(
