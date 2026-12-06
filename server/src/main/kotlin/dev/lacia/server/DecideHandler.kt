@@ -26,6 +26,7 @@ class DecideServer(
     private val modelName: String? = null,
     private val accounts: AccountsStore? = null,
     private val personas: PersonasStore? = null,
+    private val settings: SettingsStore? = null,
     private val signupsOpen: Boolean = true,
     private val vault: CredentialVault? = null,
     private val defaultModelConfig: ModelConfig? = null,
@@ -50,6 +51,7 @@ class DecideServer(
         http.createContext("/v1/agent/decide", this@DecideServer::handleDecide)
         http.createContext("/v1/pair", this@DecideServer::handlePair)
         http.createContext("/v1/personas", this@DecideServer::handlePersonas)
+        http.createContext("/v1/settings", this@DecideServer::handleSettings)
         http.createContext("/v1/gateway/completions", this@DecideServer::handleGateway)
         http.createContext("/v1/dashboard", this@DecideServer::handleDashboard)
         http.createContext("/", this@DecideServer::handleRoot)
@@ -688,6 +690,77 @@ class DecideServer(
             return
         }
         respond(exchange, 200, personasPayload(store, device.userId))
+    }
+
+    /**
+     * Settings sync for paired devices: one account's key/value map, readable and
+     * writable by any device token carrying `agent:self`. The device owns the key
+     * names; the server enforces shape, size, and tenancy. Last write wins per key.
+     */
+    private fun handleSettings(exchange: HttpExchange) {
+        try {
+            val store = accounts
+            val settingsStore = settings
+            if (store == null || settingsStore == null) {
+                respondError(exchange, 404, "dashboardDisabled")
+                return
+            }
+            val header = exchange.requestHeaders.getFirst("Authorization") ?: ""
+            val bearer = if (header.startsWith("Bearer ")) header.removePrefix("Bearer ").trim() else ""
+            val device = (authenticate(bearer, scope = "agent:self") as? Principal.Device)?.auth ?: run {
+                respondError(exchange, 401, "auth")
+                return
+            }
+            when (exchange.requestMethod) {
+                "GET" -> respond(exchange, 200, settingsStore.payload(device.userId))
+                "POST" -> {
+                    val bytes = Guard.readBodyCapped(exchange, SettingsRules.MAX_BODY_BYTES) ?: run {
+                        respondError(exchange, 413, "invalidRequest")
+                        return
+                    }
+                    val body = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: run {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    val changesJson = body.optJSONObject("settings") ?: run {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    if (changesJson.length() > SettingsRules.MAX_KEYS_PER_REQUEST) {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    val changes = LinkedHashMap<String, String?>()
+                    val keys = changesJson.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        if (!SettingsRules.keyValid(key)) {
+                            respondError(exchange, 400, "invalidRequest")
+                            return
+                        }
+                        val raw = changesJson.opt(key)
+                        if (raw == null || JSONObject.NULL.equals(raw)) {
+                            changes[key] = null
+                            continue
+                        }
+                        val encoded = SettingsRules.encode(raw) ?: run {
+                            respondError(exchange, 400, "invalidRequest")
+                            return
+                        }
+                        if (encoded.toByteArray(Charsets.UTF_8).size > SettingsRules.MAX_VALUE_BYTES) {
+                            respondError(exchange, 400, "invalidRequest")
+                            return
+                        }
+                        changes[key] = encoded
+                    }
+                    settingsStore.merge(device.userId, changes)
+                    respond(exchange, 200, settingsStore.payload(device.userId))
+                }
+                else -> respondError(exchange, 405, "invalidRequest")
+            }
+        } finally {
+            exchange.close()
+        }
     }
 
     /**

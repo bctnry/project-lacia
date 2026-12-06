@@ -149,6 +149,7 @@ private fun serve() {
         modelName = model,
         accounts = accounts,
         personas = accountsDb?.let { PersonasStore(it) },
+        settings = accountsDb?.let { SettingsStore(it) },
         signupsOpen = System.getenv("LACIA_SIGNUP_OPEN") != "false",
         vault = vault,
         defaultModelConfig = ModelConfig(baseUrl = baseUrl, apiKey = apiKey, model = model),

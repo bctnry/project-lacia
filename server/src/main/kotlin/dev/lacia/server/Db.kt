@@ -128,7 +128,7 @@ class Db private constructor(
     // Anything after that arrives here as a numbered migration, applied once and stamped
     // in schema_meta, with a dialect split where the SQL differs.
 
-    private val LATEST_SCHEMA_VERSION = 4
+    private val LATEST_SCHEMA_VERSION = 6
 
     private fun migrate() {
         val version = use { connection ->
@@ -148,6 +148,8 @@ class Db private constructor(
             if (version < 2) applyMigration2(connection)
             if (version < 3) applyMigration3(connection)
             if (version < 4) applyMigration4(connection)
+            if (version < 5) applyMigration5(connection)
+            if (version < 6) applyMigration6(connection)
         }
         use { connection ->
             connection.createStatement().use { it.execute("DELETE FROM schema_meta"); it.execute("INSERT INTO schema_meta VALUES ($LATEST_SCHEMA_VERSION)") }
@@ -159,6 +161,61 @@ class Db private constructor(
      * Name is unique per account (the app keys its active selection by it), prompt is free
      * text, timestamps are house-style ISO-8601 text.
      */
+    /**
+     * v6: settings change marker — one row per account carrying the last time its
+     * settings map changed at all. Without it, deleting the newest key would make the
+     * map's reported timestamp move backwards, and a polling client would conclude
+     * nothing had changed.
+     */
+    private fun applyMigration6(connection: Connection) {
+        when (dialect) {
+            DbDialect.SQLITE -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS settings_meta (" +
+                        "user_id INTEGER PRIMARY KEY REFERENCES users(id), " +
+                        "updated_at TEXT NOT NULL)"
+                )
+            }
+            DbDialect.POSTGRES -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS settings_meta (" +
+                        "user_id BIGINT PRIMARY KEY REFERENCES users(id), " +
+                        "updated_at TEXT NOT NULL)"
+                )
+            }
+        }
+    }
+
+    /**
+     * v5: settings sync — one row per account and key, value as a JSON scalar. The key is
+     * part of the primary key because the phone's sync is a per-key last-write-wins map,
+     * and timestamps are per key so a client can tell which value changed most recently.
+     */
+    private fun applyMigration5(connection: Connection) {
+        when (dialect) {
+            DbDialect.SQLITE -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS user_settings (" +
+                        "user_id INTEGER NOT NULL REFERENCES users(id), " +
+                        "key TEXT NOT NULL, " +
+                        "value_json TEXT NOT NULL, " +
+                        "updated_at TEXT NOT NULL, " +
+                        "PRIMARY KEY (user_id, key))"
+                )
+            }
+            DbDialect.POSTGRES -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS user_settings (" +
+                        "user_id BIGINT NOT NULL REFERENCES users(id), " +
+                        "key TEXT NOT NULL, " +
+                        "value_json TEXT NOT NULL, " +
+                        "updated_at TEXT NOT NULL, " +
+                        "PRIMARY KEY (user_id, key))"
+                )
+            }
+        }
+    }
+
     private fun applyMigration4(connection: Connection) {
         when (dialect) {
             DbDialect.SQLITE -> connection.createStatement().use { statement ->

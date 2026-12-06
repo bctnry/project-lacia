@@ -593,12 +593,90 @@ class AccountFlowTest {
             store.emailById(store.userBySession(session)!!)
             assertEquals(email, store.emailById(store.userBySession(session)!!))
             assertTrue(store.endSession(session))
+            // Settings sync, including the upsert and the timestamped read.
+            val settings = SettingsStore(pg)
+            val syncedUser = store.idByEmail(email)!!
+            settings.merge(syncedUser, mapOf("language" to "\"ja\"", "tts.rate" to "1.0"))
+            assertEquals("ja", settings.payload(syncedUser).getJSONObject("settings").getString("language"))
+            settings.merge(syncedUser, mapOf("language" to null))
+            assertFalse(settings.payload(syncedUser).getJSONObject("settings").has("language"))
             // Single use, dialect-independent.
             runCatching { store.redeemPairingCode(code, "again", "android") }
                 .onSuccess { throw AssertionError("the code redeemed twice") }
         } finally {
             pg.close()
         }
+    }
+
+    @Test
+    fun `settings sync between an account's devices and stay per account`() {
+        accounts.createUser("sync-a@example.com", "a-long-password", "A")
+        accounts.createUser("sync-b@example.com", "a-long-password", "B")
+        val settings = SettingsStore(db)
+        val server = startDecideServer(settingsStore = settings)
+        val port = server.address.port
+        val phone = accounts.issueDeviceToken("sync-a@example.com", "phone")
+        val tablet = accounts.issueDeviceToken("sync-a@example.com", "tablet")
+        val stranger = accounts.issueDeviceToken("sync-b@example.com", "other")
+
+        assertEquals(401, TestHttp.get(port, "/v1/settings").statusCode())
+
+        val write = TestHttp.post(
+            port, "/v1/settings",
+            JSONObject().put(
+                "settings",
+                JSONObject().put("language", "ja").put("tts.rate", 1.1).put("temp", "x"),
+            ).toString(),
+            token = phone.deviceToken,
+        )
+        assertEquals(200, write.statusCode())
+
+        // The other device of the same account sees the same map.
+        val seen = JSONObject(TestHttp.get(port, "/v1/settings", token = tablet.deviceToken).body())
+        assertEquals("ja", seen.getJSONObject("settings").getString("language"))
+        assertEquals(1.1, seen.getJSONObject("settings").getDouble("tts.rate"), 0.0)
+        assertNotNull(seen.get("updatedAt"))
+
+        // Null deletes one key; the rest stay.
+        val deleted = TestHttp.post(
+            port, "/v1/settings",
+            JSONObject().put("settings", JSONObject().put("temp", JSONObject.NULL)).toString(),
+            token = tablet.deviceToken,
+        )
+        assertEquals(200, deleted.statusCode())
+        val deletedPayload = JSONObject(deleted.body())
+        val afterDelete = deletedPayload.getJSONObject("settings")
+        assertFalse(afterDelete.has("temp"))
+        assertEquals("ja", afterDelete.getString("language"))
+        // Deleting a key still counts as a change: the marker must not move backwards.
+        assertTrue(java.time.Instant.parse(deletedPayload.getString("updatedAt"))
+            .isAfter(java.time.Instant.parse(seen.getString("updatedAt"))))
+
+        // Tenancy: another account's device gets its own empty map.
+        assertEquals(0, JSONObject(TestHttp.get(port, "/v1/settings", token = stranger.deviceToken).body())
+            .getJSONObject("settings").length())
+
+        // Shape rules: keys are lowercase identifiers, values are scalars, arrays are not.
+        assertEquals(400, TestHttp.post(
+            port, "/v1/settings",
+            JSONObject().put("settings", JSONObject().put("Language", "ja")).toString(),
+            token = phone.deviceToken,
+        ).statusCode())
+        assertEquals(400, TestHttp.post(
+            port, "/v1/settings",
+            JSONObject().put("settings", JSONObject().put("nested", JSONObject().put("a", 1))).toString(),
+            token = phone.deviceToken,
+        ).statusCode())
+        assertEquals(400, TestHttp.post(
+            port, "/v1/settings",
+            JSONObject().put("settings", JSONObject().put("list", org.json.JSONArray().put(1))).toString(),
+            token = phone.deviceToken,
+        ).statusCode())
+
+        // Account deletion drops the rows it was responsible for.
+        val userId = accounts.idByEmail("sync-a@example.com")!!
+        accounts.deleteAccount(userId)
+        assertTrue(settings.all(userId).isEmpty())
     }
 
     @Test
@@ -729,6 +807,7 @@ class AccountFlowTest {
         episodeLogger: EpisodeLogger? = null,
         vault: CredentialVault? = null,
         defaultModelConfig: ModelConfig? = null,
+        settingsStore: SettingsStore? = null,
     ): com.sun.net.httpserver.HttpServer =
         DecideServer(
             port = 0,
@@ -737,6 +816,7 @@ class AccountFlowTest {
             episodeLogger = episodeLogger,
             modelName = "stub-model",
             accounts = if (withAccounts) accounts else null,
+            settings = settingsStore,
             signupsOpen = signupsOpen,
             vault = vault,
             defaultModelConfig = defaultModelConfig,

@@ -245,6 +245,64 @@ applies on the next request with no restart.
   model + key → **Test** → Save; the gateway and the decide path pick it up on the next
   call (the panel's **Test** performs one real tiny completion before anything saves).
 
+## 8. Settings and personas sync (paired devices)
+
+Both are account-scoped libraries that every device paired to the account reads and
+writes with its normal device token (scope `agent:self`). Neither uses the dashboard
+session — the phone talks to these directly.
+
+### Settings: `GET /v1/settings`, `POST /v1/settings`
+
+```http
+GET /v1/settings
+Authorization: Bearer lt_…
+```
+```json
+{
+  "settings": { "language": "ja", "tts.rate": 1.1, "speech.brief": true },
+  "updatedAt": "2026-12-07T04:10:00Z"
+}
+```
+
+```http
+POST /v1/settings
+Authorization: Bearer lt_…
+Content-Type: application/json
+
+{ "settings": { "language": "zh-Hans", "tts.rate": null } }
+```
+
+The response is the full map after the write, same shape as `GET`. A `null` value
+deletes that key; every other value is an upsert. Rules:
+
+- Keys are `[a-z0-9][a-z0-9_.-]{0,63}` — pick stable names (`language`, `tts.rate`,
+  `speech.brief`); the server does not interpret them.
+- Values are JSON scalars: string, number, or boolean. Nested objects and arrays are
+  rejected, because a settings map is not a document store.
+- At most 128 keys per request, each value at most 8 KiB, request body at most 64 KiB.
+- Conflict policy is **last write wins per key**, with a server timestamp. `updatedAt`
+  advances on any change, deletions included, so polling can trust it as a "has anything
+  changed" marker. Two devices
+  editing the same key race; the later write is what remains. That is acceptable for
+  settings, which one person edits occasionally — it is not a merge protocol.
+- The map belongs to the account, so every device paired to it sees the same values.
+  Deleting the account deletes the rows.
+
+Suggested language key: `language`, carrying exactly the tags the onboarding screen
+offers (`en`, `ja`, `ko`, `yue`, `zh-Hans`, `zh-Hant`). The app is the authority on
+when to push and pull; the server only stores. A device should pull at login (right
+after pairing) and push on a local change; on the first sync, pushing the local value
+before pulling avoids a stale server value overwriting a deliberate recent choice.
+
+### Personas: `GET /v1/personas`
+
+The per-account persona library is read-only over this endpoint (the dashboard's
+Personas tab edits it); it returns `{ "personas": [ { "name", "prompt", "updatedAt" } ] }`.
+The phone stores the list locally and keys its active choice by name, not by id.
+
+Both endpoints answer `401 auth` without a valid device token and `404
+dashboardDisabled` on a personal-mode server with no accounts database.
+
 ## 7. Security posture, in one paragraph
 
 TLS is live (`https://lacia.canton.graphics`, Let's Encrypt, auto-renewing) and the raw
