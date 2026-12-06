@@ -103,6 +103,9 @@ class ConfigActivity : ComponentActivity() {
         findViewById<View>(R.id.config_language_row).setOnClickListener {
             startActivity(Intent(this, LanguageSettingsActivity::class.java))
         }
+        findViewById<View>(R.id.config_diagnostics_row).setOnClickListener {
+            shareDiagnostics()
+        }
         findViewById<View>(R.id.config_assistant_row).setOnClickListener {
             AssistSetup.openAssistantSettings(this)
         }
@@ -246,6 +249,34 @@ class ConfigActivity : ComponentActivity() {
             val key = group.findViewById<View>(checkedId)?.tag?.toString()
             if (key != null) settings.cadenceKey = key
         }
+    }
+
+    /**
+     * Builds the diagnostics package and hands it to a share sheet. The chooser decides where
+     * it goes — a bug report the user sends themselves is the delivery mechanism, so the app
+     * merely prepares the artifact and gets out of the way.
+     */
+    private fun shareDiagnostics() {
+        val file = dev.lacia.app.settings.Diagnostics.build(this)
+        if (file == null) {
+            notice(getString(R.string.config_diagnostics_failed))
+            return
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            this,
+            "$packageName.files",
+            file,
+        )
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, file.name)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(Intent.createChooser(share, getString(R.string.config_diagnostics))) }
+            .onFailure {
+                notice(getString(R.string.config_diagnostics_failed))
+            }
     }
 
     private fun granted(permission: String): Boolean =

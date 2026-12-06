@@ -47,4 +47,7 @@
     <string name="persona_save">保存</string>
     <string name="persona_save_failed">保存できません：%1$s</string>
     <string name="persona_empty_fields">名前とプロンプトの両方が必要です</string>
+    <string name="config_diagnostics">診断情報をエクスポート</string>
+    <string name="config_diagnostics_ready">診断パッケージを共有できます。</string>
+    <string name="config_diagnostics_failed">診断パッケージを作成できませんでした。</string>
 </resources>

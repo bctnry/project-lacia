@@ -47,4 +47,7 @@
     <string name="persona_save">保存</string>
     <string name="persona_save_failed">无法保存：%1$s</string>
     <string name="persona_empty_fields">名称和 prompt 都不能为空</string>
+    <string name="config_diagnostics">导出诊断信息</string>
+    <string name="config_diagnostics_ready">诊断信息包已准备好分享。</string>
+    <string name="config_diagnostics_failed">无法生成诊断信息包。</string>
 </resources>

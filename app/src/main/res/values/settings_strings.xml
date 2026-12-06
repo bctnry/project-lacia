@@ -57,4 +57,8 @@
     <string name="persona_save">Save</string>
     <string name="persona_save_failed">Could not save: %1$s</string>
     <string name="persona_empty_fields">both a name and a prompt are needed</string>
+    <!-- Diagnostics export -->
+    <string name="config_diagnostics">Export diagnostics</string>
+    <string name="config_diagnostics_ready">Diagnostics package ready to share.</string>
+    <string name="config_diagnostics_failed">Could not build the diagnostics package.</string>
 </resources>

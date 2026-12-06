@@ -47,4 +47,7 @@
     <string name="persona_save">儲存</string>
     <string name="persona_save_failed">儲存不到：%1$s</string>
     <string name="persona_empty_fields">名稱同 prompt 兩樣都唔可以空</string>
+    <string name="config_diagnostics">匯出診斷資料</string>
+    <string name="config_diagnostics_ready">診斷資料包已準備好分享。</string>
+    <string name="config_diagnostics_failed">整唔到診斷資料包。</string>
 </resources>
