@@ -45,6 +45,7 @@ class ConfigActivity : ComponentActivity() {
     private lateinit var assistantSummary: TextView
     private lateinit var assistantHint: TextView
     private lateinit var languageSummary: TextView
+    private lateinit var personaSummary: TextView
     private lateinit var versionSummary: TextView
 
     /**
@@ -86,6 +87,7 @@ class ConfigActivity : ComponentActivity() {
         assistantSummary = findViewById(R.id.config_assistant_summary)
         assistantHint = findViewById(R.id.config_assistant_hint)
         languageSummary = findViewById(R.id.config_language_summary)
+        personaSummary = findViewById(R.id.config_persona_summary)
         versionSummary = findViewById(R.id.config_version_summary)
 
         findViewById<View>(R.id.config_back).setOnClickListener { finish() }
@@ -94,6 +96,9 @@ class ConfigActivity : ComponentActivity() {
         }
         findViewById<View>(R.id.config_llm_row).setOnClickListener {
             startActivity(Intent(this, ProviderSettingsActivity::class.java))
+        }
+        findViewById<View>(R.id.config_persona_row).setOnClickListener {
+            startActivity(Intent(this, PersonaSettingsActivity::class.java))
         }
         findViewById<View>(R.id.config_language_row).setOnClickListener {
             startActivity(Intent(this, LanguageSettingsActivity::class.java))
@@ -194,6 +199,10 @@ class ConfigActivity : ComponentActivity() {
 
         languageSummary.text = OnboardingStore(this).languageLabel
             ?: getString(R.string.config_language_not_chosen)
+
+        val personaLibrary = dev.lacia.app.settings.PersonaStore(this)
+        val activePersona = personaLibrary.all().firstOrNull { it.id == personaLibrary.activeId() }
+        personaSummary.text = activePersona?.name ?: getString(R.string.persona_summary_none)
     }
 
     /** The provider mode, named exactly as the onboarding names its provider options. */

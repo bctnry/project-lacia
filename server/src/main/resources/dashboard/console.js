@@ -83,6 +83,7 @@ async function loadConsole() {
     showConsole();
     activateView("overview");
     refreshDevices();
+    refreshPersonas();
     refreshModel();
     refreshUsage();
     refreshEpisodes();
@@ -145,6 +146,89 @@ $("pair-code").addEventListener("click", async () => {
   } finally {
     button.disabled = false;
   }
+});
+
+/* --- personas ------------------------------------------------------------------- */
+
+let personaEditingId = null;   // null = the form creates; a number = editing that row
+
+function setPersonaStatus(text, isError) {
+  $("persona-status").textContent = text;
+  $("persona-status").className = "notice " + (isError ? "error" : "ok");
+}
+
+async function refreshPersonas() {
+  const data = await api("/personas");
+  const list = $("persona-list");
+  list.replaceChildren();
+  $("personas-empty").hidden = data.personas.length !== 0;
+  data.personas.forEach((persona) => {
+    const item = document.createElement("li");
+    const main = document.createElement("div");
+    const name = document.createElement("span");
+    name.className = "row-title";
+    name.textContent = persona.name;
+    const meta = document.createElement("span");
+    meta.className = "quiet mono";
+    meta.textContent = "#" + persona.id + " · updated " + (persona.updatedAt || "?");
+    main.append(name, document.createElement("br"), meta);
+    const actions = document.createElement("div");
+    const edit = document.createElement("button");
+    edit.className = "small";
+    edit.textContent = "Edit";
+    edit.addEventListener("click", () => {
+      personaEditingId = persona.id;
+      $("persona-name").value = persona.name;
+      $("persona-prompt").value = persona.prompt;
+      $("persona-form").querySelector('[type="submit"]').textContent = "Save changes";
+      setPersonaStatus("editing #" + persona.id, false);
+      $("persona-name").focus();
+    });
+    const del = document.createElement("button");
+    del.className = "danger small";
+    del.textContent = "Delete";
+    del.addEventListener("click", async () => {
+      del.disabled = true;
+      try {
+        await api("/personas/delete", { method: "POST", body: { id: persona.id } });
+        toast("persona " + persona.name + " deleted.");
+        await refreshPersonas();
+      } catch (error) {
+        toast("could not delete: " + error.message, true);
+      } finally {
+        del.disabled = false;
+      }
+    });
+    actions.append(edit, del);
+    item.append(main, actions);
+    list.append(item);
+  });
+}
+
+$("persona-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setPersonaStatus("", false);
+  try {
+    const body = { name: $("persona-name").value, prompt: $("persona-prompt").value };
+    if (personaEditingId !== null) body.id = personaEditingId;
+    await api("/personas/save", { method: "POST", body });
+    setPersonaStatus(personaEditingId !== null ? "saved." : "created.", false);
+    personaEditingId = null;
+    $("persona-form").querySelector('[type="submit"]').textContent = "Save persona";
+    $("persona-name").value = "";
+    $("persona-prompt").value = "";
+    refreshPersonas();
+  } catch (error) {
+    setPersonaStatus("save failed: " + error.message, true);
+  }
+});
+
+$("persona-reset").addEventListener("click", () => {
+  personaEditingId = null;
+  $("persona-name").value = "";
+  $("persona-prompt").value = "";
+  $("persona-form").querySelector('[type="submit"]').textContent = "Save persona";
+  setPersonaStatus("", false);
 });
 
 /* --- language model ----------------------------------------------------------- */

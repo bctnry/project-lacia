@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The persona screen: the library the phone pulls from the paired deployment plus any local
+    personas, the active choice, and the sync. Palette: onboarding_colors.xml.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/onb_background"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingBottom="32dp">
+
+        <TextView
+            android:id="@+id/persona_back"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/onb_cd_back"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/onb_ic_back"
+            android:gravity="center_vertical"
+            android:text="@string/config_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="20sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/persona_section"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/persona_note"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <!-- Rows: default (no persona) first, then each persona with its trailing actions.
+             Built in code because the count and the sources vary. -->
+        <LinearLayout
+            android:id="@+id/persona_list_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/persona_add"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:background="@drawable/onb_button"
+                android:text="@string/persona_add"
+                android:textColor="@color/onb_on_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Visible only while paired: the library sync leg. -->
+        <LinearLayout
+            android:id="@+id/persona_sync_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end|center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/persona_sync"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="8dp"
+                android:text="@string/persona_sync"
+                android:textColor="@color/onb_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/persona_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="14sp"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

@@ -13,6 +13,7 @@
   <nav id="nav" class="nav" hidden>
     <button data-view="overview" class="tab active">Overview</button>
     <button data-view="devices" class="tab">Devices</button>
+    <button data-view="personas" class="tab">Personas</button>
     <button data-view="model" class="tab">Language model</button>
     <button data-view="usage" class="tab">Usage</button>
     <button data-view="episodes" class="tab">Episodes</button>
@@ -97,6 +98,31 @@
         <p id="pair-result" class="notice ok mono" role="status"></p>
         <ul id="device-list" class="rows"></ul>
         <p id="devices-empty" class="quiet">No devices yet.</p>
+      </div>
+    </section>
+
+    <section class="view" data-view="personas" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>Personas</h2>
+          <span class="badge">spoken replies</span>
+        </div>
+        <p class="quiet">Named prompts the paired phones can pull and switch between. A persona
+        colours how the assistant talks — tone, style, length — within the voice format; it does
+        not unlock anything.</p>
+        <ul id="persona-list" class="rows"></ul>
+        <p id="personas-empty" class="quiet">No personas yet.</p>
+        <form id="persona-form">
+          <label for="persona-name">Name</label>
+          <input id="persona-name" class="mono" placeholder="e.g. nightly mode" maxlength="64" required>
+          <label for="persona-prompt">Prompt</label>
+          <textarea id="persona-prompt" class="mono" rows="5" placeholder="You are … (how you talk, what you refuse, how long replies are)" required></textarea>
+          <div class="buttonrow">
+            <button type="submit" class="primary">Save persona</button>
+            <button type="button" id="persona-reset" class="ghost">Clear form</button>
+          </div>
+          <p id="persona-status" class="notice" role="status"></p>
+        </form>
       </div>
     </section>
 

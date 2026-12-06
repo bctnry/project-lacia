@@ -37,6 +37,37 @@ class HostedServer(
         val tiers: List<String>,
     )
 
+    /** One persona of the account: the dashboard's name + prompt, keyed by the server's id. */
+    data class Persona(
+        val serverId: Long,
+        val name: String,
+        val prompt: String,
+    )
+
+    /**
+     * The account's persona library (SERVER_API_DOC: the persona pull). Authenticated by this
+     * device's token; the account derives from the token server-side, so the phone never sees
+     * another account's prompts.
+     */
+    fun personas(deviceToken: String): List<Persona> {
+        val reply = exchange("/v1/personas", "GET", null, null, bearer = deviceToken)
+        if (reply.status !in 200..299) {
+            throw HostedServerException(reply.status, "auth", reply.body.take(400))
+        }
+        val json = JSONObject(reply.body)
+        val rows = json.optJSONArray("personas") ?: return emptyList()
+        val result = ArrayList<Persona>(rows.length())
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            result += Persona(
+                serverId = row.optLong("id"),
+                name = row.optString("name"),
+                prompt = row.optString("prompt"),
+            )
+        }
+        return result
+    }
+
     /** A signed-in account session: the `lacia_session` cookie value and its email. */
     data class AccountSession(
         val email: String,
@@ -63,6 +94,7 @@ class HostedServer(
         method: String,
         body: String?,
         cookie: String?,
+        bearer: String? = null,
     ): Reply {
         val connection = (URL(endpoint(path)).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -71,6 +103,7 @@ class HostedServer(
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("User-Agent", "Lacia/0.2.0 (Android)")
             if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
+            if (!bearer.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $bearer")
         }
         try {
             if (!body.isNullOrEmpty()) {

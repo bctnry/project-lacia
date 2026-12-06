@@ -25,6 +25,7 @@ class DecideServer(
     private val modelDescription: String? = null,
     private val modelName: String? = null,
     private val accounts: AccountsStore? = null,
+    private val personas: PersonasStore? = null,
     private val signupsOpen: Boolean = true,
     private val vault: CredentialVault? = null,
     private val defaultModelConfig: ModelConfig? = null,
@@ -48,6 +49,7 @@ class DecideServer(
         http.executor = Executors.newFixedThreadPool(workers)
         http.createContext("/v1/agent/decide", this@DecideServer::handleDecide)
         http.createContext("/v1/pair", this@DecideServer::handlePair)
+        http.createContext("/v1/personas", this@DecideServer::handlePersonas)
         http.createContext("/v1/gateway/completions", this@DecideServer::handleGateway)
         http.createContext("/v1/dashboard", this@DecideServer::handleDashboard)
         http.createContext("/", this@DecideServer::handleRoot)
@@ -590,6 +592,104 @@ class DecideServer(
         }
     }
 
+    /** Own-row create-or-update with the 4xx paths the scoped wrapper cannot express. */
+    private fun dashboardPersonasSave(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val session = sessionFrom(exchange)
+        val user = session?.let { store.userBySession(it) } ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val personasStore = personas
+        if (personasStore == null) {
+            respondError(exchange, 404, "dashboardDisabled")
+            return
+        }
+        val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (body == null || body.optString("name").isBlank() || body.optString("prompt").isBlank()) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        val id = body.optLongOrNull("id") ?: -1L
+        val savedId: Long
+        try {
+            savedId = if (id > 0) {
+                if (!personasStore.update(user, id, body.optString("name"), body.optString("prompt"))) {
+                    respondError(exchange, 404, "noSuchPersona")
+                    return
+                }
+                id
+            } else {
+                personasStore.create(user, body.optString("name"), body.optString("prompt"))
+            }
+        } catch (state: IllegalStateException) {
+            respondError(exchange, 409, "personaRejected")
+            return
+        }
+        respond(exchange, 200, personasPayload(store, user).put("savedId", savedId))
+    }
+
+    private fun dashboardPersonasDelete(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val session = sessionFrom(exchange)
+        val user = session?.let { store.userBySession(it) } ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val personasStore = personas
+        if (personasStore == null) {
+            respondError(exchange, 404, "dashboardDisabled")
+            return
+        }
+        val body = Guard.readBodyText(exchange)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val id = body?.optLongOrNull("id") ?: -1L
+        if (id <= 0) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        respond(exchange, 200, personasPayload(store, user).put("deleted", personasStore.delete(user, id)))
+    }
+
+    private fun personasPayload(store: AccountsStore, user: Long): JSONObject {
+        val rows = JSONArray()
+        personas?.list(user)?.forEach { row ->
+            rows.put(JSONObject().put("id", row.id).put("name", row.name).put("prompt", row.prompt))
+        }
+        return JSONObject().put("personas", rows)
+    }
+
+    /**
+     * The paired phone's persona fetch: the "delivered at login" leg of the persona loop.
+     * The device token decides the account; the response is the same library the dashboard
+     * edits, so the phone never holds a persona the account did not publish.
+     */
+    private fun handlePersonas(exchange: HttpExchange) {
+        if (exchange.requestMethod != "GET") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val store = accounts
+        val personasStore = personas
+        if (store == null || personasStore == null) {
+            respondError(exchange, 404, "dashboardDisabled")
+            return
+        }
+        val header = exchange.requestHeaders.getFirst("Authorization") ?: ""
+        val bearer = if (header.startsWith("Bearer ")) header.removePrefix("Bearer ").trim() else ""
+        val principal = authenticate(bearer, scope = "agent:self")
+        val device = (principal as? Principal.Device)?.auth ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        respond(exchange, 200, personasPayload(store, device.userId))
+    }
+
     /**
      * The admin surface: a session whose user carries the `admin` role. Role is read
      * per request from the store — a revoked admin loses powers on their next click.
@@ -679,6 +779,11 @@ class DecideServer(
                     val deviceId = body?.optLongOrNull("deviceId") ?: -1L
                     JSONObject().put("revoked", store.revokeDevice(user, deviceId))
                 }
+                "/personas" -> dashboardScoped(exchange, store) { _, user, _ ->
+                    personasPayload(store, user)
+                }
+                "/personas/save" -> dashboardPersonasSave(exchange, store)
+                "/personas/delete" -> dashboardPersonasDelete(exchange, store)
                 "/model" -> dashboardScoped(exchange, store) { _, user, _ ->
                     val vaultSettings = vault?.summary(user)
                     val answer = JSONObject().put("source", if (vaultSettings != null) "personal" else "server-default")

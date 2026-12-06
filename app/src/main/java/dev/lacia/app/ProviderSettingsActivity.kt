@@ -363,6 +363,22 @@ class ProviderSettingsActivity : ComponentActivity() {
                         )
                         store.providerMode = section.option.mode
                         (application as LaciaApplication).llm.refresh()
+                        // The persona library rides along with the pairing: pull it now so the
+                        // assistant speaks with it without the user opening settings.
+                        lifecycleScope.launch {
+                            val library = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    HostedServer(serverUrl).personas(
+                                        dev.lacia.app.server.DeviceCredentials(this@ProviderSettingsActivity).deviceToken,
+                                    )
+                                }
+                            }
+                            library.onSuccess { rows ->
+                                dev.lacia.app.settings.PersonaStore(this@ProviderSettingsActivity).syncServer(rows)
+                            }.onFailure {
+                                android.util.Log.w("Lacia.Persona", "persona sync after pairing failed", it)
+                            }
+                        }
                         refreshStatus()
                         select(section.option)
                         showResult(getString(R.string.provider_paired, serverUrl))

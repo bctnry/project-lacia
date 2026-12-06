@@ -128,7 +128,7 @@ class Db private constructor(
     // Anything after that arrives here as a numbered migration, applied once and stamped
     // in schema_meta, with a dialect split where the SQL differs.
 
-    private val LATEST_SCHEMA_VERSION = 3
+    private val LATEST_SCHEMA_VERSION = 4
 
     private fun migrate() {
         val version = use { connection ->
@@ -147,9 +147,44 @@ class Db private constructor(
         use { connection ->
             if (version < 2) applyMigration2(connection)
             if (version < 3) applyMigration3(connection)
+            if (version < 4) applyMigration4(connection)
         }
         use { connection ->
             connection.createStatement().use { it.execute("DELETE FROM schema_meta"); it.execute("INSERT INTO schema_meta VALUES ($LATEST_SCHEMA_VERSION)") }
+        }
+    }
+
+    /**
+     * v4: personas — per-account assistant personas the dashboard edits and the phone pulls.
+     * Name is unique per account (the app keys its active selection by it), prompt is free
+     * text, timestamps are house-style ISO-8601 text.
+     */
+    private fun applyMigration4(connection: Connection) {
+        when (dialect) {
+            DbDialect.SQLITE -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS personas (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                        "user_id INTEGER NOT NULL REFERENCES users(id), " +
+                        "name TEXT NOT NULL, " +
+                        "prompt TEXT NOT NULL, " +
+                        "created_at TEXT NOT NULL, " +
+                        "updated_at TEXT NOT NULL, " +
+                        "UNIQUE (user_id, name))"
+                )
+            }
+            DbDialect.POSTGRES -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS personas (" +
+                        "id BIGSERIAL PRIMARY KEY, " +
+                        "user_id BIGINT NOT NULL REFERENCES users(id), " +
+                        "name TEXT NOT NULL, " +
+                        "prompt TEXT NOT NULL, " +
+                        "created_at TEXT NOT NULL, " +
+                        "updated_at TEXT NOT NULL, " +
+                        "UNIQUE (user_id, name))"
+                )
+            }
         }
     }
 

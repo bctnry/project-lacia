@@ -1,0 +1,255 @@
+package dev.lacia.app
+
+import android.content.Context
+import android.content.DialogInterface
+import android.text.InputType
+import android.os.Bundle
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import dev.lacia.app.LaciaLocale
+import dev.lacia.app.server.DeviceCredentials
+import dev.lacia.app.settings.PersonaStore
+import dev.lacia.core.router.HostedServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The persona screen: the library, the active choice, and the sync into the paired deployment.
+ *
+ * Rows come from [PersonaStore.all] — server-sourced badges stay read-only here (the dashboard
+ * owns them; deleting locally would resurrect on the next sync), local ones edit and delete
+ * freely. Tapping a row makes it active; the first row returns to no persona at all, which is
+ * precisely the default the feature defines: no prompt, no special behaviour.
+ *
+ * The sync button appears only when the device is paired: unpaired phones (LLM-only, no
+ * deployment) still hold and use local personas — that was the point of keeping the library
+ * in device storage.
+ */
+class PersonaSettingsActivity : ComponentActivity() {
+
+    private val store by lazy { PersonaStore(this) }
+    private lateinit var listContainer: LinearLayout
+    private lateinit var statusView: TextView
+    private lateinit var syncRow: View
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LaciaLocale.wrap(newBase))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_persona_settings)
+
+        findViewById<View>(R.id.persona_back).setOnClickListener { finish() }
+        listContainer = findViewById(R.id.persona_list_container)
+        statusView = findViewById(R.id.persona_status)
+        syncRow = findViewById(R.id.persona_sync_row)
+        findViewById<TextView>(R.id.persona_sync).setOnClickListener { syncNow() }
+        findViewById<TextView>(R.id.persona_add).setOnClickListener { editDialog(null) }
+
+        refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun paired(): Boolean = DeviceCredentials(this).isPaired
+
+    private fun refresh() {
+        syncRow.isVisible = paired()
+        statusView.isVisible = false
+        listContainer.removeAllViews()
+        val personas = store.all()
+        val active = store.activeId()
+
+        fun addRow(view: TextView.() -> Unit = {}, onClick: (() -> Unit)? = null) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = (resources.displayMetrics.density * 56).toInt()
+                background = getDrawable(R.drawable.config_card)
+                if (onClick != null) {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onClick() }
+                }
+            }
+            row.addView(TextView(this).apply { view(); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+            listContainer.addView(row)
+        }
+
+        // The always-present default: no persona, no prompt, standard behaviour.
+        addRow({
+            text = getString(R.string.persona_default_label)
+            textSize = 16f
+            setTextColor(getColor(R.color.onb_text_primary))
+            if (active == null) {
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                background = getDrawable(R.drawable.config_row_selected)
+            }
+        }, onClick = { activate(null) })
+
+        for (persona in personas) {
+            val holder = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            holder.addView(TextView(this).apply {
+                text = persona.name
+                textSize = 16f
+                if (persona.id == active) {
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(getColor(R.color.onb_primary))
+                } else {
+                    setTextColor(getColor(R.color.onb_text_primary))
+                }
+            })
+            holder.addView(TextView(this).apply {
+                text = persona.prompt.lineSequence().firstOrNull().orEmpty().take(80)
+                textSize = 13f
+                setTextColor(getColor(R.color.onb_text_secondary))
+            })
+            addRow(onClick = { activate(persona.id) })
+
+            // Trailing actions are added to the very row just created: rebuild is simpler than
+            // holding references, and the count is small.
+            val last = listContainer.getChildAt(listContainer.childCount - 1) as LinearLayout
+            if (persona.source == PersonaStore.SOURCE_LOCAL) {
+                last.addView(TextView(this).apply {
+                    text = getString(R.string.persona_edit)
+                    textSize = 15f
+                    setTextColor(getColor(R.color.onb_primary))
+                    val pad = (resources.displayMetrics.density * 10).toInt()
+                    setPadding(pad, pad / 2, pad / 2, pad / 2)
+                    isClickable = true
+                    setOnClickListener { editDialog(persona) }
+                })
+            } else {
+                last.addView(TextView(this).apply {
+                    text = getString(R.string.persona_server_managed)
+                    textSize = 12f
+                    setTextColor(getColor(R.color.onb_text_secondary))
+                })
+            }
+            last.addView(TextView(this).apply {
+                if (persona.source == PersonaStore.SOURCE_LOCAL) {
+                    text = getString(R.string.persona_delete)
+                    textSize = 15f
+                    setTextColor(getColor(R.color.onb_error))
+                    val pad = (resources.displayMetrics.density * 10).toInt()
+                    setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
+                    isClickable = true
+                    setOnClickListener { confirmDelete(persona) }
+                }
+            })
+        }
+    }
+
+    /** Activates a persona id, or none — the tap already says what the user wants. */
+    private fun activate(id: String?) {
+        store.setActive(id)
+        val name = id?.let { personId -> store.all().firstOrNull { it.id == personId }?.name }
+        statusView.text = if (name == null) {
+            getString(R.string.persona_deactivated)
+        } else {
+            getString(R.string.persona_activated, name)
+        }
+        statusView.isVisible = true
+        refresh()
+    }
+
+    /** One dialog for create and edit; the prompt is the whole point, so it gets a big box. */
+    private fun editDialog(persona: PersonaStore.Persona?) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (resources.displayMetrics.density * 20).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val nameInput = EditText(this).apply {
+            hint = getString(R.string.persona_name_label)
+            setText(persona?.name.orEmpty())
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+        }
+        val promptInput = EditText(this).apply {
+            hint = getString(R.string.persona_prompt_label)
+            setText(persona?.prompt.orEmpty())
+            minLines = 4
+            gravity = android.view.Gravity.TOP
+        }
+        box.addView(nameInput)
+        box.addView(promptInput)
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle(getString(if (persona == null) R.string.persona_add else R.string.persona_edit))
+            .setView(box)
+            .setPositiveButton(R.string.persona_save) { dialog: DialogInterface, _ ->
+                dialog.dismiss()
+                val name = nameInput.text.toString().trim()
+                val prompt = promptInput.text.toString().trim()
+                if (name.isEmpty() || prompt.isEmpty()) {
+                    status(getString(R.string.persona_save_failed, getString(R.string.persona_empty_fields)))
+                    return@setPositiveButton
+                }
+                try {
+                    if (persona == null) {
+                        store.addLocal(name, prompt)
+                    } else {
+                        store.updateLocal(persona.copy(name = name, prompt = prompt))
+                    }
+                    statusView.isVisible = false
+                    refresh()
+                } catch (state: IllegalArgumentException) {
+                    status(getString(R.string.persona_save_failed, state.message.orEmpty()))
+                }
+            }
+            .setNegativeButton(android.R.string.cancel) { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
+
+    private fun confirmDelete(persona: PersonaStore.Persona) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle(persona.name)
+            .setPositiveButton(R.string.persona_delete) { dialog: DialogInterface, _ ->
+                dialog.dismiss()
+                store.remove(persona)
+                refresh()
+            }
+            .setNegativeButton(android.R.string.cancel) { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
+
+    /** Pulls the library from the paired deployment; a failure is a status line, not a crash. */
+    private fun syncNow() {
+        val credentials = DeviceCredentials(this)
+        if (!credentials.isPaired) return
+        status(getString(R.string.persona_syncing))
+        lifecycleScope.launch {
+            val pulled = runCatching {
+                withContext(Dispatchers.IO) {
+                    HostedServer(credentials.serverUrl).personas(credentials.deviceToken)
+                }
+            }
+            pulled.onSuccess { rows ->
+                val count = store.syncServer(rows)
+                status(getString(R.string.persona_synced, count))
+                refresh()
+            }.onFailure { failure ->
+                status(getString(R.string.persona_sync_failed, failure.message.orEmpty()))
+            }
+        }
+    }
+
+    private fun status(message: String) {
+        statusView.text = message
+        statusView.isVisible = true
+    }
+}

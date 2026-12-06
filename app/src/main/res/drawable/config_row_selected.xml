@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The active row's tint, the same light blue the home drawer marks its selected item with. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#E8E8FA" />
+    <corners android:radius="2dp" />
+</shape>

@@ -193,6 +193,9 @@ class LaciaApplication : Application() {
             llmProvider = { llm.current },
             intents = intents,
             replyDirective = replyDirective,
+            // The active persona's prompt, or none: the persona library is device storage, so
+            // it colours the model's replies in hosted mode and LLM-only alike.
+            personaDirective = { dev.lacia.app.settings.PersonaStore(this).activePrompt() },
         )
 
         // Speech is wired behind the observability chokepoint: logcat sees every utterance as

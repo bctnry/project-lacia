@@ -38,6 +38,14 @@ class Router(
      * this core class stays free of Android storage.
      */
     private val replyDirective: () -> String? = { null },
+    /**
+     * The user-configured persona prompt, resolved per turn: null means none and the standard
+     * assistant behaviour stands. Appended AFTER the base prompt so the persona's tone and
+     * reply-length preferences read as the user's most recent word, while the tool rules above
+     * stay authoritative — a persona that says "reply in paragraphs" gets its way, one that
+     * says "skip the phone_use tool" does not.
+     */
+    private val personaDirective: () -> String? = { null },
 ) {
 
     suspend fun handle(
@@ -125,7 +133,16 @@ class Router(
 
     /** The system prompt with the reply-language sentence swapped for a locked tag's directive. */
     private fun systemPrompt(): String =
-        SYSTEM_PROMPT.replace(REPLY_LANGUAGE_DEFAULT, replyDirective() ?: REPLY_LANGUAGE_DEFAULT)
+        SYSTEM_PROMPT.replace(REPLY_LANGUAGE_DEFAULT, replyDirective() ?: REPLY_LANGUAGE_DEFAULT) +
+            personaSuffix()
+
+    private fun personaSuffix(): String =
+        personaDirective()?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { prompt ->
+                "\n\nThe user configured your persona. Follow its tone, character and reply " +
+                    "length where they do not conflict with the tool rules above:\n" + prompt
+            }
+            .orEmpty()
 
     private suspend fun escalate(
         utterance: String,

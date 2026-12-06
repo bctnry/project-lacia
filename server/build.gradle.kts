@@ -16,7 +16,9 @@ dependencies {
 tasks.test {
     // The Postgres smoke test points at a real server when one is provided, either as an
     // environment variable or as -Dlacia.test.postgres.url on the invoking Gradle.
-    systemProperty("lacia.test.postgres.url", System.getenv("LACIA_TEST_POSTGRES_URL") ?: System.getProperty("lacia.test.postgres.url"))
+    // Set only when the env exists: null passed to systemProperty would become the string
+    // "null", and Hikari would then reject it instead of the Assume guard skipping the test.
+    System.getenv("LACIA_TEST_POSTGRES_URL")?.let { systemProperty("lacia.test.postgres.url", it) }
     systemProperty("lacia.test.postgres.user", System.getenv("LACIA_TEST_POSTGRES_USER") ?: "postgres")
     systemProperty("lacia.test.postgres.password", System.getenv("LACIA_TEST_POSTGRES_PASSWORD") ?: System.getProperty("lacia.test.postgres.password") ?: "testpw")
 }

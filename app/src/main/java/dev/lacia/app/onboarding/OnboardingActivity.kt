@@ -613,6 +613,7 @@ class OnboardingActivity : ComponentActivity() {
                             } else {
                                 OnboardingStore.MODE_SELF_HOSTED
                             }
+                        syncPersonasAfterPairing(serverUrl)
                         show(OnboardingFlow.afterSetup())
                     },
                     onFailure = { failure ->
@@ -641,6 +642,28 @@ class OnboardingActivity : ComponentActivity() {
         }
         is java.io.IOException -> getString(R.string.onb_err_unreachable)
         else -> getString(R.string.onb_err_generic)
+    }
+
+    /**
+     * The "delivered at login" leg of the persona feature: right after pairing succeeds, this
+     * device pulls the account's persona library so the assistant speaks with it from the very
+     * first conversation. Best-effort: a failure only skips the personas (sync again later in
+     * settings), never derails the pairing flow.
+     */
+    private fun syncPersonasAfterPairing(serverUrl: String) {
+        lifecycleScope.launch {
+            val personas = runCatching {
+                withContext(Dispatchers.IO) {
+                    HostedServer(serverUrl).personas(deviceCredentials.deviceToken)
+                }
+            }
+            personas.onSuccess { library ->
+                dev.lacia.app.settings.PersonaStore(this@OnboardingActivity).syncServer(library)
+                android.util.Log.i("Lacia.Persona", "paired: pulled ${library.size} personas")
+            }.onFailure {
+                android.util.Log.w("Lacia.Persona", "persona sync after pairing failed", it)
+            }
+        }
     }
 
     /**

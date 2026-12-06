@@ -27,4 +27,24 @@
     <string name="config_cadence_quiet">安静——大约每 25 秒最多一次</string>
     <string name="config_cadence_standard">标准——大约每 10 秒最多一次</string>
     <string name="config_cadence_chatty">紧凑——大约每 5 秒最多一次</string>
+    <string name="persona_section">人格设定</string>
+    <string name="persona_row">助手人格</string>
+    <string name="persona_summary_none">无——维持标准语气</string>
+    <string name="persona_note">一个命名的 prompt，决定助手的语气、风格和回复长度。本地人格在任何提供方都能用；已配对的手机还会从服务器仪表板拉取它的声库。默认为无人格，没有特殊行为。</string>
+    <string name="persona_default_label">无人格（默认）</string>
+    <string name="persona_add">新建人格</string>
+    <string name="persona_edit">编辑</string>
+    <string name="persona_delete">删除</string>
+    <string name="persona_sync">从服务器同步</string>
+    <string name="persona_server_managed">服务器管理</string>
+    <string name="persona_activated">已启用：%1$s</string>
+    <string name="persona_deactivated">已回到无人格。</string>
+    <string name="persona_synced">已从服务器同步 %1$d 个人格。</string>
+    <string name="persona_syncing">同步中…</string>
+    <string name="persona_sync_failed">同步失败：%1$s</string>
+    <string name="persona_name_label">名称</string>
+    <string name="persona_prompt_label">Prompt</string>
+    <string name="persona_save">保存</string>
+    <string name="persona_save_failed">无法保存：%1$s</string>
+    <string name="persona_empty_fields">名称和 prompt 都不能为空</string>
 </resources>

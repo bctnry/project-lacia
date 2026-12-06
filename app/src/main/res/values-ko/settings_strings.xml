@@ -27,4 +27,24 @@
     <string name="config_cadence_quiet">조용함——대략 25초마다 최대 1회</string>
     <string name="config_cadence_standard">표준——대략 10초마다 최대 1회</string>
     <string name="config_cadence_chatty">꼼꼼함——대략 5초마다 최대 1회</string>
+    <string name="persona_section">페르소나</string>
+    <string name="persona_row">어시스턴트 페르소나</string>
+    <string name="persona_summary_none">없음——기본 응대</string>
+    <string name="persona_note">어시스턴트의 말투와 스타일, 답변 길이를 정하는 이름 있는 프롬프트입니다. 로컬 페르소나는 어떤 제공자에서도 쓸 수 있고, 페어링된 기기는 서버 대시보드의 라이브러리도 가져옵니다. 없음(기본)이면 특별한 동작은 하지 않습니다.</string>
+    <string name="persona_default_label">페르소나 없음(기본)</string>
+    <string name="persona_add">새 페르소나</string>
+    <string name="persona_edit">편집</string>
+    <string name="persona_delete">삭제</string>
+    <string name="persona_sync">서버에서 동기화</string>
+    <string name="persona_server_managed">서버 관리</string>
+    <string name="persona_activated">사용 중:%1$s</string>
+    <string name="persona_deactivated">페르소나를 해제했습니다.</string>
+    <string name="persona_synced">서버에서 %1$d개의 페르소나를 동기화했습니다.</string>
+    <string name="persona_syncing">동기화 중…</string>
+    <string name="persona_sync_failed">동기화 실패:%1$s</string>
+    <string name="persona_name_label">이름</string>
+    <string name="persona_prompt_label">프롬프트</string>
+    <string name="persona_save">저장</string>
+    <string name="persona_save_failed">저장할 수 없습니다:%1$s</string>
+    <string name="persona_empty_fields">이름과 프롬프트가 모두 필요합니다</string>
 </resources>

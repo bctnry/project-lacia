@@ -118,6 +118,12 @@
             android:parentActivityName=".HomeActivity" />
 
         <activity
+            android:name=".PersonaSettingsActivity"
+            android:exported="false"
+            android:label="@string/persona_section"
+            android:parentActivityName=".ConfigActivity" />
+
+        <activity
             android:name=".ProviderSettingsActivity"
             android:exported="false"
             android:label="@string/provider_title"

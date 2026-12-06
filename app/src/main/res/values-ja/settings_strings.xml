@@ -27,4 +27,24 @@
     <string name="config_cadence_quiet">静か——約 25 秒に最大 1 回</string>
     <string name="config_cadence_standard">標準——約 10 秒に最大 1 回</string>
     <string name="config_cadence_chatty">こまめ——約 5 秒に最大 1 回</string>
+    <string name="persona_section">ペルソナ</string>
+    <string name="persona_row">アシスタントのペルソナ</string>
+    <string name="persona_summary_none">なし——通常どおりの応対</string>
+    <string name="persona_note">アシスタントの話し方を決める名前付きプロンプトです。ローカルのペルソナはどのプロバイダでも使え、ペアリング済みの端末はサーバーのダッシュボードにあるライブラリも取り込めます。なし（既定）では特別な振る舞いはしません。</string>
+    <string name="persona_default_label">ペルソナなし（既定）</string>
+    <string name="persona_add">新しいペルソナ</string>
+    <string name="persona_edit">編集</string>
+    <string name="persona_delete">削除</string>
+    <string name="persona_sync">サーバーから同期</string>
+    <string name="persona_server_managed">サーバー管理</string>
+    <string name="persona_activated">使用中：%1$s</string>
+    <string name="persona_deactivated">ペルソナを解除しました。</string>
+    <string name="persona_synced">サーバーから %1$d 件のペルソナを同期しました。</string>
+    <string name="persona_syncing">同期中…</string>
+    <string name="persona_sync_failed">同期に失敗：%1$s</string>
+    <string name="persona_name_label">名前</string>
+    <string name="persona_prompt_label">プロンプト</string>
+    <string name="persona_save">保存</string>
+    <string name="persona_save_failed">保存できません：%1$s</string>
+    <string name="persona_empty_fields">名前とプロンプトの両方が必要です</string>
 </resources>

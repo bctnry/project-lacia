@@ -349,3 +349,10 @@ a { color: var(--electric); }
   table { font-size: 0.82rem; }
   th, td { padding: 0.4rem 0.35rem; }
 }
+
+/* Personas: the prompt textarea follows the inputs' width. */
+#persona-prompt {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
