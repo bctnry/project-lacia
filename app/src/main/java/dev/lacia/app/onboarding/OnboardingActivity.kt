@@ -40,6 +40,7 @@ import dev.lacia.app.settings.LlmSettings
 import dev.lacia.app.server.DeviceCredentials
 import dev.lacia.app.voice.AssistSetup
 import dev.lacia.core.router.HostedServer
+import org.json.JSONObject
 import dev.lacia.core.router.X25519Math
 import dev.lacia.app.wake.WakeSampleRecorder
 import dev.lacia.app.wake.WakeWordService
@@ -613,7 +614,7 @@ class OnboardingActivity : ComponentActivity() {
                             } else {
                                 OnboardingStore.MODE_SELF_HOSTED
                             }
-                        syncPersonasAfterPairing(serverUrl)
+                        syncAccountAfterPairing(serverUrl)
                         show(OnboardingFlow.afterSetup())
                     },
                     onFailure = { failure ->
@@ -645,23 +646,43 @@ class OnboardingActivity : ComponentActivity() {
     }
 
     /**
-     * The "delivered at login" leg of the persona feature: right after pairing succeeds, this
-     * device pulls the account's persona library so the assistant speaks with it from the very
-     * first conversation. Best-effort: a failure only skips the personas (sync again later in
-     * settings), never derails the pairing flow.
+     * The fresh-install bootstrap, right after pairing: one request brings the account
+     * summary, the shared settings, and the persona library. The language chosen on this
+     * device is offered as a default (the server keeps an existing value), and a language
+     * already stored on the account is applied here so the screens after onboarding start
+     * in it. Best-effort: a failure skips the bootstrap, never derails pairing.
      */
-    private fun syncPersonasAfterPairing(serverUrl: String) {
+    private fun syncAccountAfterPairing(serverUrl: String) {
         lifecycleScope.launch {
-            val personas = runCatching {
+            val store = OnboardingStore(this@OnboardingActivity)
+            val seed = JSONObject()
+            store.language?.takeIf { it.isNotBlank() }?.let { seed.put("language", it) }
+            store.assistantLanguage?.takeIf { it.isNotBlank() }?.let { seed.put("assistant.language", it) }
+
+            val synced = runCatching {
                 withContext(Dispatchers.IO) {
-                    HostedServer(serverUrl).personas(deviceCredentials.deviceToken)
+                    HostedServer(serverUrl).sync(deviceCredentials.deviceToken, seed)
                 }
             }
-            personas.onSuccess { library ->
-                dev.lacia.app.settings.PersonaStore(this@OnboardingActivity).syncServer(library)
-                android.util.Log.i("Lacia.Persona", "paired: pulled ${library.size} personas")
+            synced.onSuccess { account ->
+                dev.lacia.app.settings.PersonaStore(this@OnboardingActivity).syncServer(account.personas)
+                val sharedLanguage = account.settings.optString("language")
+                if (sharedLanguage.isNotBlank() && sharedLanguage != store.language) {
+                    val known = OnboardingLanguage.ALL.firstOrNull { it.tag.equals(sharedLanguage, ignoreCase = true) }
+                    store.language = known?.tag ?: sharedLanguage
+                    if (known != null) store.languageLabel = known.label
+                    android.util.Log.i("Lacia.Sync", "paired: account language applied as $sharedLanguage")
+                }
+                val sharedAssistant = account.settings.optString("assistant.language")
+                if (sharedAssistant.isNotBlank() && sharedAssistant != store.assistantLanguage) {
+                    store.assistantLanguage = sharedAssistant
+                }
+                android.util.Log.i(
+                    "Lacia.Sync",
+                    "paired: ${account.personas.size} personas, settings updated at ${account.settingsUpdatedAt}",
+                )
             }.onFailure {
-                android.util.Log.w("Lacia.Persona", "persona sync after pairing failed", it)
+                android.util.Log.w("Lacia.Sync", "fresh-install sync after pairing failed", it)
             }
         }
     }

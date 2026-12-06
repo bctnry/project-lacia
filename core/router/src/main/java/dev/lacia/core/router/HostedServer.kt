@@ -49,12 +49,42 @@ class HostedServer(
      * device's token; the account derives from the token server-side, so the phone never sees
      * another account's prompts.
      */
-    fun personas(deviceToken: String): List<Persona> {
-        val reply = exchange("/v1/personas", "GET", null, null, bearer = deviceToken)
-        if (reply.status !in 200..299) {
-            throw HostedServerException(reply.status, "auth", reply.body.take(400))
+    fun personas(deviceToken: String): List<Persona> =
+        parsePersonas(requireOk(exchange("/v1/personas", "GET", null, null, bearer = deviceToken)))
+
+    /**
+     * The fresh-install bootstrap of SERVER_API_DOC §8: account summary, shared settings, the
+     * persona library, and the server's capability names in one request. When [seedSettings]
+     * is given they are sent as defaults — the server inserts only keys that do not exist, so
+     * a language chosen during onboarding cannot overwrite another device's choice.
+     */
+    data class SyncResult(
+        val email: String,
+        val tier: String,
+        val personas: List<Persona>,
+        val settings: JSONObject,
+        val settingsUpdatedAt: String?,
+    )
+
+    fun sync(deviceToken: String, seedSettings: JSONObject? = null): SyncResult {
+        val usableSeed = seedSettings?.takeIf { it.length() > 0 }
+        val reply = if (usableSeed == null) {
+            exchange("/v1/sync", "GET", null, null, bearer = deviceToken)
+        } else {
+            exchange("/v1/sync", "POST", JSONObject().put("settings", usableSeed).toString(), null, bearer = deviceToken)
         }
-        val json = JSONObject(reply.body)
+        val json = requireOk(reply)
+        val account = json.optJSONObject("account") ?: JSONObject()
+        return SyncResult(
+            email = account.optString("email"),
+            tier = account.optString("tier"),
+            personas = parsePersonas(json),
+            settings = json.optJSONObject("settings") ?: JSONObject(),
+            settingsUpdatedAt = if (json.isNull("settingsUpdatedAt")) null else json.optString("settingsUpdatedAt"),
+        )
+    }
+
+    private fun parsePersonas(json: JSONObject): List<Persona> {
         val rows = json.optJSONArray("personas") ?: return emptyList()
         val result = ArrayList<Persona>(rows.length())
         for (index in 0 until rows.length()) {

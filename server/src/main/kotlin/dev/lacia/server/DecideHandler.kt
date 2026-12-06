@@ -52,6 +52,7 @@ class DecideServer(
         http.createContext("/v1/pair", this@DecideServer::handlePair)
         http.createContext("/v1/personas", this@DecideServer::handlePersonas)
         http.createContext("/v1/settings", this@DecideServer::handleSettings)
+        http.createContext("/v1/sync", this@DecideServer::handleSync)
         http.createContext("/v1/gateway/completions", this@DecideServer::handleGateway)
         http.createContext("/v1/dashboard", this@DecideServer::handleDashboard)
         http.createContext("/", this@DecideServer::handleRoot)
@@ -661,7 +662,7 @@ class DecideServer(
     private fun personasPayload(store: AccountsStore, user: Long): JSONObject {
         val rows = JSONArray()
         personas?.list(user)?.forEach { row ->
-            rows.put(JSONObject().put("id", row.id).put("name", row.name).put("prompt", row.prompt))
+            rows.put(JSONObject().put("id", row.id).put("name", row.name).put("prompt", row.prompt).put("updatedAt", row.updatedAt))
         }
         return JSONObject().put("personas", rows)
     }
@@ -714,45 +715,7 @@ class DecideServer(
             when (exchange.requestMethod) {
                 "GET" -> respond(exchange, 200, settingsStore.payload(device.userId))
                 "POST" -> {
-                    val bytes = Guard.readBodyCapped(exchange, SettingsRules.MAX_BODY_BYTES) ?: run {
-                        respondError(exchange, 413, "invalidRequest")
-                        return
-                    }
-                    val body = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: run {
-                        respondError(exchange, 400, "invalidRequest")
-                        return
-                    }
-                    val changesJson = body.optJSONObject("settings") ?: run {
-                        respondError(exchange, 400, "invalidRequest")
-                        return
-                    }
-                    if (changesJson.length() > SettingsRules.MAX_KEYS_PER_REQUEST) {
-                        respondError(exchange, 400, "invalidRequest")
-                        return
-                    }
-                    val changes = LinkedHashMap<String, String?>()
-                    val keys = changesJson.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        if (!SettingsRules.keyValid(key)) {
-                            respondError(exchange, 400, "invalidRequest")
-                            return
-                        }
-                        val raw = changesJson.opt(key)
-                        if (raw == null || JSONObject.NULL.equals(raw)) {
-                            changes[key] = null
-                            continue
-                        }
-                        val encoded = SettingsRules.encode(raw) ?: run {
-                            respondError(exchange, 400, "invalidRequest")
-                            return
-                        }
-                        if (encoded.toByteArray(Charsets.UTF_8).size > SettingsRules.MAX_VALUE_BYTES) {
-                            respondError(exchange, 400, "invalidRequest")
-                            return
-                        }
-                        changes[key] = encoded
-                    }
+                    val changes = readSettingsChanges(exchange) ?: return
                     settingsStore.merge(device.userId, changes)
                     respond(exchange, 200, settingsStore.payload(device.userId))
                 }
@@ -761,6 +724,132 @@ class DecideServer(
         } finally {
             exchange.close()
         }
+    }
+
+    /**
+     * The fresh-install bootstrap: one request that answers everything the app needs before
+     * its first frame — account summary, shared settings, persona library, and the server's
+     * capability names. POST additionally seeds settings that do not exist yet, so the
+     * language chosen during onboarding can become the account default without overwriting
+     * a choice another device already made.
+     */
+    private fun handleSync(exchange: HttpExchange) {
+        try {
+            val store = accounts
+            val settingsStore = settings
+            val personasStore = personas
+            if (store == null || settingsStore == null || personasStore == null) {
+                respondError(exchange, 404, "dashboardDisabled")
+                return
+            }
+            val header = exchange.requestHeaders.getFirst("Authorization") ?: ""
+            val bearer = if (header.startsWith("Bearer ")) header.removePrefix("Bearer ").trim() else ""
+            val device = (authenticate(bearer, scope = "agent:self") as? Principal.Device)?.auth ?: run {
+                respondError(exchange, 401, "auth")
+                return
+            }
+            when (exchange.requestMethod) {
+                "GET" -> respond(exchange, 200, syncPayload(store, settingsStore, personasStore, device))
+                "POST" -> {
+                    val changes = readSettingsChanges(exchange) ?: return
+                    settingsStore.seed(device.userId, changes)
+                    respond(exchange, 200, syncPayload(store, settingsStore, personasStore, device))
+                }
+                else -> respondError(exchange, 405, "invalidRequest")
+            }
+        } finally {
+            exchange.close()
+        }
+    }
+
+    private fun syncPayload(
+        store: AccountsStore,
+        settingsStore: SettingsStore,
+        personasStore: PersonasStore,
+        device: DeviceAuth,
+    ): JSONObject {
+        val access = store.decideAccess(device.userId)
+        val settings = settingsStore.payload(device.userId)
+        val personas = JSONArray()
+        personasStore.list(device.userId).forEach { row ->
+            personas.put(
+                JSONObject()
+                    .put("id", row.id)
+                    .put("name", row.name)
+                    .put("prompt", row.prompt)
+                    .put("updatedAt", row.updatedAt),
+            )
+        }
+        return JSONObject()
+            .put(
+                "account",
+                JSONObject()
+                    .put("email", store.emailById(device.userId) ?: "")
+                    .put("role", store.roleOf(device.userId))
+                    .put("tier", access.tier)
+                    .put("status", access.planStatus)
+                    .put("dailyQuota", access.dailyQuota)
+                    .put("usedToday", access.usedToday),
+            )
+            .put("device", JSONObject().put("id", device.deviceId).put("scopes", JSONArray(device.scopes)))
+            .put("settings", settings.getJSONObject("settings"))
+            .put("settingsUpdatedAt", settings.get("updatedAt"))
+            .put("personas", personas)
+            .put(
+                "server",
+                JSONObject()
+                    .put("policyVersion", POLICY_VERSION)
+                    .put("decide", "v1")
+                    .put("decidePath", "/v1/agent/decide")
+                    .put("gatewayPath", "/v1/gateway/completions"),
+            )
+    }
+
+    /**
+     * Reads and validates the settings object of a POST body. Responds on failure (413 when
+     * the body cap was hit, 400 for shape) and returns null, so callers only have to return.
+     */
+    private fun readSettingsChanges(exchange: HttpExchange): Map<String, String?>? {
+        val bytes = Guard.readBodyCapped(exchange, SettingsRules.MAX_BODY_BYTES) ?: run {
+            respondError(exchange, 413, "invalidRequest")
+            return null
+        }
+        val body = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: run {
+            respondError(exchange, 400, "invalidRequest")
+            return null
+        }
+        val changesJson = body.optJSONObject("settings") ?: run {
+            respondError(exchange, 400, "invalidRequest")
+            return null
+        }
+        if (changesJson.length() > SettingsRules.MAX_KEYS_PER_REQUEST) {
+            respondError(exchange, 400, "invalidRequest")
+            return null
+        }
+        val changes = LinkedHashMap<String, String?>()
+        val keys = changesJson.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (!SettingsRules.keyValid(key)) {
+                respondError(exchange, 400, "invalidRequest")
+                return null
+            }
+            val raw = changesJson.opt(key)
+            if (raw == null || JSONObject.NULL.equals(raw)) {
+                changes[key] = null
+                continue
+            }
+            val encoded = SettingsRules.encode(raw) ?: run {
+                respondError(exchange, 400, "invalidRequest")
+                return null
+            }
+            if (encoded.toByteArray(Charsets.UTF_8).size > SettingsRules.MAX_VALUE_BYTES) {
+                respondError(exchange, 400, "invalidRequest")
+                return null
+            }
+            changes[key] = encoded
+        }
+        return changes
     }
 
     /**

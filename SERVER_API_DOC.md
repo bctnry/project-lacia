@@ -251,6 +251,46 @@ Both are account-scoped libraries that every device paired to the account reads 
 writes with its normal device token (scope `agent:self`). Neither uses the dashboard
 session — the phone talks to these directly.
 
+### The fresh-install bootstrap: `GET /v1/sync`, `POST /v1/sync`
+
+One request for everything the app needs before its first frame: account summary, the
+shared settings map, the persona library, and the server's capability names.
+
+```http
+GET /v1/sync
+Authorization: Bearer lt_…
+```
+```json
+{
+  "account": { "email": "you@example.com", "role": "user", "tier": "free",
+               "status": "active", "dailyQuota": 200, "usedToday": 3 },
+  "device":  { "id": 7, "scopes": ["agent:decide", "agent:self"] },
+  "settings": { "language": "ja", "tts.rate": 1.1 },
+  "settingsUpdatedAt": "2026-12-07T04:10:00Z",
+  "personas": [ { "id": 2, "name": "Night owl", "prompt": "…",
+                  "updatedAt": "2026-12-06T18:00:00Z" } ],
+  "server": { "policyVersion": "interim-1", "decide": "v1",
+              "decidePath": "/v1/agent/decide", "gatewayPath": "/v1/gateway/completions" }
+}
+```
+
+`POST /v1/sync` takes the same request with an optional body:
+
+```json
+{ "settings": { "language": "zh-Hans", "assistant.language": "zh-Hans" } }
+```
+
+These are **defaults, not overrides**: the server inserts only keys that do not exist
+yet and leaves every existing value alone. That is the fresh-install case — the
+language chosen during onboarding becomes the account default only if no device has set
+one. The response is the same full payload after seeding.
+
+The app should call this immediately after pairing, send its locally chosen language as
+the seed, then apply the returned settings. A language already stored on the account
+should be applied to the local preference so the screens after onboarding start in it.
+The persona library replaces the device's server-sourced rows exactly as
+`GET /v1/personas` does; local-only personas are kept.
+
 ### Settings: `GET /v1/settings`, `POST /v1/settings`
 
 ```http

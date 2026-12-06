@@ -680,6 +680,52 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `the sync bootstrap carries account, settings, and personas, and POST only seeds absent keys`() {
+        val email = "sync-boot@example.com"
+        accounts.createUser(email, "a-long-password", "B")
+        val userId = accounts.idByEmail(email)!!
+        val settings = SettingsStore(db)
+        val personas = PersonasStore(db)
+        settings.merge(userId, mapOf("language" to "\"ja\""))
+        personas.create(userId, "Night owl", "Be terse after midnight.")
+        val server = startDecideServer(settingsStore = settings, personasStore = personas)
+        val port = server.address.port
+        val grant = accounts.issueDeviceToken(email, "phone")
+
+        val sync = TestHttp.get(port, "/v1/sync", token = grant.deviceToken)
+        assertEquals(200, sync.statusCode())
+        val payload = JSONObject(sync.body())
+        assertEquals(email, payload.getJSONObject("account").getString("email"))
+        assertEquals("free", payload.getJSONObject("account").getString("tier"))
+        assertEquals(grant.deviceId, payload.getJSONObject("device").getLong("id"))
+        assertEquals("ja", payload.getJSONObject("settings").getString("language"))
+        assertEquals("interim-1", payload.getJSONObject("server").getString("policyVersion"))
+        val persona = payload.getJSONArray("personas").getJSONObject(0)
+        assertEquals("Night owl", persona.getString("name"))
+        assertTrue(persona.has("updatedAt"))
+        assertNotNull(payload.get("settingsUpdatedAt"))
+
+        // The onboarding language is a default: an existing choice survives, a new key lands.
+        val seeded = TestHttp.post(
+            port, "/v1/sync",
+            JSONObject().put("settings", JSONObject().put("language", "en").put("tts.rate", 1.0)).toString(),
+            token = grant.deviceToken,
+        )
+        assertEquals(200, seeded.statusCode())
+        val after = JSONObject(seeded.body()).getJSONObject("settings")
+        assertEquals("ja", after.getString("language"))
+        assertEquals(1.0, after.getDouble("tts.rate"), 0.0)
+
+        assertEquals(401, TestHttp.get(port, "/v1/sync").statusCode())
+        // Another account's token sees its own empty world, not this one's.
+        accounts.createUser("sync-boot-other@example.com", "a-long-password", "O")
+        val stranger = accounts.issueDeviceToken("sync-boot-other@example.com", "other")
+        val theirs = JSONObject(TestHttp.get(port, "/v1/sync", token = stranger.deviceToken).body())
+        assertEquals(0, theirs.getJSONObject("settings").length())
+        assertEquals(0, theirs.getJSONArray("personas").length())
+    }
+
+    @Test
     fun `the gateway routes a paired device's completions through its own credentials`() {
         val userId = accounts.createUser("gateway@example.com", "a-long-password", "G")
         val vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES"))
@@ -808,6 +854,7 @@ class AccountFlowTest {
         vault: CredentialVault? = null,
         defaultModelConfig: ModelConfig? = null,
         settingsStore: SettingsStore? = null,
+        personasStore: PersonasStore? = null,
     ): com.sun.net.httpserver.HttpServer =
         DecideServer(
             port = 0,
@@ -817,6 +864,7 @@ class AccountFlowTest {
             modelName = "stub-model",
             accounts = if (withAccounts) accounts else null,
             settings = settingsStore,
+            personas = personasStore,
             signupsOpen = signupsOpen,
             vault = vault,
             defaultModelConfig = defaultModelConfig,

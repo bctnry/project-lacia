@@ -72,6 +72,41 @@ class SettingsStore(private val data: Db) {
         }
     }
 
+    /**
+     * Fresh-install seeding: inserts keys that do not exist yet and leaves existing values
+     * alone. The onboarding language chosen before pairing is a default, not an override —
+     * another device's deliberate choice must survive a new phone joining the account.
+     */
+    fun seed(userId: Long, changes: Map<String, String?>): Int = data.transaction { connection ->
+        val values = changes.filterValues { it != null }
+        if (values.isEmpty()) return@transaction 0
+        val now = Secrets.now()
+        var inserted = 0
+        values.forEach { (key, valueJson) ->
+            connection.prepareStatement(
+                "INSERT INTO user_settings(user_id, key, value_json, updated_at) VALUES (?, ?, ?, ?) " +
+                    "ON CONFLICT (user_id, key) DO NOTHING",
+            ).use {
+                it.setLong(1, userId)
+                it.setString(2, key)
+                it.setString(3, valueJson!!)
+                it.setString(4, now)
+                inserted += it.executeUpdate()
+            }
+        }
+        if (inserted > 0) {
+            connection.prepareStatement(
+                "INSERT INTO settings_meta(user_id, updated_at) VALUES (?, ?) " +
+                    "ON CONFLICT (user_id) DO UPDATE SET updated_at = excluded.updated_at",
+            ).use {
+                it.setLong(1, userId)
+                it.setString(2, now)
+                it.executeUpdate()
+            }
+        }
+        inserted
+    }
+
     /** The payload both the device API and the tests read. */
     fun payload(userId: Long): JSONObject {
         val entries = all(userId)
