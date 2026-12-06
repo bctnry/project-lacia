@@ -70,18 +70,20 @@ class PersonaSettingsActivity : ComponentActivity() {
         val personas = store.all()
         val active = store.activeId()
 
-        fun addRow(view: TextView.() -> Unit = {}, onClick: (() -> Unit)? = null) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                minimumHeight = (resources.displayMetrics.density * 56).toInt()
-                background = getDrawable(R.drawable.config_card)
-                if (onClick != null) {
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { onClick() }
-                }
+        fun freshRow(onClick: (() -> Unit)? = null): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = (resources.displayMetrics.density * 56).toInt()
+            background = getDrawable(R.drawable.config_card)
+            if (onClick != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
             }
+        }
+
+        fun addRow(view: TextView.() -> Unit = {}, onClick: (() -> Unit)? = null) {
+            val row = freshRow(onClick)
             row.addView(TextView(this).apply { view(); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
             listContainer.addView(row)
         }
@@ -117,11 +119,12 @@ class PersonaSettingsActivity : ComponentActivity() {
                 textSize = 13f
                 setTextColor(getColor(R.color.onb_text_secondary))
             })
-            addRow(onClick = { activate(persona.id) })
 
-            // Trailing actions are added to the very row just created: rebuild is simpler than
-            // holding references, and the count is small.
-            val last = listContainer.getChildAt(listContainer.childCount - 1) as LinearLayout
+            // The name+prompt block IS the row's content: the weight-1 holder goes into the
+            // row itself, with the trailing action labels beside it.
+            val last = freshRow { activate(persona.id) }
+            last.addView(holder)
+            listContainer.addView(last)
             if (persona.source == PersonaStore.SOURCE_LOCAL) {
                 last.addView(TextView(this).apply {
                     text = getString(R.string.persona_edit)
