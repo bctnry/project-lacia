@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import dev.lacia.app.LaciaLocale
+import dev.lacia.app.onboarding.OnboardingStore
 import dev.lacia.app.settings.StatusSummary
 import dev.lacia.app.wake.WakeWordService
 import dev.lacia.app.wake.WakeWordSettings
@@ -121,6 +122,26 @@ class HomeActivity : ComponentActivity() {
         // the case where the home is already up.
         if (intent?.getBooleanExtra(EXTRA_AUTO_LISTEN, false) == true) {
             startTurnWithPermissionCheck()
+        }
+
+        // The first open after onboarding completes owes the account one bootstrap sync; a
+        // failed attempt keeps the marker for the next open. Silent: the sync is a background
+        // repair, not a feature the user must see.
+        if (OnboardingStore(this).completed &&
+            dev.lacia.app.server.DeviceCredentials(this).isPaired &&
+            dev.lacia.app.settings.PersonaStore(this).pendingBootstrapSync
+        ) {
+            lifecycleScope.launch {
+                runCatching { dev.lacia.app.server.BootstrapSync.run(this@HomeActivity) }
+                    .onSuccess { outcome ->
+                        android.util.Log.i(
+                            "Lacia.Sync",
+                            "first-open bootstrap: ${outcome.personas} personas, language ${outcome.appliedLanguage ?: "unchanged"}",
+                        )
+                        refreshStatus()
+                    }
+                    .onFailure { android.util.Log.w("Lacia.Sync", "first-open bootstrap failed", it) }
+            }
         }
 
         refreshStatus()

@@ -227,24 +227,21 @@ class PersonaSettingsActivity : ComponentActivity() {
             .show()
     }
 
-    /** Pulls the library from the paired deployment; a failure is a status line, not a crash. */
+    /** The manual leg of the sync: full bootstrap, same as pairing and the first open. */
     private fun syncNow() {
         val credentials = DeviceCredentials(this)
         if (!credentials.isPaired) return
         status(getString(R.string.persona_syncing))
         lifecycleScope.launch {
-            val pulled = runCatching {
-                withContext(Dispatchers.IO) {
-                    HostedServer(credentials.serverUrl).personas(credentials.deviceToken)
-                }
-            }
-            pulled.onSuccess { rows ->
-                val count = store.syncServer(rows)
-                status(getString(R.string.persona_synced, count))
-                refresh()
-            }.onFailure { failure ->
-                status(getString(R.string.persona_sync_failed, failure.message.orEmpty()))
-            }
+            runCatching { dev.lacia.app.server.BootstrapSync.run(this@PersonaSettingsActivity) }.fold(
+                onSuccess = { outcome ->
+                    status(getString(R.string.persona_synced, outcome.personas))
+                    refresh()
+                },
+                onFailure = { failure ->
+                    status(getString(R.string.persona_sync_failed, failure.message.orEmpty()))
+                },
+            )
         }
     }
 

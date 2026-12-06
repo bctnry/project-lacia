@@ -49,6 +49,16 @@ class PersonaStore(context: Context) {
     }
 
     /**
+     * Set true when the account library may have changed while the phone could not sync (a
+     * failed bootstrap right after pairing, onboarding completing before the pull). The first
+     * open of the home screen consumes it with a fresh [dev.lacia.app.server.BootstrapSync];
+     * a successful bootstrap clears it wherever the sync ran.
+     */
+    var pendingBootstrapSync: Boolean
+        get() = preferences.getBoolean(KEY_PENDING_BOOTSTRAP, false)
+        set(value) = preferences.edit().putBoolean(KEY_PENDING_BOOTSTRAP, value).apply()
+
+    /**
      * Replaces every server-sourced row with [server]'s, keeps local ones, and keeps the active
      * selection when the persona still exists afterwards. Returns the new server count.
      */
@@ -126,6 +136,7 @@ class PersonaStore(context: Context) {
         const val FILE = "lacia.personas"
         const val KEY_LIST = "list"
         const val KEY_ACTIVE = "active"
+        const val KEY_PENDING_BOOTSTRAP = "pending-bootstrap-sync"
         const val SOURCE_SERVER = "server"
         const val SOURCE_LOCAL = "local"
     }

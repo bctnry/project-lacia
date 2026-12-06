@@ -654,35 +654,17 @@ class OnboardingActivity : ComponentActivity() {
      */
     private fun syncAccountAfterPairing(serverUrl: String) {
         lifecycleScope.launch {
-            val store = OnboardingStore(this@OnboardingActivity)
-            val seed = JSONObject()
-            store.language?.takeIf { it.isNotBlank() }?.let { seed.put("language", it) }
-            store.assistantLanguage?.takeIf { it.isNotBlank() }?.let { seed.put("assistant.language", it) }
-
-            val synced = runCatching {
-                withContext(Dispatchers.IO) {
-                    HostedServer(serverUrl).sync(deviceCredentials.deviceToken, seed)
-                }
-            }
-            synced.onSuccess { account ->
-                dev.lacia.app.settings.PersonaStore(this@OnboardingActivity).syncServer(account.personas)
-                val sharedLanguage = account.settings.optString("language")
-                if (sharedLanguage.isNotBlank() && sharedLanguage != store.language) {
-                    val known = OnboardingLanguage.ALL.firstOrNull { it.tag.equals(sharedLanguage, ignoreCase = true) }
-                    store.language = known?.tag ?: sharedLanguage
-                    if (known != null) store.languageLabel = known.label
-                    android.util.Log.i("Lacia.Sync", "paired: account language applied as $sharedLanguage")
-                }
-                val sharedAssistant = account.settings.optString("assistant.language")
-                if (sharedAssistant.isNotBlank() && sharedAssistant != store.assistantLanguage) {
-                    store.assistantLanguage = sharedAssistant
-                }
+            // The shared bootstrap: seeds the account with this device's language choices,
+            // applies the account's values locally, and swaps the persona library in.
+            try {
+                val outcome = dev.lacia.app.server.BootstrapSync.run(this@OnboardingActivity)
                 android.util.Log.i(
                     "Lacia.Sync",
-                    "paired: ${account.personas.size} personas, settings updated at ${account.settingsUpdatedAt}",
+                    "paired: ${outcome.personas} personas, settings updated at ${outcome.settingsUpdatedAt}",
                 )
-            }.onFailure {
-                android.util.Log.w("Lacia.Sync", "fresh-install sync after pairing failed", it)
+            } catch (failure: Throwable) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                android.util.Log.w("Lacia.Sync", "fresh-install sync after pairing failed", failure)
             }
         }
     }
@@ -1164,6 +1146,9 @@ class OnboardingActivity : ComponentActivity() {
      */
     private fun completeAndExit() {
         store.completed = true
+        // The first open of the home screen owes this device one bootstrap sync (the pairing
+        // attempt may still have failed to reach the server).
+        dev.lacia.app.settings.PersonaStore(this).pendingBootstrapSync = true
         val wake = WakeWordSettings(this)
         if (wakeRoute == WakeRoute.BUILT_IN) wake.useBuiltInPhrase()
         wake.enabled = true

@@ -363,21 +363,19 @@ class ProviderSettingsActivity : ComponentActivity() {
                         )
                         store.providerMode = section.option.mode
                         (application as LaciaApplication).llm.refresh()
-                        // The persona library rides along with the pairing: pull it now so the
-                        // assistant speaks with it without the user opening settings.
-                        lifecycleScope.launch {
-                            val library = runCatching {
-                                withContext(Dispatchers.IO) {
-                                    HostedServer(serverUrl).personas(
-                                        dev.lacia.app.server.DeviceCredentials(this@ProviderSettingsActivity).deviceToken,
-                                    )
-                                }
-                            }
-                            library.onSuccess { rows ->
-                                dev.lacia.app.settings.PersonaStore(this@ProviderSettingsActivity).syncServer(rows)
-                            }.onFailure {
-                                android.util.Log.w("Lacia.Persona", "persona sync after pairing failed", it)
-                            }
+                        // The bootstrap rides along with the pairing: personas, the account's
+                        // language choices. If it fails now, the next home open retries (the
+                        // pending marker below is only cleared by a successful run).
+                        dev.lacia.app.settings.PersonaStore(this@ProviderSettingsActivity).pendingBootstrapSync = true
+                        try {
+                            val outcome = dev.lacia.app.server.BootstrapSync.run(this@ProviderSettingsActivity)
+                            android.util.Log.i(
+                                "Lacia.Sync",
+                                "paired: ${outcome.personas} personas, settings updated at ${outcome.settingsUpdatedAt}",
+                            )
+                        } catch (failure: Throwable) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            android.util.Log.w("Lacia.Sync", "fresh-install sync after pairing failed", failure)
                         }
                         refreshStatus()
                         select(section.option)
