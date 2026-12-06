@@ -21,4 +21,10 @@
     <string name="config_section_provider">智能體能力提供方</string>
     <string name="config_provider_row">提供方、配對與模型</string>
     <string name="config_language_row_text">語言偏好</string>
+    <string name="config_section_cadence">工作中途播報</string>
+    <string name="config_cadence_note">助手工作時說話的頻度。開場確認、失敗提示與結果行一定會說；超過所選時長的靜默無論如何都會補一條進度。</string>
+    <string name="config_cadence_minimal">最少——只報開場與結果，幾乎不播進度</string>
+    <string name="config_cadence_quiet">安靜——大約每 25 秒最多一次</string>
+    <string name="config_cadence_standard">標準——大約每 10 秒最多一次</string>
+    <string name="config_cadence_chatty">緊湊——大約每 5 秒最多一次</string>
 </resources>

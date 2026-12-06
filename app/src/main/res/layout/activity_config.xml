@@ -149,6 +149,33 @@
                 android:textSize="22sp" />
         </LinearLayout>
 
+        <!-- Mid-task report cadence -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/config_section_cadence"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/config_cadence_note"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <RadioGroup
+            android:id="@+id/cadence_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/config_card"
+            android:orientation="vertical"
+            android:paddingVertical="6dp" />
+
         <!-- Language model -->
         <TextView
             android:layout_width="match_parent"

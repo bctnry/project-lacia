@@ -29,4 +29,11 @@
     <string name="config_section_provider">Agent ability provider</string>
     <string name="config_provider_row">Provider, pairing and model</string>
     <string name="config_language_row_text">Preferred language</string>
+    <!-- Mid-task report cadence -->
+    <string name="config_section_cadence">Mid-task reports</string>
+    <string name="config_cadence_note">How often the agent talks while it works. The opening acknowledgement, failure notices and result lines are always spoken; a silence longer than the chosen span gets a progress line anyway.</string>
+    <string name="config_cadence_minimal">Minimal — opening and results; almost no progress lines</string>
+    <string name="config_cadence_quiet">Quiet — at most about once every 25 s</string>
+    <string name="config_cadence_standard">Standard — at most about once every 10 s</string>
+    <string name="config_cadence_chatty">Chatty — at most about once every 5 s</string>
 </resources>

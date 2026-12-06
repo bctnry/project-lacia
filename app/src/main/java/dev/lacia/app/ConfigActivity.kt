@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -107,6 +109,8 @@ class ConfigActivity : ComponentActivity() {
 
         wakeSwitch.setOnCheckedChangeListener { _, checked -> onWakeChecked(checked) }
 
+        bindCadenceRadios()
+
         updateViews()
     }
 
@@ -198,6 +202,41 @@ class ConfigActivity : ComponentActivity() {
         OnboardingStore.MODE_SELF_HOSTED -> getString(R.string.onb_provider_selfhosted)
         OnboardingStore.MODE_NO_LLM -> getString(R.string.onb_provider_no_llm)
         else -> getString(R.string.onb_provider_llm_only)
+    }
+
+    /**
+     * How chatty the phone agent narrates while it works: one radio per cadence preset, saved
+     * immediately and picked up by the next task — no sub-screen, no recreate needed.
+     */
+    private fun bindCadenceRadios() {
+        val settings = dev.lacia.app.settings.AssistantSettings(this)
+        val group = findViewById<RadioGroup>(R.id.cadence_group)
+        val rows = listOf(
+            Triple(dev.lacia.core.router.phone.SpeechCadence.KEY_MINIMAL, R.string.config_cadence_minimal, "minimal"),
+            Triple(dev.lacia.core.router.phone.SpeechCadence.KEY_QUIET, R.string.config_cadence_quiet, "quiet"),
+            Triple(dev.lacia.core.router.phone.SpeechCadence.KEY_STANDARD, R.string.config_cadence_standard, "standard"),
+            Triple(dev.lacia.core.router.phone.SpeechCadence.KEY_CHATTY, R.string.config_cadence_chatty, "chatty"),
+        )
+        var restoring = true
+        for ((key, labelRes, tag) in rows) {
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                setText(labelRes)
+                textSize = 16f
+                minHeight = (resources.displayMetrics.density * 48).toInt()
+                setPadding(paddingLeft, (resources.displayMetrics.density * 12).toInt(), paddingRight, (resources.displayMetrics.density * 12).toInt())
+                buttonTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.onb_primary))
+                setTextColor(getColor(R.color.onb_text_primary))
+                this.tag = key
+                if (settings.cadenceKey == key) isChecked = true
+            })
+        }
+        restoring = false
+        group.setOnCheckedChangeListener { _, checkedId ->
+            if (restoring) return@setOnCheckedChangeListener
+            val key = group.findViewById<View>(checkedId)?.tag?.toString()
+            if (key != null) settings.cadenceKey = key
+        }
     }
 
     private fun granted(permission: String): Boolean =

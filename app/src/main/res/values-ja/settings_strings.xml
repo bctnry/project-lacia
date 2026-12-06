@@ -21,4 +21,10 @@
     <string name="config_section_provider">エージェント機能の提供元</string>
     <string name="config_provider_row">提供元・ペアリング・モデル</string>
     <string name="config_language_row_text">使用する言語</string>
+    <string name="config_section_cadence">作業中の報告</string>
+    <string name="config_cadence_note">作業中にエージェントが話す頻度です。冒頭の確認・失敗の通知・結果の行は必ず話します。選んだ時間を超える沈黙にはいずれかの進行報告が入ります。</string>
+    <string name="config_cadence_minimal">最少——冒頭と結果だけ、進行はほぼ報告しない</string>
+    <string name="config_cadence_quiet">静か——約 25 秒に最大 1 回</string>
+    <string name="config_cadence_standard">標準——約 10 秒に最大 1 回</string>
+    <string name="config_cadence_chatty">こまめ——約 5 秒に最大 1 回</string>
 </resources>

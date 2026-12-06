@@ -138,7 +138,18 @@ class LaciaApplication : Application() {
                  * spends 5–10 steps reading it and 5–8 more per converted item, and the early
                  * cap is what made multi-item tasks end in "I could not finish that in N steps".
                  */
-                PhoneUseSkill(agentGatewayProvider, phoneController, maxSteps = 160),
+                PhoneUseSkill(
+                    agentGatewayProvider,
+                    phoneController,
+                    maxSteps = 160,
+                    // Resolved per episode inside the skill, so changing the setting applies
+                    // from the next task.
+                    cadenceProvider = {
+                        dev.lacia.core.router.phone.SpeechCadence.fromKey(
+                            dev.lacia.app.settings.AssistantSettings(this).cadenceKey,
+                        )
+                    },
+                ),
                 // The spoken form of the wake screen's voice enrollment (「开始声纹录制」):
                 // with prints enrolled the engine's gate only reaches skills for matched
                 // voices, so who may enroll is decided before this runs.

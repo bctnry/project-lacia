@@ -108,8 +108,8 @@ class AccessibilityPhoneController(private val context: Context) : PhoneControll
     override suspend fun smsSend(to: String, text: String): Boolean =
         Phone.smsSend(to, text)
 
-    override suspend fun calendarAdd(title: String, date: String, start: String, end: String): Boolean =
-        Phone.calendarAdd(title, date, start, end)
+    override suspend fun calendarAdd(title: String, date: String, start: String, end: String, description: String): Boolean =
+        Phone.calendarAdd(title, date, start, end, description)
 
     override suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean =
         Phone.contactAdd(name, phone, star)

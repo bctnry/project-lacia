@@ -90,8 +90,8 @@ object Phone {
         service?.smsSend(to, text) ?: false
 
     /** Calendar event (see [PhoneUseService.calendarAdd]). */
-    suspend fun calendarAdd(title: String, date: String, start: String, end: String): Boolean =
-        service?.calendarAdd(title, date, start, end) ?: false
+    suspend fun calendarAdd(title: String, date: String, start: String, end: String, description: String = ""): Boolean =
+        service?.calendarAdd(title, date, start, end, description) ?: false
 
     /** Contact add (see [PhoneUseService.contactAdd]). */
     suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean =

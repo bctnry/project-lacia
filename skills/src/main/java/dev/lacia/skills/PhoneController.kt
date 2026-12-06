@@ -193,8 +193,8 @@ interface PhoneController {
     /** SMS send through the Messages app: recipient number and message. */
     suspend fun smsSend(to: String, text: String): Boolean = false
 
-    /** Calendar event via Fossify's INSERT intent: title, date (YYYY-MM-DD), start/end (HH:MM). */
-    suspend fun calendarAdd(title: String, date: String, start: String, end: String): Boolean = false
+    /** Calendar event via the calendar app's INSERT intent: title, description, date (YYYY-MM-DD), start/end (HH:MM). */
+    suspend fun calendarAdd(title: String, date: String, start: String, end: String, description: String = ""): Boolean = false
 
     /** Contacts provider write: add a name+phone, optionally starred. */
     suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean = false

@@ -1483,7 +1483,13 @@ class PhoneUseService : AccessibilityService() {
         }
     }
 
-    suspend fun calendarAdd(title: String, date: String, start: String, end: String): Boolean {
+    suspend fun calendarAdd(
+        title: String,
+        date: String,
+        start: String,
+        end: String,
+        description: String = "",
+    ): Boolean {
         lastActionText = ""
         if (title.isBlank() || date.isBlank() || start.isBlank()) return false
         val zone = java.time.ZoneId.systemDefault()
@@ -1499,16 +1505,34 @@ class PhoneUseService : AccessibilityService() {
         }.getOrNull() ?: (begin + 3_600_000L)
         if (finish <= begin) finish = begin + 3_600_000L
 
-        val pkg = "org.fossify.calendar"
+        // The event editor belongs to whichever calendar app this device has. Pinning this
+        // to one package made the whole action a no-op on a device with a different calendar
+        // (AndroidWorld ships Simple Calendar Pro, the MobileWorld image ships Fossify), and
+        // the model then fell back to a dozen UI taps on a time picker that never converged.
+        val preferred = listOf(
+            "com.simplemobiletools.calendar.pro",
+            "org.fossify.calendar",
+            "com.google.android.calendar",
+        )
+        val insertProbe = android.content.Intent(
+            android.content.Intent.ACTION_INSERT,
+            android.provider.CalendarContract.Events.CONTENT_URI,
+        )
+        val pkg = preferred.firstOrNull {
+            packageManager.getLaunchIntentForPackage(it) != null
+        } ?: packageManager.queryIntentActivities(insertProbe, 0)
+            .firstOrNull()?.activityInfo?.packageName
         val intent = android.content.Intent(android.content.Intent.ACTION_INSERT).apply {
             data = android.provider.CalendarContract.Events.CONTENT_URI
-            setPackage(pkg)
+            pkg?.let { setPackage(it) }
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             putExtra(android.provider.CalendarContract.Events.TITLE, title)
+            putExtra(android.provider.CalendarContract.Events.DESCRIPTION, description)
             putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
             putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, finish)
             putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, false)
         }
+        android.util.Log.i("Lacia.Phone", "calendar_add: target=$pkg")
         val opened = runCatching { startActivity(intent); true }.getOrDefault(false)
         if (!opened) {
             android.util.Log.i("Lacia.Phone", "calendar_add: event editor did not open")

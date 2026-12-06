@@ -44,6 +44,12 @@ class PhoneUseSkill(
      * sleeping through real episodes.
      */
     val now: () -> Long = { System.currentTimeMillis() },
+    /**
+     * The episode's speech-cadence policy, resolved per episode so a settings change applies
+     * from the next task. Defaults to [SpeechCadence.standard] — the measured behaviour this
+     * skill shipped with — so the responsiveness suite sees the same numbers without wiring.
+     */
+    private val cadenceProvider: () -> SpeechCadence = { SpeechCadence.standard },
 ) : Skill {
 
     override val name: String = "phone_use"
@@ -241,10 +247,12 @@ class PhoneUseSkill(
 
         // — Speech pacing.
         //
+        val cadence = cadenceProvider()
         // Event-only speech left tasks silent for minutes (RESPONSE_REPORT_1 §3.1), so the
-        // cadence is wall-clock now: any two spoken lines stay at least MIN_LINE_GAP_MS apart,
+        // cadence is wall-clock now: any two spoken lines stay at least cadence.minLineGapMs
+        // apart,
         // with the opening pair — the ack and "Opening X." — deliberately exempt as one arc,
-        // and a stretch of MAX_SILENCE_MS without a line gets covered at the next work boundary
+        // and a stretch of cadence.maxSilenceMs without a line gets covered at the next work boundary
         // by the best available status: the model's latest unspoken say, else a short result a
         // file primitive returned, else "still on it". The ack and the announcement are never
         // pace-suppressed; they are the promise the user is listening for.
@@ -256,36 +264,36 @@ class PhoneUseSkill(
         var spokenFailures = 0
 
         suspend fun speakFailureNotice() {
-            if (spokenFailures >= MILESTONE_LINES) return
+            if (spokenFailures >= cadence.milestoneLines) return
             val atMs = now()
             // Dropped rather than deferred: the failure is still in the model's prompt, and the
             // silence cadence will cover it if nothing else does.
-            if (atMs - lastSpokeAtMs < MIN_LINE_GAP_MS) return
+            if (atMs - lastSpokeAtMs < cadence.minLineGapMs) return
             spokenFailures++
             lastSpokeAtMs = atMs
             ctx.speak(ctx.phrases.tryingAnotherWay())
         }
 
         suspend fun speakStatusNow() {
-            if (spokenStatusLines >= STATUS_MAX_LINES) return
+            if (spokenStatusLines >= cadence.statusMaxLines) return
             val line = (pendingSay?.also { pendingSay = null }
                 ?: lastResultLine?.also { lastResultLine = null }
                 ?: ctx.phrases.stillWorking()).trim().take(STATUS_LINE_MAX_CHARS)
-            if (line.isEmpty() || now() - lastSpokeAtMs < MIN_LINE_GAP_MS) return
+            if (line.isEmpty() || now() - lastSpokeAtMs < cadence.minLineGapMs) return
             spokenStatusLines++
             lastSpokeAtMs = now()
             ctx.speak(line)
         }
 
         suspend fun speakIfSilent() {
-            if (now() - lastSpokeAtMs >= MAX_SILENCE_MS) speakStatusNow()
+            if (now() - lastSpokeAtMs >= cadence.maxSilenceMs) speakStatusNow()
         }
 
         suspend fun say(line: String) {
             val trimmed = line.trim().take(STATUS_LINE_MAX_CHARS)
-            if (trimmed.isEmpty() || spokenStatusLines >= STATUS_MAX_LINES) return
+            if (trimmed.isEmpty() || spokenStatusLines >= cadence.statusMaxLines) return
             val atMs = now()
-            if (atMs - lastSpokeAtMs < MIN_LINE_GAP_MS) {
+            if (atMs - lastSpokeAtMs < cadence.minLineGapMs) {
                 // Held for the next boundary; the model's latest line wins.
                 pendingSay = trimmed
                 return
@@ -303,7 +311,7 @@ class PhoneUseSkill(
          */
         suspend fun speakNow(line: String): Boolean {
             val trimmed = line.trim().take(STATUS_LINE_MAX_CHARS)
-            if (trimmed.isEmpty() || spokenStatusLines >= STATUS_MAX_LINES) return false
+            if (trimmed.isEmpty() || spokenStatusLines >= cadence.statusMaxLines) return false
             spokenStatusLines++
             lastSpokeAtMs = now()
             ctx.speak(trimmed)
@@ -357,7 +365,7 @@ class PhoneUseSkill(
             for (line in said) {
                 history.append("the user just said: \"$line\" — work it into the task.\n")
             }
-            // A stretch without a spoken line longer than MAX_SILENCE_MS ends here, at the work
+            // A stretch without a spoken line longer than cadence.maxSilenceMs ends here, at the work
             // boundary where a status line is true rather than a guess.
             speakIfSilent()
 
@@ -371,8 +379,8 @@ class PhoneUseSkill(
             val frontApp = screenContext.substringAfter("app=", "").substringBefore('\n').substringBefore(' ').trim()
             if (frontApp.isNotEmpty() && frontApp != lastPhaseApp) {
                 lastPhaseApp = frontApp
-                if (pendingSay != null && spokenStatusLines < STATUS_MAX_LINES &&
-                    now() - lastSpokeAtMs >= MIN_LINE_GAP_MS
+                if (pendingSay != null && spokenStatusLines < cadence.statusMaxLines &&
+                    now() - lastSpokeAtMs >= cadence.minLineGapMs
                 ) {
                     val line = pendingSay!!
                     pendingSay = null
@@ -1024,6 +1032,7 @@ class PhoneUseSkill(
             action.calDate,
             action.calStart,
             action.calEnd,
+            action.calDescription,
         )
         "contact_add" -> phone.contactAdd(
             action.contactName,
@@ -1201,8 +1210,9 @@ class PhoneUseSkill(
         /** "sms_send": recipient number, message text. */
         val smsTo: String = "",
         val smsBody: String = "",
-        /** "calendar_add": title, date (YYYY-MM-DD), start and end (HH:MM, local). */
+        /** "calendar_add": title, description, date (YYYY-MM-DD), start and end (HH:MM, local). */
         val calTitle: String = "",
+        val calDescription: String = "",
         val calDate: String = "",
         val calStart: String = "",
         val calEnd: String = "",
@@ -1308,6 +1318,7 @@ class PhoneUseSkill(
             smsTo = json.optString("to"),
             smsBody = if (json.has("text")) json.optString("text") else json.optString("message"),
             calTitle = json.optString("title"),
+            calDescription = json.optString("description"),
             calDate = json.optString("date"),
             calStart = json.optString("start"),
             calEnd = json.optString("end"),
@@ -1330,19 +1341,15 @@ class PhoneUseSkill(
         const val PHONE_BIND_WAIT_MS = 10_000L
 
         /** Failure notices per episode: the "trying another way" line's own small budget. */
-        const val MILESTONE_LINES = 2
 
         /**
          * Floor between any two spoken lines, so the cadence never turns into chatter. The
          * opening pair — the ack and the app announcement — is exempt as one deliberate arc.
          */
-        const val MIN_LINE_GAP_MS = 10_000L
 
         /** A silence this long is covered at the next work boundary by a status line. */
-        const val MAX_SILENCE_MS = 20_000L
 
         /** Runaway guard for cadence lines — says, phase checkpoints and silence coverage — per episode. */
-        const val STATUS_MAX_LINES = 20
 
         /** Longest status line spoken; longer payloads are data and stay in the notes. */
         const val STATUS_LINE_MAX_CHARS = 80
@@ -1556,16 +1563,20 @@ class PhoneUseSkill(
               "RE: " + the original mail's subject, uppercase RE: exactly ("Re: ..." is
               scored as wrong) — the mail inbox block in the goal carries that subject.
               "Send myself an email" means to test@gmail.com, the Mail app's own account.
-            - Sending a text message is one step: {"action":"sms_send","to":"15551234567",
-              "text":"the full message"} — it opens Messages, starts the conversation with
-              that number and sends; the result comes back in the "result:" line. A phone
-              number from the goal or its file block is written DIGITS ONLY: "+1 (555)
-              123-4567" becomes 15551234567. When a person is named and the goal or its
-              file block carries a phone digits line, sms_send is your FIRST action. A
-              number in the "Contacts" block is used the same way (digits only).
+            - Sending a text message is one step: {"action":"sms_send","to":"+15551234567",
+              "text":"the full message"} — it opens the SMS app, starts the conversation
+              with that number and sends; the result comes back in the "result:" line.
+              Copy the number from the goal minus spaces and dashes, and KEEP a leading
+              "+" when the goal has one: "+1 (555) 123-4567" becomes "+15551234567",
+              "15551234567" stays as it is. The stored address has to match the goal, so
+              dropping the "+" makes a sent message fail verification. When a person is
+              named and the goal carries a phone number, sms_send is your FIRST action. A
+              number in the "Contacts" block is used the same way.
             - A calendar event is one step: {"action":"calendar_add","title":"Board Meeting",
-              "date":"2025-11-15","start":"15:00","end":"16:00"} — it opens the event
-              editor pre-filled and saves; the result comes back in the "result:" line.
+              "description":"the description the goal gives","date":"2025-11-15",
+              "start":"15:00","end":"16:00"} — it opens the event editor pre-filled and
+              saves; the result comes back in the "result:" line. The description is part
+              of the event: copy the goal's wording, do not drop it.
               Times are 24-hour local (the phone runs on UTC, so "3 pm" is "15:00").
               A duration like "90 minutes" makes end = start + 90 minutes. When a mail
               lists several interviews, issue one calendar_add per event; take the dates

@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import dev.lacia.app.wake.WakeSampleRecorder
@@ -421,10 +422,19 @@ class WakeWordSetupActivity : ComponentActivity() {
         } else {
             getString(R.string.wake_phrase_value)
         }
-        // The threshold tunes only the built-in trained network; with a custom phrase the whole
-        // section is replaced by a one-line note so a control that does nothing is not shown.
-        sensitivityBlock.isVisible = !settings.usesCustomPhrase
-        sensitivityCustomNote.isVisible = settings.usesCustomPhrase
+        // The threshold tunes only the built-in trained network — with a custom phrase it has
+        // nothing to tune. The section stays VISIBLE either way (it used to be hidden entirely,
+        // which is how it became unfindable): the radios are merely disabled with the note
+        // saying why, so the control is discoverable and honest about its reach.
+        val custom = settings.usesCustomPhrase
+        sensitivityBlock.isVisible = true
+        val group = findViewById<RadioGroup>(R.id.sensitivity)
+        group.children.forEach { it.isEnabled = !custom }
+        // The radio's tint is a flat colour with no disabled state, so disable-dimming has to
+        // come from the group itself — otherwise "disabled" would be invisible.
+        group.alpha = if (custom) 0.45f else 1f
+        findViewById<TextView>(R.id.sensitivity_note).isVisible = !custom
+        sensitivityCustomNote.isVisible = custom
         resetButton.isVisible = settings.usesCustomPhrase
         voiceStatusView.text = if (voiceGate()?.isEnrolled() == true) {
             getString(R.string.voice_status_on)

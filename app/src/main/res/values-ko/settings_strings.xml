@@ -21,4 +21,10 @@
     <string name="config_section_provider">에이전트 기능 제공자</string>
     <string name="config_provider_row">제공자·페어링·모델</string>
     <string name="config_language_row_text">언어 설정</string>
+    <string name="config_section_cadence">작업 중 보고</string>
+    <string name="config_cadence_note">작업 중 에이전트가 말하는 빈도입니다. 시작 확인, 실패 알림, 결과 행은 항상 말합니다. 선택한 시간을 넘는 침묵에는 진행 보고가 대신 들어갑니다.</string>
+    <string name="config_cadence_minimal">최소——시작과 결과만, 진행은 거의 없음</string>
+    <string name="config_cadence_quiet">조용함——대략 25초마다 최대 1회</string>
+    <string name="config_cadence_standard">표준——대략 10초마다 최대 1회</string>
+    <string name="config_cadence_chatty">꼼꼼함——대략 5초마다 최대 1회</string>
 </resources>
