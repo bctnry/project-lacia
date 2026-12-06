@@ -751,8 +751,39 @@ class DecideServer(
             when (exchange.requestMethod) {
                 "GET" -> respond(exchange, 200, syncPayload(store, settingsStore, personasStore, device))
                 "POST" -> {
-                    val changes = readSettingsChanges(exchange) ?: return
+                    val body = readJsonBody(exchange) ?: return
+                    val settingsJson = body.optJSONObject("settings")
+                    val hasActivePersona = body.has("activePersona")
+                    if (settingsJson == null && !hasActivePersona) {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    val changes = settingsJson?.let { parseSettingsChanges(it) } ?: if (settingsJson == null) emptyMap() else run {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    var activeToSet: String? = null
+                    var clearActive = false
+                    if (hasActivePersona) {
+                        val raw = body.opt("activePersona")
+                        when {
+                            raw == null || JSONObject.NULL.equals(raw) -> clearActive = true
+                            raw is String && raw.isNotBlank() && raw.length <= 64 -> {
+                                if (personasStore.list(device.userId).none { it.name == raw }) {
+                                    respondError(exchange, 400, "unknownPersona")
+                                    return
+                                }
+                                activeToSet = raw
+                            }
+                            else -> {
+                                respondError(exchange, 400, "invalidRequest")
+                                return
+                            }
+                        }
+                    }
                     settingsStore.seed(device.userId, changes)
+                    if (clearActive) personasStore.setActive(device.userId, null)
+                    if (activeToSet != null) personasStore.setActive(device.userId, activeToSet)
                     respond(exchange, 200, syncPayload(store, settingsStore, personasStore, device))
                 }
                 else -> respondError(exchange, 405, "invalidRequest")
@@ -770,8 +801,11 @@ class DecideServer(
     ): JSONObject {
         val access = store.decideAccess(device.userId)
         val settings = settingsStore.payload(device.userId)
+        val library = personasStore.list(device.userId)
+        val activeName = personasStore.active(device.userId)
+            ?.takeIf { name -> library.any { it.name == name } }
         val personas = JSONArray()
-        personasStore.list(device.userId).forEach { row ->
+        library.forEach { row ->
             personas.put(
                 JSONObject()
                     .put("id", row.id)
@@ -794,6 +828,7 @@ class DecideServer(
             .put("device", JSONObject().put("id", device.deviceId).put("scopes", JSONArray(device.scopes)))
             .put("settings", settings.getJSONObject("settings"))
             .put("settingsUpdatedAt", settings.get("updatedAt"))
+            .put("activePersona", activeName ?: JSONObject.NULL)
             .put("personas", personas)
             .put(
                 "server",
@@ -809,47 +844,46 @@ class DecideServer(
      * Reads and validates the settings object of a POST body. Responds on failure (413 when
      * the body cap was hit, 400 for shape) and returns null, so callers only have to return.
      */
-    private fun readSettingsChanges(exchange: HttpExchange): Map<String, String?>? {
+    private fun readJsonBody(exchange: HttpExchange): JSONObject? {
         val bytes = Guard.readBodyCapped(exchange, SettingsRules.MAX_BODY_BYTES) ?: run {
             respondError(exchange, 413, "invalidRequest")
             return null
         }
-        val body = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: run {
+        return runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: run {
             respondError(exchange, 400, "invalidRequest")
             return null
         }
-        val changesJson = body.optJSONObject("settings") ?: run {
-            respondError(exchange, 400, "invalidRequest")
-            return null
-        }
-        if (changesJson.length() > SettingsRules.MAX_KEYS_PER_REQUEST) {
-            respondError(exchange, 400, "invalidRequest")
-            return null
-        }
+    }
+
+    private fun parseSettingsChanges(changesJson: JSONObject): Map<String, String?>? {
+        if (changesJson.length() > SettingsRules.MAX_KEYS_PER_REQUEST) return null
         val changes = LinkedHashMap<String, String?>()
         val keys = changesJson.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            if (!SettingsRules.keyValid(key)) {
-                respondError(exchange, 400, "invalidRequest")
-                return null
-            }
+            if (!SettingsRules.keyValid(key)) return null
             val raw = changesJson.opt(key)
             if (raw == null || JSONObject.NULL.equals(raw)) {
                 changes[key] = null
                 continue
             }
-            val encoded = SettingsRules.encode(raw) ?: run {
-                respondError(exchange, 400, "invalidRequest")
-                return null
-            }
-            if (encoded.toByteArray(Charsets.UTF_8).size > SettingsRules.MAX_VALUE_BYTES) {
-                respondError(exchange, 400, "invalidRequest")
-                return null
-            }
+            val encoded = SettingsRules.encode(raw) ?: return null
+            if (encoded.toByteArray(Charsets.UTF_8).size > SettingsRules.MAX_VALUE_BYTES) return null
             changes[key] = encoded
         }
         return changes
+    }
+
+    private fun readSettingsChanges(exchange: HttpExchange): Map<String, String?>? {
+        val body = readJsonBody(exchange) ?: return null
+        val changesJson = body.optJSONObject("settings") ?: run {
+            respondError(exchange, 400, "invalidRequest")
+            return null
+        }
+        return parseSettingsChanges(changesJson) ?: run {
+            respondError(exchange, 400, "invalidRequest")
+            return null
+        }
     }
 
     /**

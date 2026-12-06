@@ -267,6 +267,7 @@ Authorization: Bearer lt_…
   "device":  { "id": 7, "scopes": ["agent:decide", "agent:self"] },
   "settings": { "language": "ja", "tts.rate": 1.1 },
   "settingsUpdatedAt": "2026-12-07T04:10:00Z",
+  "activePersona": "Night owl",
   "personas": [ { "id": 2, "name": "Night owl", "prompt": "…",
                   "updatedAt": "2026-12-06T18:00:00Z" } ],
   "server": { "policyVersion": "interim-1", "decide": "v1",
@@ -277,13 +278,26 @@ Authorization: Bearer lt_…
 `POST /v1/sync` takes the same request with an optional body:
 
 ```json
-{ "settings": { "language": "zh-Hans", "assistant.language": "zh-Hans" } }
+{ "settings": { "language": "zh-Hans", "assistant.language": "zh-Hans" },
+  "activePersona": "Night owl" }
 ```
 
-These are **defaults, not overrides**: the server inserts only keys that do not exist
-yet and leaves every existing value alone. That is the fresh-install case — the
+The settings are **defaults, not overrides**: the server inserts only keys that do not
+exist yet and leaves every existing value alone. That is the fresh-install case — the
 language chosen during onboarding becomes the account default only if no device has set
 one. The response is the same full payload after seeding.
+
+`activePersona` is different: it is a deliberate choice, so it is validated against the
+account's persona library by name and replaces the stored selection. `null` clears it;
+an unknown name answers `400 unknownPersona` and changes nothing. Either field may be
+sent alone; a body with neither is `400 invalidRequest`.
+
+The server only stores selections of **server personas**. A persona created locally on
+a handset does not exist for the account, so the app keeps that choice device-local and
+pushes nothing. If a stored selection's persona is renamed or deleted, `GET /v1/sync`
+answers `"activePersona": null` rather than a dangling name; renaming it back restores
+the selection. The app applies the account selection only when it has no active persona
+or its current one is server-sourced, so a local choice is never silently overwritten.
 
 The app should call this immediately after pairing, send its locally chosen language as
 the seed, then apply the returned settings. A language already stored on the account

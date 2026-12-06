@@ -155,15 +155,43 @@ class PersonaSettingsActivity : ComponentActivity() {
 
     /** Activates a persona id, or none — the tap already says what the user wants. */
     private fun activate(id: String?) {
+        val previous = store.activeId()?.let { current -> store.all().firstOrNull { it.id == current } }
         store.setActive(id)
-        val name = id?.let { personId -> store.all().firstOrNull { it.id == personId }?.name }
-        statusView.text = if (name == null) {
+        val chosen = id?.let { personId -> store.all().firstOrNull { it.id == personId } }
+        statusView.text = if (chosen == null) {
             getString(R.string.persona_deactivated)
         } else {
-            getString(R.string.persona_activated, name)
+            getString(R.string.persona_activated, chosen.name)
         }
         statusView.isVisible = true
+        pushActivePersona(chosen, previous)
         refresh()
+    }
+
+    /**
+     * Mirrors the account selection to the server. Only server-sourced personas take part:
+     * a local persona exists only on this handset, so activating one leaves the account's
+     * choice alone, and deactivating a local persona pushes nothing.
+     */
+    private fun pushActivePersona(chosen: PersonaStore.Persona?, previous: PersonaStore.Persona?) {
+        if (!paired()) return
+        val shouldPush = when {
+            chosen == null -> previous?.source == PersonaStore.SOURCE_SERVER
+            chosen.source == PersonaStore.SOURCE_SERVER -> true
+            else -> false
+        }
+        if (!shouldPush) return
+        val credentials = DeviceCredentials(this)
+        lifecycleScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    HostedServer(credentials.serverUrlOrDefault)
+                        .setActivePersona(credentials.deviceToken, chosen?.name)
+                }
+            }.onFailure {
+                android.util.Log.w(PersonaStore.TAG, "active persona did not reach the server", it)
+            }
+        }
     }
 
     /** One dialog for create and edit; the prompt is the whole point, so it gets a big box. */

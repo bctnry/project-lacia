@@ -28,6 +28,7 @@ object BootstrapSync {
         val settingsUpdatedAt: String?,
         val appliedLanguage: String?,
         val appliedAssistant: String?,
+        val appliedActivePersona: String?,
     )
 
     suspend fun run(context: Context): Outcome = withContext(Dispatchers.IO) {
@@ -62,12 +63,26 @@ object BootstrapSync {
             appliedAssistant = sharedAssistant
         }
 
+        // The account's active persona applies only when this device has none, or its current
+        // choice is itself server-sourced. A local persona is device-private: a sync must not
+        // silently replace it.
+        val current = store.activeId()?.let { id -> store.all().firstOrNull { it.id == id } }
+        var appliedActivePersona: String? = null
+        if (current == null || current.source == PersonaStore.SOURCE_SERVER) {
+            val shared = account.activePersona?.let { name ->
+                store.all().firstOrNull { it.source == PersonaStore.SOURCE_SERVER && it.name == name }
+            }
+            store.setActive(shared?.id)
+            appliedActivePersona = shared?.name
+        }
+
         store.pendingBootstrapSync = false
         Outcome(
             personas = personaCount,
             settingsUpdatedAt = account.settingsUpdatedAt,
             appliedLanguage = appliedLanguage,
             appliedAssistant = appliedAssistant,
+            appliedActivePersona = appliedActivePersona,
         )
     }
 }

@@ -6,6 +6,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume
 import org.junit.Before
@@ -600,6 +601,13 @@ class AccountFlowTest {
             assertEquals("ja", settings.payload(syncedUser).getJSONObject("settings").getString("language"))
             settings.merge(syncedUser, mapOf("language" to null))
             assertFalse(settings.payload(syncedUser).getJSONObject("settings").has("language"))
+            val personasPg = PersonasStore(pg)
+            val pgPersona = personasPg.create(syncedUser, "PG owl", "Be terse.")
+            personasPg.setActive(syncedUser, "PG owl")
+            assertEquals("PG owl", personasPg.active(syncedUser))
+            assertTrue(personasPg.delete(syncedUser, pgPersona))
+            personasPg.setActive(syncedUser, null)
+            assertNull("cleared selection", personasPg.active(syncedUser))
             // Single use, dialect-independent.
             runCatching { store.redeemPairingCode(code, "again", "android") }
                 .onSuccess { throw AssertionError("the code redeemed twice") }
@@ -715,6 +723,39 @@ class AccountFlowTest {
         val after = JSONObject(seeded.body()).getJSONObject("settings")
         assertEquals("ja", after.getString("language"))
         assertEquals(1.0, after.getDouble("tts.rate"), 0.0)
+
+        // Active persona: set by name, validated against the library, cleared by null.
+        val active = TestHttp.post(
+            port, "/v1/sync",
+            JSONObject().put("activePersona", "Night owl").toString(),
+            token = grant.deviceToken,
+        )
+        assertEquals(200, active.statusCode())
+        assertEquals("Night owl", JSONObject(active.body()).getString("activePersona"))
+        assertEquals("Night owl", JSONObject(TestHttp.get(port, "/v1/sync", token = grant.deviceToken).body())
+            .getString("activePersona"))
+
+        val ghost = TestHttp.post(
+            port, "/v1/sync",
+            JSONObject().put("activePersona", "Ghost").toString(),
+            token = grant.deviceToken,
+        )
+        assertEquals(400, ghost.statusCode())
+        assertEquals("unknownPersona", TestHttp.errorClass(ghost))
+
+        val cleared = TestHttp.post(
+            port, "/v1/sync",
+            JSONObject().put("activePersona", JSONObject.NULL).toString(),
+            token = grant.deviceToken,
+        )
+        assertEquals(200, cleared.statusCode())
+        assertTrue(JSONObject(cleared.body()).isNull("activePersona"))
+
+        // A selection whose persona disappears resolves to null rather than a dangling name.
+        TestHttp.post(port, "/v1/sync", JSONObject().put("activePersona", "Night owl").toString(), token = grant.deviceToken)
+        val nightOwl = personas.list(userId).first { it.name == "Night owl" }
+        assertTrue(personas.delete(userId, nightOwl.id))
+        assertTrue(JSONObject(TestHttp.get(port, "/v1/sync", token = grant.deviceToken).body()).isNull("activePersona"))
 
         assertEquals(401, TestHttp.get(port, "/v1/sync").statusCode())
         // Another account's token sees its own empty world, not this one's.

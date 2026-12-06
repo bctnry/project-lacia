@@ -630,6 +630,9 @@ class AccountsStore(private val data: Db) {
         connection.prepareStatement("DELETE FROM settings_meta WHERE user_id = ?").use {
             it.setLong(1, userId); it.executeUpdate()
         }
+        connection.prepareStatement("DELETE FROM active_personas WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
         connection.prepareStatement("DELETE FROM sessions WHERE user_id = ?").use {
             it.setLong(1, userId); it.executeUpdate()
         }

@@ -99,6 +99,34 @@ class PersonasStore(private val db: Db) {
         }
     }
 
+    /** The account's active persona name, or null. Resolution against the library is the caller's job. */
+    fun active(userId: Long): String? = db.use { connection ->
+        connection.prepareStatement("SELECT name FROM active_personas WHERE user_id = ?").use { statement ->
+            statement.setLong(1, userId)
+            statement.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+        }
+    }
+
+    /** Sets or clears the shared selection. The caller validates the name against the library. */
+    fun setActive(userId: Long, name: String?): Unit = db.transaction { connection ->
+        if (name == null) {
+            connection.prepareStatement("DELETE FROM active_personas WHERE user_id = ?").use { statement ->
+                statement.setLong(1, userId)
+                statement.executeUpdate()
+            }
+        } else {
+            connection.prepareStatement(
+                "INSERT INTO active_personas(user_id, name, updated_at) VALUES (?, ?, ?) " +
+                    "ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
+            ).use { statement ->
+                statement.setLong(1, userId)
+                statement.setString(2, name)
+                statement.setString(3, Secrets.now())
+                statement.executeUpdate()
+            }
+        }
+    }
+
     fun delete(userId: Long, id: Long): Boolean = db.use { connection ->
         connection.prepareStatement("DELETE FROM personas WHERE id = ? AND user_id = ?").use { statement ->
             statement.setLong(1, id)

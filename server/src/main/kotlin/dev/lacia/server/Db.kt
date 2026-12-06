@@ -128,7 +128,7 @@ class Db private constructor(
     // Anything after that arrives here as a numbered migration, applied once and stamped
     // in schema_meta, with a dialect split where the SQL differs.
 
-    private val LATEST_SCHEMA_VERSION = 6
+    private val LATEST_SCHEMA_VERSION = 7
 
     private fun migrate() {
         val version = use { connection ->
@@ -150,6 +150,7 @@ class Db private constructor(
             if (version < 4) applyMigration4(connection)
             if (version < 5) applyMigration5(connection)
             if (version < 6) applyMigration6(connection)
+            if (version < 7) applyMigration7(connection)
         }
         use { connection ->
             connection.createStatement().use { it.execute("DELETE FROM schema_meta"); it.execute("INSERT INTO schema_meta VALUES ($LATEST_SCHEMA_VERSION)") }
@@ -161,6 +162,32 @@ class Db private constructor(
      * Name is unique per account (the app keys its active selection by it), prompt is free
      * text, timestamps are house-style ISO-8601 text.
      */
+    /**
+     * v7: the account's active persona, by name. Separate from settings_meta because the
+     * selection is not part of the settings map: it changes when the user switches persona,
+     * not when preferences change, and the sync payload reports them under separate keys.
+     */
+    private fun applyMigration7(connection: Connection) {
+        when (dialect) {
+            DbDialect.SQLITE -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS active_personas (" +
+                        "user_id INTEGER PRIMARY KEY REFERENCES users(id), " +
+                        "name TEXT NOT NULL, " +
+                        "updated_at TEXT NOT NULL)"
+                )
+            }
+            DbDialect.POSTGRES -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS active_personas (" +
+                        "user_id BIGINT PRIMARY KEY REFERENCES users(id), " +
+                        "name TEXT NOT NULL, " +
+                        "updated_at TEXT NOT NULL)"
+                )
+            }
+        }
+    }
+
     /**
      * v6: settings change marker — one row per account carrying the last time its
      * settings map changed at all. Without it, deleting the newest key would make the

@@ -64,6 +64,8 @@ class HostedServer(
         val personas: List<Persona>,
         val settings: JSONObject,
         val settingsUpdatedAt: String?,
+        /** The account's active persona name, already resolved against the library. */
+        val activePersona: String?,
     )
 
     fun sync(deviceToken: String, seedSettings: JSONObject? = null): SyncResult {
@@ -81,7 +83,18 @@ class HostedServer(
             personas = parsePersonas(json),
             settings = json.optJSONObject("settings") ?: JSONObject(),
             settingsUpdatedAt = if (json.isNull("settingsUpdatedAt")) null else json.optString("settingsUpdatedAt"),
+            activePersona = if (json.isNull("activePersona")) null else json.optString("activePersona").takeIf { it.isNotBlank() },
         )
+    }
+
+    /**
+     * Sets or clears the account's active persona by name. Server personas only: a
+     * device-local persona does not exist for the account, so its selection stays local.
+     * Passing null clears the shared choice.
+     */
+    fun setActivePersona(deviceToken: String, name: String?) {
+        val body = JSONObject().put("activePersona", name ?: JSONObject.NULL).toString()
+        requireOk(exchange("/v1/sync", "POST", body, null, bearer = deviceToken))
     }
 
     private fun parsePersonas(json: JSONObject): List<Persona> {
