@@ -44,7 +44,7 @@ class PersonasStore(private val db: Db) {
     fun create(userId: Long, name: String, prompt: String): Long {
         val trimmedName = name.trim()
         require(trimmedName.isNotEmpty()) { "name is empty" }
-        require(trimmedName.length <= MAX_NAME) { "name too long" }
+        require(trimmedName.length <= NAME_MAX) { "name too long" }
         val now = Timestamp(System.currentTimeMillis()).toInstant().toString()
         return db.transaction { connection ->
             val exists = connection.prepareStatement(
@@ -73,7 +73,7 @@ class PersonasStore(private val db: Db) {
     fun update(userId: Long, id: Long, name: String, prompt: String): Boolean {
         val trimmedName = name.trim()
         require(trimmedName.isNotEmpty()) { "name is empty" }
-        require(trimmedName.length <= MAX_NAME) { "name too long" }
+        require(trimmedName.length <= NAME_MAX) { "name too long" }
         val now = Timestamp(System.currentTimeMillis()).toInstant().toString()
         return db.transaction { connection ->
             // A rename colliding with the account's other persona fails rather than merging.
@@ -97,6 +97,50 @@ class PersonasStore(private val db: Db) {
                 statement.executeUpdate() > 0
             }
         }
+    }
+
+    data class Draft(val name: String, val prompt: String)
+
+    /**
+     * Create-or-update by name, in one transaction. Used by the sync endpoint: a phone
+     * uploading a persona it composed locally lands it in the account library, and a
+     * repeat upload replaces the prompt. Identity is the name — the account already
+     * enforces name uniqueness.
+     */
+    fun upsertAll(userId: Long, drafts: List<Draft>): Int = db.transaction { connection ->
+        val now = Timestamp(System.currentTimeMillis()).toInstant().toString()
+        drafts.forEach { draft ->
+            val existing = connection.prepareStatement(
+                "SELECT id FROM personas WHERE user_id = ? AND name = ?",
+            ).use { statement ->
+                statement.setLong(1, userId)
+                statement.setString(2, draft.name)
+                statement.executeQuery().use { rows -> if (rows.next()) rows.getLong(1) else null }
+            }
+            if (existing == null) {
+                connection.prepareStatement(
+                    "INSERT INTO personas (user_id, name, prompt, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                ).use { statement ->
+                    statement.setLong(1, userId)
+                    statement.setString(2, draft.name)
+                    statement.setString(3, draft.prompt)
+                    statement.setString(4, now)
+                    statement.setString(5, now)
+                    statement.executeUpdate()
+                }
+            } else {
+                connection.prepareStatement(
+                    "UPDATE personas SET prompt = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                ).use { statement ->
+                    statement.setString(1, draft.prompt)
+                    statement.setString(2, now)
+                    statement.setLong(3, existing)
+                    statement.setLong(4, userId)
+                    statement.executeUpdate()
+                }
+            }
+        }
+        drafts.size
     }
 
     /** The account's active persona name, or null. Resolution against the library is the caller's job. */
@@ -135,7 +179,9 @@ class PersonasStore(private val db: Db) {
         }
     }
 
-    private companion object {
-        const val MAX_NAME = 64
+    companion object {
+        const val NAME_MAX = 64
+        const val PER_SYNC_MAX = 32
+        const val PROMPT_MAX_BYTES = 16 * 1024
     }
 }

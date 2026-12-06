@@ -754,7 +754,34 @@ class DecideServer(
                     val body = readJsonBody(exchange) ?: return
                     val settingsJson = body.optJSONObject("settings")
                     val hasActivePersona = body.has("activePersona")
-                    if (settingsJson == null && !hasActivePersona) {
+                    val personasJson = body.optJSONArray("personas")
+
+                    val drafts = ArrayList<PersonasStore.Draft>()
+                    if (personasJson != null) {
+                        if (personasJson.length() > PersonasStore.PER_SYNC_MAX) {
+                            respondError(exchange, 400, "invalidRequest")
+                            return
+                        }
+                        val names = HashSet<String>()
+                        for (index in 0 until personasJson.length()) {
+                            val row = personasJson.optJSONObject(index) ?: run {
+                                respondError(exchange, 400, "invalidRequest")
+                                return
+                            }
+                            val name = row.optString("name").trim()
+                            val prompt = row.optString("prompt").trim()
+                            if (name.isEmpty() || name.length > PersonasStore.NAME_MAX ||
+                                prompt.isEmpty() ||
+                                prompt.toByteArray(Charsets.UTF_8).size > PersonasStore.PROMPT_MAX_BYTES ||
+                                !names.add(name)
+                            ) {
+                                respondError(exchange, 400, "invalidRequest")
+                                return
+                            }
+                            drafts += PersonasStore.Draft(name, prompt)
+                        }
+                    }
+                    if (settingsJson == null && !hasActivePersona && drafts.isEmpty()) {
                         respondError(exchange, 400, "invalidRequest")
                         return
                     }
@@ -762,18 +789,24 @@ class DecideServer(
                         respondError(exchange, 400, "invalidRequest")
                         return
                     }
+
                     var activeToSet: String? = null
                     var clearActive = false
                     if (hasActivePersona) {
                         val raw = body.opt("activePersona")
                         when {
                             raw == null || JSONObject.NULL.equals(raw) -> clearActive = true
-                            raw is String && raw.isNotBlank() && raw.length <= 64 -> {
-                                if (personasStore.list(device.userId).none { it.name == raw }) {
+                            raw is String && raw.isNotBlank() && raw.length <= PersonasStore.NAME_MAX -> {
+                                // Validate against the library as it will exist after the upload,
+                                // so a brand-new persona and its selection can arrive together.
+                                val candidate = raw.trim()
+                                val names = personasStore.list(device.userId).map { it.name }.toMutableSet()
+                                names.addAll(drafts.map { it.name })
+                                if (candidate !in names) {
                                     respondError(exchange, 400, "unknownPersona")
                                     return
                                 }
-                                activeToSet = raw
+                                activeToSet = candidate
                             }
                             else -> {
                                 respondError(exchange, 400, "invalidRequest")
@@ -781,6 +814,10 @@ class DecideServer(
                             }
                         }
                     }
+
+                    // All validation is done; apply. Upserting personas first means the
+                    // selection can name something this same call created.
+                    if (drafts.isNotEmpty()) personasStore.upsertAll(device.userId, drafts)
                     settingsStore.seed(device.userId, changes)
                     if (clearActive) personasStore.setActive(device.userId, null)
                     if (activeToSet != null) personasStore.setActive(device.userId, activeToSet)

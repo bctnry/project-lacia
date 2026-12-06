@@ -74,6 +74,19 @@ class PersonaStore(context: Context) {
         return server.size
     }
 
+    /**
+     * Drops local rows whose names the server now owns (they were uploaded by a sync and
+     * came back as server personas). Matching is by name because that is the sync identity.
+     */
+    fun removeLocalByNames(names: Collection<String>) {
+        if (names.isEmpty()) return
+        val kept = all().filterNot { it.source == SOURCE_LOCAL && it.name in names }
+        write(kept)
+        val stillThere = preferences.getString(KEY_ACTIVE, null)
+            ?.takeIf { it.isNotBlank() && kept.any { persona -> persona.id == it } }
+        setActive(stillThere)
+    }
+
     /** A local persona with a made-up id; the caller writes it through [addLocal]. */
     fun addLocal(name: String, prompt: String): Persona {
         val persona = Persona(

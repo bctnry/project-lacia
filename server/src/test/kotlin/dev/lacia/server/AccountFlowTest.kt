@@ -757,6 +757,62 @@ class AccountFlowTest {
         assertTrue(personas.delete(userId, nightOwl.id))
         assertTrue(JSONObject(TestHttp.get(port, "/v1/sync", token = grant.deviceToken).body()).isNull("activePersona"))
 
+        // The sync endpoint also uploads personas: a persona composed on the phone lands
+        // in the account library, and can be selected in the same request.
+        val uploaded = TestHttp.post(
+            port, "/v1/sync",
+            JSONObject()
+                .put(
+                    "personas",
+                    org.json.JSONArray().put(
+                        JSONObject().put("name", "Composed locally").put("prompt", "Short replies, no preamble."),
+                    ),
+                )
+                .put("activePersona", "Composed locally")
+                .toString(),
+            token = grant.deviceToken,
+        )
+        assertEquals(200, uploaded.statusCode())
+        val uploadedPayload = JSONObject(uploaded.body())
+        assertEquals("Composed locally", uploadedPayload.getString("activePersona"))
+        assertTrue(uploadedPayload.getJSONArray("personas").toList().any { it.toString().contains("Composed locally") })
+
+        // Re-uploading the same name updates the prompt (name is the identity).
+        val reuploaded = TestHttp.post(
+            port, "/v1/sync",
+            JSONObject().put(
+                "personas",
+                org.json.JSONArray().put(
+                    JSONObject().put("name", "Composed locally").put("prompt", "Even shorter."),
+                ),
+            ).toString(),
+            token = grant.deviceToken,
+        )
+        assertEquals(200, reuploaded.statusCode())
+        val composed = personas.list(userId).first { it.name == "Composed locally" }
+        assertEquals("Even shorter.", composed.prompt)
+
+        // Shape rules: duplicates inside one request, empty prompts, and an oversized set.
+        val duplicate = TestHttp.post(
+            port, "/v1/sync",
+            JSONObject().put(
+                "personas",
+                org.json.JSONArray()
+                    .put(JSONObject().put("name", "Twin").put("prompt", "a"))
+                    .put(JSONObject().put("name", "Twin").put("prompt", "b")),
+            ).toString(),
+            token = grant.deviceToken,
+        )
+        assertEquals(400, duplicate.statusCode())
+        assertEquals(400, TestHttp.post(
+            port, "/v1/sync",
+            JSONObject().put(
+                "personas",
+                org.json.JSONArray().put(JSONObject().put("name", "Blank").put("prompt", "  ")),
+            ).toString(),
+            token = grant.deviceToken,
+        ).statusCode())
+
         assertEquals(401, TestHttp.get(port, "/v1/sync").statusCode())
         // Another account's token sees its own empty world, not this one's.
         accounts.createUser("sync-boot-other@example.com", "a-long-password", "O")

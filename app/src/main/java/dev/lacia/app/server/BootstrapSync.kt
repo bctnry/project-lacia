@@ -41,10 +41,23 @@ object BootstrapSync {
         onboarding.language?.takeIf { it.isNotBlank() }?.let { seed.put("language", it) }
         onboarding.assistantLanguage?.takeIf { it.isNotBlank() }?.let { seed.put("assistant.language", it) }
 
-        val account = HostedServer(credentials.serverUrlOrDefault).sync(credentials.deviceToken, seed)
-
         val store = PersonaStore(appContext)
+        val localPersonas = store.all().filter { it.source == PersonaStore.SOURCE_LOCAL }
+        val localActive = store.activeId()
+            ?.let { id -> store.all().firstOrNull { it.id == id } }
+            ?.takeIf { it.source == PersonaStore.SOURCE_LOCAL }
+            ?.name
+        val request = HostedServer.SyncRequest(
+            seedSettings = seed,
+            uploadPersonas = localPersonas.map { HostedServer.PersonaUpload(it.name, it.prompt) },
+            activePersona = localActive,
+        )
+        val account = HostedServer(credentials.serverUrlOrDefault).sync(credentials.deviceToken, request)
+
+        // Uploaded local rows came back as server personas: drop the local copy so the
+        // library has one row per name and the account owns it from now on.
         val personaCount = store.syncServer(account.personas)
+        store.removeLocalByNames(localPersonas.map { it.name })
 
         // A language already stored on the account wins over the device's: it is the shared
         // choice the doc's contract hands to every fresh screen after onboarding.

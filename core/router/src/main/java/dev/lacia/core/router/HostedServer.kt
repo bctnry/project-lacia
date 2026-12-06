@@ -1,5 +1,6 @@
 package dev.lacia.core.router
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -68,12 +69,37 @@ class HostedServer(
         val activePersona: String?,
     )
 
-    fun sync(deviceToken: String, seedSettings: JSONObject? = null): SyncResult {
-        val usableSeed = seedSettings?.takeIf { it.length() > 0 }
-        val reply = if (usableSeed == null) {
+    /** One persona composed on the device, uploaded into the account library by name. */
+    data class PersonaUpload(val name: String, val prompt: String)
+
+    data class SyncRequest(
+        /** Local settings offered as defaults; the server keeps an existing value. */
+        val seedSettings: JSONObject? = null,
+        /** Local personas to create-or-update in the account library by name. */
+        val uploadPersonas: List<PersonaUpload> = emptyList(),
+        val activePersona: String? = null,
+        val clearActivePersona: Boolean = false,
+    )
+
+    fun sync(deviceToken: String, request: SyncRequest = SyncRequest()): SyncResult {
+        val body = JSONObject()
+        request.seedSettings?.takeIf { it.length() > 0 }?.let { body.put("settings", it) }
+        if (request.uploadPersonas.isNotEmpty()) {
+            val personas = JSONArray()
+            request.uploadPersonas.forEach { persona ->
+                personas.put(JSONObject().put("name", persona.name).put("prompt", persona.prompt))
+            }
+            body.put("personas", personas)
+        }
+        if (request.activePersona != null) {
+            body.put("activePersona", request.activePersona)
+        } else if (request.clearActivePersona) {
+            body.put("activePersona", JSONObject.NULL)
+        }
+        val reply = if (body.length() == 0) {
             exchange("/v1/sync", "GET", null, null, bearer = deviceToken)
         } else {
-            exchange("/v1/sync", "POST", JSONObject().put("settings", usableSeed).toString(), null, bearer = deviceToken)
+            exchange("/v1/sync", "POST", body.toString(), null, bearer = deviceToken)
         }
         val json = requireOk(reply)
         val account = json.optJSONObject("account") ?: JSONObject()

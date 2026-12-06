@@ -279,31 +279,38 @@ Authorization: Bearer lt_…
 
 ```json
 { "settings": { "language": "zh-Hans", "assistant.language": "zh-Hans" },
+  "personas": [ { "name": "Night owl", "prompt": "Be terse after midnight." } ],
   "activePersona": "Night owl" }
 ```
 
 The settings are **defaults, not overrides**: the server inserts only keys that do not
 exist yet and leaves every existing value alone. That is the fresh-install case — the
 language chosen during onboarding becomes the account default only if no device has set
-one. The response is the same full payload after seeding.
+one.
 
-`activePersona` is different: it is a deliberate choice, so it is validated against the
-account's persona library by name and replaces the stored selection. `null` clears it;
-an unknown name answers `400 unknownPersona` and changes nothing. Either field may be
-sent alone; a body with neither is `400 invalidRequest`.
+`personas` **uploads**: each entry creates the persona if the name is new, or replaces
+the prompt if the account already has that name. Identity is the name, matching the
+library's uniqueness rule. Limits: 32 personas per request, name ≤ 64 characters, prompt
+≤ 16 KiB; duplicate names inside one request are `400 invalidRequest`. There is no
+delete in this endpoint — personas are removed in the dashboard, which is the editor of
+record.
 
-The server only stores selections of **server personas**. A persona created locally on
-a handset does not exist for the account, so the app keeps that choice device-local and
-pushes nothing. If a stored selection's persona is renamed or deleted, `GET /v1/sync`
-answers `"activePersona": null` rather than a dangling name; renaming it back restores
-the selection. The app applies the account selection only when it has no active persona
-or its current one is server-sourced, so a local choice is never silently overwritten.
+`activePersona` is validated against the library **after** the upload, so a brand-new
+persona and its selection can arrive in the same call. `null` clears the selection; an
+unknown name answers `400 unknownPersona`. Validation happens before any write, so a
+rejected request changes nothing.
 
-The app should call this immediately after pairing, send its locally chosen language as
-the seed, then apply the returned settings. A language already stored on the account
-should be applied to the local preference so the screens after onboarding start in it.
-The persona library replaces the device's server-sourced rows exactly as
-`GET /v1/personas` does; local-only personas are kept.
+The app's sequence on a fresh install: send the locally chosen language as the seed,
+upload any personas created locally, send the local active persona name if there is one,
+then apply the returned library and settings. Uploaded local personas come back as
+server personas; the phone drops its local copy so the library has one row per name and
+the account owns it. Personas created while unpaired stay local until the first sync.
+The account's selection is applied only when the device has no active persona or its
+current one is server-sourced, so a device-local choice is not silently overwritten.
+
+If a stored selection's persona is renamed or deleted, `GET /v1/sync` answers
+`"activePersona": null` rather than a dangling name; renaming it back restores the
+selection. The response is the full payload after any writes.
 
 ### Settings: `GET /v1/settings`, `POST /v1/settings`
 
@@ -350,8 +357,9 @@ before pulling avoids a stale server value overwriting a deliberate recent choic
 
 ### Personas: `GET /v1/personas`
 
-The per-account persona library is read-only over this endpoint (the dashboard's
-Personas tab edits it); it returns `{ "personas": [ { "name", "prompt", "updatedAt" } ] }`.
+The per-account persona library is read-only over this endpoint; the dashboard's
+Personas tab and `POST /v1/sync` edit it. It returns
+`{ "personas": [ { "id", "name", "prompt", "updatedAt" } ] }`.
 The phone stores the list locally and keys its active choice by name, not by id.
 
 Both endpoints answer `401 auth` without a valid device token and `404
