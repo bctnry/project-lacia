@@ -119,18 +119,21 @@
 
         <activity
             android:name=".PersonaSettingsActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:label="@string/persona_section"
             android:parentActivityName=".ConfigActivity" />
 
         <activity
             android:name=".ProviderSettingsActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:label="@string/provider_title"
             android:parentActivityName=".ConfigActivity" />
 
         <activity
             android:name=".LanguageSettingsActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:label="@string/language_title"
             android:parentActivityName=".ConfigActivity" />
@@ -143,6 +146,7 @@
         <activity
             android:name=".onboarding.OnboardingActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:label="@string/onb_title"
             android:parentActivityName=".MainActivity" />

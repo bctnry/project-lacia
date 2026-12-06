@@ -216,11 +216,12 @@ class PersonaSettingsActivity : ComponentActivity() {
         box.addView(nameInput)
         box.addView(promptInput)
 
-        android.app.AlertDialog.Builder(this)
+        val editorScroll = android.widget.ScrollView(this).apply { addView(box) }
+        val personaDialog = android.app.AlertDialog.Builder(this)
             .setTitle(getString(if (persona == null) R.string.persona_add else R.string.persona_edit))
-            .setView(box)
-            .setPositiveButton(R.string.persona_save) { dialog: DialogInterface, _ ->
-                dialog.dismiss()
+            .setView(editorScroll)
+            .setPositiveButton(R.string.persona_save) { clicked: DialogInterface, _ ->
+                clicked.dismiss()
                 val name = nameInput.text.toString().trim()
                 val prompt = promptInput.text.toString().trim()
                 if (name.isEmpty() || prompt.isEmpty()) {
@@ -240,7 +241,14 @@ class PersonaSettingsActivity : ComponentActivity() {
                 }
             }
             .setNegativeButton(android.R.string.cancel) { dialog, _ -> dialog.dismiss() }
-            .show()
+            .create()
+        // A multi-line editor is a tall bottom sheet by nature: let its own scroll area shrink
+        // under the keyboard instead of letting the IME sit over the fields.
+        personaDialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE,
+        )
+        personaDialog.show()
     }
 
     private fun confirmDelete(persona: PersonaStore.Persona) {
