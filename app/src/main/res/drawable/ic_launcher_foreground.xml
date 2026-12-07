@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The launcher mark: five white voice bars on the deep-blue field. The adaptive icon
+    viewport is 108dp with a 66dp safe circle; every bar here sits inside it (the extreme
+    corner, on the short outer bars at (27,45)/(75,45) and mirrored, is 28.5dp from the
+    centre against a 33dp safe radius). The bars centre on (54,54), 6dp wide with 6dp gaps;
+    the heights 18/34/52 rise to the middle like a held sound. Same waveform reads as the
+    monochrome (themed) layer, where the launcher tints it itself.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M27,48 a3,3 0 0 1 6,0 v12 a3,3 0 0 1 -6,0 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39,40 a3,3 0 0 1 6,0 v28 a3,3 0 0 1 -6,0 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M51,31 a3,3 0 0 1 6,0 v46 a3,3 0 0 1 -6,0 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M63,40 a3,3 0 0 1 6,0 v28 a3,3 0 0 1 -6,0 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M75,48 a3,3 0 0 1 6,0 v12 a3,3 0 0 1 -6,0 z" />
+</vector>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Launcher-icon colours, from the same fixed PROTOTYPE.svg palette as
+    onboarding_colors.xml: the deep blue is onb_primary, the mark is white.
+-->
+<resources>
+    <color name="ic_launcher_background">#000093</color>
+</resources>
