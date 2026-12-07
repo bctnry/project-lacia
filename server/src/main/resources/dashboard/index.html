@@ -81,6 +81,20 @@
         </article>
       </div>
       <div class="card">
+        <h2>Email address</h2>
+        <p class="quiet">Changing the address takes two steps: request it here, then open the link sent to the new inbox. The current address stays valid until you do.</p>
+        <form id="change-email-form">
+          <label for="change-email-new">New email</label>
+          <input id="change-email-new" type="email" autocomplete="email" required placeholder="new@example.com">
+          <label for="change-email-password">Current password</label>
+          <input id="change-email-password" type="password" autocomplete="current-password" required>
+          <div class="buttonrow">
+            <button type="submit" class="primary">Send confirmation</button>
+          </div>
+          <p id="change-email-status" class="notice" role="status"></p>
+        </form>
+      </div>
+      <div class="card">
         <h3>Get started</h3>
         <ul class="plain">
           <li>Pair the phone from <strong>Devices</strong> — generate a code and type it into onboarding.</li>

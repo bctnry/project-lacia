@@ -1,6 +1,7 @@
 package dev.lacia.app.onboarding
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -19,6 +20,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -629,13 +631,44 @@ class OnboardingActivity : ComponentActivity() {
                         buttons.forEach { button -> setEnabledLooks(button, true) }
                         setEnabledLooks(pairButton, codeField.text.isNotBlank())
                         accountFieldsChanged(emailField, passwordField, loginButton, createButton, step)
-                        val errorText = view.findViewById<TextView>(errorId)
-                        errorText.text = pairingErrorMessage(failure)
-                        errorText.isVisible = true
+                        if (failure is HostedServer.HostedServerException &&
+                            failure.errorClass == "emailVerificationRequired"
+                        ) {
+                            showCheckEmailDialog(serverUrl, (via as? PairVia.Create)?.email.orEmpty())
+                        } else {
+                            val errorText = view.findViewById<TextView>(errorId)
+                            errorText.text = pairingErrorMessage(failure)
+                            errorText.isVisible = true
+                        }
                     },
                 )
             }
         }
+    }
+
+    /**
+     * The account exists but cannot be paired until its inbox is confirmed. The dialog
+     * names the address, offers a re-send, and leaves the sign-in form available.
+     */
+    private fun showCheckEmailDialog(serverUrl: String, email: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.onb_email_verify_title)
+            .setMessage(getString(R.string.onb_email_verify_message, email))
+            .setPositiveButton(R.string.onb_email_verify_resend) { _, _ ->
+                lifecycleScope.launch {
+                    val sent = runCatching {
+                        withContext(Dispatchers.IO) { HostedServer(serverUrl).resendConfirmation(email) }
+                    }
+                    Toast.makeText(
+                        this@OnboardingActivity,
+                        if (sent.isSuccess) R.string.onb_email_verify_resend_sent else R.string.onb_email_verify_resend_failed,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            .setNegativeButton(R.string.onb_email_verify_back, null)
+            .show()
     }
 
     /** The doc's error classes, in the UI's own words; transport failures get the address line. */

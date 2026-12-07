@@ -139,6 +139,12 @@
     <string name="onb_err_signup_closed">Sign-up is closed on this server. Use a code from its dashboard, or ask its operator.</string>
     <string name="onb_err_email_taken">That email is already registered. Sign in instead.</string>
     <string name="onb_err_verify_email">Account created. Check your email, open the confirmation link, then sign in.</string>
+    <string name="onb_email_verify_title">Check your email</string>
+    <string name="onb_email_verify_message">The account for %1$s is created but not confirmed yet. Open the link we sent to that address, then come back and sign in.</string>
+    <string name="onb_email_verify_resend">Resend email</string>
+    <string name="onb_email_verify_resend_sent">If the address is unconfirmed, a new link is on its way.</string>
+    <string name="onb_email_verify_resend_failed">Could not request a new link. Try again later.</string>
+    <string name="onb_email_verify_back">Back</string>
     <string name="onb_err_bad_login">The email or password is wrong.</string>
     <string name="onb_err_unreachable">Could not reach the server. Check the address and the network.</string>
     <string name="onb_err_generic">The server refused the request. Try again.</string>

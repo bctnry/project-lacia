@@ -17,6 +17,14 @@ sealed interface EmailVerificationResult {
     data object Expired : EmailVerificationResult
 }
 
+/** The outcome of redeeming a pending email change. */
+sealed interface EmailChangeResult {
+    data class Changed(val userId: Long, val newEmail: String) : EmailChangeResult
+    data object Invalid : EmailChangeResult
+    data object Expired : EmailChangeResult
+    data object EmailTaken : EmailChangeResult
+}
+
 /** Which device a pairing or a device-token issuance produced. */
 data class DeviceGrant(
     val deviceId: Long,
@@ -149,6 +157,85 @@ class AccountsStore(private val data: Db) {
             return userId
         }
     }
+
+    // ---- Email change ------------------------------------------------------------
+    // Two-step by design: the request stores the new address under a hashed token and the
+    // account keeps its old address until that token is redeemed from the new inbox.
+    // Requesting again invalidates the previous pending change.
+
+    fun createEmailChange(userId: Long, newEmail: String, ttlMinutes: Long = 24L * 60): String {
+        val normalized = newEmail.trim().lowercase()
+        val raw = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
+        val hash = Secrets.sha256Hex(raw)
+        data.transaction { connection ->
+            connection.prepareStatement("DELETE FROM email_changes WHERE user_id = ?").use {
+                it.setLong(1, userId)
+                it.executeUpdate()
+            }
+            connection.prepareStatement(
+                "INSERT INTO email_changes(token_hash, user_id, new_email, created_at, expires_at, used_at) " +
+                    "VALUES (?, ?, ?, ?, ?, NULL)",
+            ).use {
+                it.setString(1, hash)
+                it.setLong(2, userId)
+                it.setString(3, normalized)
+                it.setString(4, Secrets.now())
+                it.setString(5, Secrets.nowPlusMinutes(ttlMinutes))
+                it.executeUpdate()
+            }
+        }
+        return raw
+    }
+
+    fun redeemEmailChange(raw: String): EmailChangeResult {
+        if (raw.isBlank()) return EmailChangeResult.Invalid
+        val hash = Secrets.sha256Hex(raw)
+        return data.transaction { connection ->
+            val row = connection.prepareStatement(
+                "SELECT user_id, new_email, expires_at, used_at FROM email_changes WHERE token_hash = ?",
+            ).use {
+                it.setString(1, hash)
+                it.executeQuery().use { rows ->
+                    if (!rows.next()) null
+                    else Quad(rows.getLong(1), rows.getString(2), rows.getString(3), rows.getString(4))
+                }
+            } ?: return@transaction EmailChangeResult.Invalid
+            if (row.usedAt != null) return@transaction EmailChangeResult.Invalid
+            if (row.expiresAt < Secrets.now()) return@transaction EmailChangeResult.Expired
+            val taken = connection.prepareStatement("SELECT 1 FROM users WHERE email = ? AND id <> ?").use {
+                it.setString(1, row.newEmail)
+                it.setLong(2, row.userId)
+                it.executeQuery().use { rows -> rows.next() }
+            }
+            if (taken) {
+                connection.prepareStatement("UPDATE email_changes SET used_at = ? WHERE token_hash = ?").use {
+                    it.setString(1, Secrets.now())
+                    it.setString(2, hash)
+                    it.executeUpdate()
+                }
+                return@transaction EmailChangeResult.EmailTaken
+            }
+            connection.prepareStatement("UPDATE email_changes SET used_at = ? WHERE token_hash = ?").use {
+                it.setString(1, Secrets.now())
+                it.setString(2, hash)
+                it.executeUpdate()
+            }
+            connection.prepareStatement("UPDATE users SET email = ? WHERE id = ?").use {
+                it.setString(1, row.newEmail)
+                it.setLong(2, row.userId)
+                it.executeUpdate()
+            }
+            EmailChangeResult.Changed(row.userId, row.newEmail)
+        }
+    }
+
+    private data class Quad(
+        val userId: Long,
+        val newEmail: String,
+        val expiresAt: String,
+        val usedAt: String?,
+    )
 
     // ---- Email confirmation ------------------------------------------------------
     // The token is stored as a SHA-256 hash and is single-use; the raw value exists only
@@ -719,6 +806,9 @@ class AccountsStore(private val data: Db) {
             it.setLong(1, userId); it.executeUpdate()
         }
         connection.prepareStatement("DELETE FROM email_verifications WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM email_changes WHERE user_id = ?").use {
             it.setLong(1, userId); it.executeUpdate()
         }
         connection.prepareStatement("DELETE FROM sessions WHERE user_id = ?").use {

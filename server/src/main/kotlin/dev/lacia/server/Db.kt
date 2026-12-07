@@ -128,7 +128,7 @@ class Db private constructor(
     // Anything after that arrives here as a numbered migration, applied once and stamped
     // in schema_meta, with a dialect split where the SQL differs.
 
-    private val LATEST_SCHEMA_VERSION = 8
+    private val LATEST_SCHEMA_VERSION = 9
 
     private fun migrate() {
         val version = use { connection ->
@@ -152,6 +152,7 @@ class Db private constructor(
             if (version < 6) applyMigration6(connection)
             if (version < 7) applyMigration7(connection)
             if (version < 8) applyMigration8(connection)
+            if (version < 9) applyMigration9(connection)
         }
         use { connection ->
             connection.createStatement().use { it.execute("DELETE FROM schema_meta"); it.execute("INSERT INTO schema_meta VALUES ($LATEST_SCHEMA_VERSION)") }
@@ -163,6 +164,38 @@ class Db private constructor(
      * Name is unique per account (the app keys its active selection by it), prompt is free
      * text, timestamps are house-style ISO-8601 text.
      */
+    /**
+     * v9: pending email changes. A change is two-step: the request stores the new address
+     * under a hashed single-use token, and the account moves only when that token is
+     * redeemed from the new inbox. The old address stays valid until then.
+     */
+    private fun applyMigration9(connection: Connection) {
+        when (dialect) {
+            DbDialect.SQLITE -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS email_changes (" +
+                        "token_hash TEXT PRIMARY KEY, " +
+                        "user_id INTEGER NOT NULL REFERENCES users(id), " +
+                        "new_email TEXT NOT NULL, " +
+                        "created_at TEXT NOT NULL, " +
+                        "expires_at TEXT NOT NULL, " +
+                        "used_at TEXT)"
+                )
+            }
+            DbDialect.POSTGRES -> connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE IF NOT EXISTS email_changes (" +
+                        "token_hash TEXT PRIMARY KEY, " +
+                        "user_id BIGINT NOT NULL REFERENCES users(id), " +
+                        "new_email TEXT NOT NULL, " +
+                        "created_at TEXT NOT NULL, " +
+                        "expires_at TEXT NOT NULL, " +
+                        "used_at TEXT)"
+                )
+            }
+        }
+    }
+
     /**
      * v8: email confirmation. Existing accounts are stamped verified — they predate the
      * requirement and locking the operator out of their own deployment would be a

@@ -429,6 +429,34 @@ $("register-form").addEventListener("submit", async (event) => {
   }
 });
 
+$("change-email-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const status = $("change-email-status");
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    const result = await api("/change-email", {
+      method: "POST",
+      body: { newEmail: $("change-email-new").value, password: $("change-email-password").value },
+    });
+    status.className = "notice ok";
+    status.textContent = "Confirmation sent to " + result.email + ". The current address stays active until you open the link.";
+    $("change-email-form").reset();
+  } catch (error) {
+    const messages = {
+      auth: "the current password is wrong",
+      emailTaken: "that address is already registered",
+      emailFailed: "the confirmation email could not be sent; try again",
+      rateLimited: "too many attempts; wait a few minutes",
+      emailDisabled: "this deployment has no email sender configured",
+    };
+    status.className = "notice error";
+    status.textContent = messages[error.message] || "error: " + error.message;
+  } finally {
+    if (button) button.disabled = false;
+  }
+});
+
 $("logout").addEventListener("click", async () => {
   await api("/logout", { method: "POST" });
   showSignedOut();

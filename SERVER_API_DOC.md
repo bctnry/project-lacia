@@ -294,6 +294,38 @@ On a deployment **without** `LACIA_EMAIL_API_KEY`, signup behaves as it did befo
 CREATE ACCOUNT path stops at "check your email" and resumes at sign-in after the link is
 opened. The admin console shows a **verified** column per account.
 
+### Changing the address
+
+A signed-in account can move to a new address; the change is two-step and the old
+address stays valid until the new inbox confirms.
+
+```
+POST /v1/dashboard/change-email        (session cookie)
+{ "newEmail": "new@example.com", "password": "current password" }
+200 → { "sent": true, "email": "new@example.com" }
+403 → auth            (wrong current password; nothing is sent)
+409 → emailTaken      (another account already has it)
+400 → invalidRequest  (bad address, or same as the current one)
+429 → rateLimited
+502 → emailFailed
+```
+
+The message contains `/confirm?mode=email-change&token=…` and states that the current
+address remains in force until it is opened. Confirmation is public (the link may be
+opened in any browser):
+
+```
+POST /v1/dashboard/confirm-email-change   { "token": "<raw token>" }
+200 → { "changed": true, "email": "new@example.com" }
+409 → emailTaken   (someone claimed the address while the link waited)
+400 → expiredToken | invalidToken
+```
+
+A second request invalidates the previous pending link. The account's `email_verified`
+flag is already true, so no second verification is required. The app's signup dialog is
+the only app-side surface for this; address changes are made in the console, where the
+password can be re-entered.
+
 The `/confirm` page and the API both live on the app; nginx proxies `/confirm` to it
 alongside `/v1/`, `/console`, `/admin`, and `/health`.
 

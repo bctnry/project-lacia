@@ -1004,7 +1004,9 @@ class DecideServer(
                 "/logout" -> dashboardLogout(exchange, store)
                 "/signup" -> dashboardSignup(exchange, store)
                 "/confirm-email" -> dashboardConfirmEmail(exchange, store)
+                "/confirm-email-change" -> dashboardConfirmEmailChange(exchange, store)
                 "/resend-confirmation" -> dashboardResendConfirmation(exchange, store)
+                "/change-email" -> dashboardChangeEmail(exchange, store)
                 "/delete-account" -> dashboardDeleteAccount(exchange, store)
                 "/me" -> dashboardScoped(exchange, store) { _, user, _ ->
                     val access = store.decideAccess(user)
@@ -1458,6 +1460,92 @@ class DecideServer(
             "Set-Cookie",
             "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax" + if (secure) "; Secure" else "",
         )
+    }
+
+    /**
+     * Requests an email change for the signed-in account. Password re-entry is required:
+     * a stolen session should not be enough to redirect the account's mail. Nothing
+     * changes until the new inbox confirms.
+     */
+    private fun dashboardChangeEmail(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val sender = emailer ?: run {
+            respondError(exchange, 404, "emailDisabled")
+            return
+        }
+        val session = sessionFrom(exchange)
+        val userId = session?.let { store.userBySession(it) } ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        val currentEmail = store.emailById(userId) ?: run {
+            respondError(exchange, 401, "auth")
+            return
+        }
+        if (Guard.isBlocked("change-email:$userId")) {
+            respondError(exchange, 429, "rateLimited")
+            return
+        }
+        Guard.strike("change-email:$userId")
+        val body = Guard.readBodyText(exchange, 8 * 1024)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val newEmail = body?.optString("newEmail")?.trim()?.lowercase().orEmpty()
+        val password = body?.optString("password").orEmpty()
+        if (newEmail.isEmpty() || password.isEmpty() ||
+            !Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+").matches(newEmail)
+        ) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        if (newEmail == currentEmail) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        if (!store.verifyUserPassword(currentEmail, password)) {
+            Thread.sleep(300)
+            respondError(exchange, 403, "auth")
+            return
+        }
+        if (store.idByEmail(newEmail) != null) {
+            respond(exchange, 409, JSONObject().put("error", JSONObject().put("class", "emailTaken")))
+            return
+        }
+        val hours = 24L
+        val token = store.createEmailChange(userId, newEmail, ttlMinutes = hours * 60)
+        val sent = sender.sendEmailChange(newEmail, token, hours)
+        if (sent.isFailure) {
+            System.err.println("email change send failed for $currentEmail -> $newEmail: ${sent.exceptionOrNull()?.message}")
+            respondError(exchange, 502, "emailFailed")
+            return
+        }
+        respond(exchange, 200, JSONObject().put("sent", true).put("email", newEmail))
+    }
+
+    /** Redeems the link sent to the new address; the account's login identity moves here. */
+    private fun dashboardConfirmEmailChange(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val body = Guard.readBodyText(exchange, 8 * 1024)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val token = body?.optString("token")?.trim().orEmpty()
+        if (token.isEmpty()) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        when (val result = store.redeemEmailChange(token)) {
+            is EmailChangeResult.Changed -> respond(
+                exchange,
+                200,
+                JSONObject().put("changed", true).put("email", result.newEmail),
+            )
+            EmailChangeResult.EmailTaken ->
+                respond(exchange, 409, JSONObject().put("error", JSONObject().put("class", "emailTaken")))
+            EmailChangeResult.Expired -> respondError(exchange, 400, "expiredToken")
+            EmailChangeResult.Invalid -> respondError(exchange, 400, "invalidToken")
+        }
     }
 
     /** Confirm from the emailed link; a successful redeem signs the account in. */

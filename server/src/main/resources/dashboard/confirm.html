@@ -31,7 +31,10 @@
   const title = document.getElementById("title");
   const message = document.getElementById("message");
   const actions = document.getElementById("actions");
-  const token = new URLSearchParams(window.location.search).get("token");
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("token");
+  const emailChange = params.get("mode") === "email-change";
+  const endpoint = emailChange ? "/v1/dashboard/confirm-email-change" : "/v1/dashboard/confirm-email";
 
   if (!token) {
     title.textContent = "No link token";
@@ -41,7 +44,7 @@
     return;
   }
 
-  fetch("/v1/dashboard/confirm-email", {
+  fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
@@ -50,17 +53,23 @@
     .then(async (response) => {
       const body = await response.json().catch(() => ({}));
       if (response.ok) {
-        title.textContent = "Email confirmed";
-        message.textContent = "This account is ready. You are signed in on this browser.";
+        title.textContent = emailChange ? "Address updated" : "Email confirmed";
+        message.textContent = emailChange
+          ? "The account now signs in with " + body.email + "."
+          : "This account is ready. You are signed in on this browser.";
         message.className = "notice ok";
         actions.hidden = false;
         return;
       }
       const errorClass = body.error ? body.error.class : "";
       title.textContent = "The link did not work";
-      message.textContent = errorClass === "expiredToken"
-        ? "This link has expired. Request a new one from the sign-in page."
-        : "This link is not valid, or it has already been used. Request a new one from the sign-in page.";
+      if (errorClass === "emailTaken") {
+        message.textContent = "That address was registered by another account while this link waited. Request a different address from the console.";
+      } else if (errorClass === "expiredToken") {
+        message.textContent = "This link has expired. Request a new one from the console.";
+      } else {
+        message.textContent = "This link is not valid, or it has already been used. Request a new one from the console.";
+      }
       message.className = "notice error";
       actions.hidden = false;
     })

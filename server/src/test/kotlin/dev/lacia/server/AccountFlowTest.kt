@@ -905,6 +905,101 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `email change moves the login identity only after the new inbox confirms`() {
+        val emailer = CapturingEmailer()
+        val server = startDecideServer(emailer = emailer)
+        val port = server.address.port
+        val oldEmail = "change-old@example.com"
+        val newEmail = "change-new@example.com"
+        accounts.createUser(oldEmail, "a-long-password", "Old")
+        accounts.createUser("already-taken@example.com", "a-long-password", "Taken")
+        val cookie = loginSession(port, oldEmail)
+
+        // The current password is required, and a wrong one sends nothing.
+        assertEquals(403, TestHttp.post(
+            port, "/v1/dashboard/change-email",
+            JSONObject().put("newEmail", newEmail).put("password", "wrong-password").toString(),
+            cookie = cookie,
+        ).statusCode())
+        assertTrue(emailer.changeMessages.isEmpty())
+
+        assertEquals(409, TestHttp.post(
+            port, "/v1/dashboard/change-email",
+            JSONObject().put("newEmail", "already-taken@example.com").put("password", "a-long-password").toString(),
+            cookie = cookie,
+        ).statusCode())
+
+        val requested = TestHttp.post(
+            port, "/v1/dashboard/change-email",
+            JSONObject().put("newEmail", newEmail).put("password", "a-long-password").toString(),
+            cookie = cookie,
+        )
+        assertEquals(200, requested.statusCode())
+        // The request alone changes nothing.
+        assertNotNull(accounts.idByEmail(oldEmail))
+        assertNull(accounts.idByEmail(newEmail))
+        assertEquals(1, emailer.changeMessages.size)
+        assertEquals(newEmail, emailer.changeMessages[0].first)
+
+        val token = emailer.lastChangeToken()
+        val confirmed = TestHttp.post(
+            port, "/v1/dashboard/confirm-email-change",
+            JSONObject().put("token", token).toString(),
+        )
+        assertEquals(200, confirmed.statusCode())
+        assertTrue(JSONObject(confirmed.body()).getBoolean("changed"))
+        assertNull(accounts.idByEmail(oldEmail))
+        assertNotNull(accounts.idByEmail(newEmail))
+
+        assertEquals(401, TestHttp.post(
+            port, "/v1/dashboard/login",
+            JSONObject().put("email", oldEmail).put("password", "a-long-password").toString(),
+        ).statusCode())
+        assertEquals(200, TestHttp.post(
+            port, "/v1/dashboard/login",
+            JSONObject().put("email", newEmail).put("password", "a-long-password").toString(),
+        ).statusCode())
+
+        // Single use.
+        assertEquals(400, TestHttp.post(
+            port, "/v1/dashboard/confirm-email-change",
+            JSONObject().put("token", token).toString(),
+        ).statusCode())
+    }
+
+    @Test
+    fun `an expired email change is refused and a taken address is reported at confirm time`() {
+        val emailer = CapturingEmailer()
+        val server = startDecideServer(emailer = emailer)
+        val port = server.address.port
+        val email = "change-expired@example.com"
+        val userId = accounts.createUser(email, "a-long-password", "E")
+        val expired = accounts.createEmailChange(userId, "expired-new@example.com", ttlMinutes = -1)
+        val expiredResponse = TestHttp.post(
+            port, "/v1/dashboard/confirm-email-change",
+            JSONObject().put("token", expired).toString(),
+        )
+        assertEquals(400, expiredResponse.statusCode())
+        assertEquals("expiredToken", TestHttp.errorClass(expiredResponse))
+
+        // The address can be claimed between request and confirmation; the redeem must say so.
+        val cookie = loginSession(port, email)
+        assertEquals(200, TestHttp.post(
+            port, "/v1/dashboard/change-email",
+            JSONObject().put("newEmail", "race@example.com").put("password", "a-long-password").toString(),
+            cookie = cookie,
+        ).statusCode())
+        accounts.createUser("race@example.com", "a-long-password", "Race")
+        val race = TestHttp.post(
+            port, "/v1/dashboard/confirm-email-change",
+            JSONObject().put("token", emailer.lastChangeToken()).toString(),
+        )
+        assertEquals(409, race.statusCode())
+        assertEquals("emailTaken", TestHttp.errorClass(race))
+        assertEquals(email, accounts.emailById(userId))
+    }
+
+    @Test
     fun `an expired confirmation link is refused`() {
         val email = "expired@example.com"
         val userId = accounts.createUser(email, "a-long-password", "E", emailVerified = false)
@@ -1037,6 +1132,7 @@ class AccountFlowTest {
 
     private class CapturingEmailer : EmailSender {
         val messages = ArrayList<Pair<String, String>>()
+        val changeMessages = ArrayList<Pair<String, String>>()
         var failure: String? = null
 
         override fun sendConfirmation(to: String, token: String, expiresHours: Long): Result<Unit> {
@@ -1045,7 +1141,14 @@ class AccountFlowTest {
             return Result.success(Unit)
         }
 
+        override fun sendEmailChange(to: String, token: String, expiresHours: Long): Result<Unit> {
+            failure?.let { return Result.failure(IllegalStateException(it)) }
+            changeMessages += to to token
+            return Result.success(Unit)
+        }
+
         fun lastToken(): String = messages.last().second
+        fun lastChangeToken(): String = changeMessages.last().second
     }
 
     private class StubModelClient(private val reply: String) : ModelClient {

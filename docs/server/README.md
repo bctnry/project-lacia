@@ -175,8 +175,8 @@ rebuild, not just a file copy.
   -Dlacia.test.postgres.url=jdbc:postgresql://127.0.0.1:55432/lacia
 ```
 
-- **39 tests** across `AccountFlowTest`, `EndpointBehaviorTest`, `FixturesContractTest`, and
-  `GuardTest`; the last run was 39 passed, 0 failed, 0 skipped.
+- **44 tests** across `AccountFlowTest`, `EndpointBehaviorTest`, `FixturesContractTest`, and
+  `GuardTest`; the last run was 44 passed, 0 failed, 0 skipped.
 - SQLite tests need nothing. The PostgreSQL smoke test runs only when
   `lacia.test.postgres.url` is set; the local container is `lacia-pgtest` on port `55432`.
 - `FixturesContractTest` replays `contract/agent-decide/v1/fixtures/*.json` through the real
@@ -230,7 +230,7 @@ merge had been built and tested in a scratch worktree. The merge itself brought 
 
 Verification on the merged tree in the main worktree:
 
-- `:server:test` — 39 tests, 0 failures, 0 skipped (SQLite plus the PostgreSQL smoke test).
+- `:server:test` — 44 tests, 0 failures, 0 skipped (SQLite plus the PostgreSQL smoke test).
 - `:core:router:testDebugUnitTest` — 45 tests, 0 failures, 2 skipped (the live-Ollama pair).
 
 The `hosted-loop` branch and its worktree are kept. Deployments still build from that
