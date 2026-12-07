@@ -162,6 +162,11 @@ class LaciaApplication : Application() {
         // The wake matcher compares what the recogniser wrote across its per-utterance language
         // flips; the platform's ICU supplies the sound spellings that make those comparable.
         dev.lacia.core.wake.PhraseMatcher.romanizer = dev.lacia.app.wake.IcuRomanizer
+        // Installing the romanizer is now class-init-cheap; the ICU tables load on this
+        // background warm-up instead of the startup main thread (see IcuRomanizer).
+        applicationScope.launch {
+            runCatching { dev.lacia.core.wake.PhraseMatcher.romanizer.romanize("嘿") }
+        }
 
         val defaultPhrases = if (BuildConfig.ASSISTANT_LANG.startsWith("zh")) {
             Phrases.chinese

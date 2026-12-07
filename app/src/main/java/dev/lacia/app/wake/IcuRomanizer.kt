@@ -21,17 +21,28 @@ import dev.lacia.core.wake.PhraseMatcher
  */
 object IcuRomanizer : PhraseMatcher.Romanizer {
 
-    private val transliterator: Transliterator? = runCatching {
-        Transliterator.getInstance("Han-Latin; Latin-ASCII; Any-Lower")
-    }.onFailure {
-        Log.w(TAG, "ICU transliteration unavailable; wake-phrase cross-script matching is off", it)
-    }.getOrNull()
+    /**
+     * Built on first use, not at class-init: `Transliterator.getInstance` pulls roughly a second
+     * of ICU tables, and the app assigned this object in Application.onCreate, so every app open
+     * paid that on the main thread whether any phrase was non-Latin or not. The lazy value keeps
+     * this object's class-init trivial; LaciaApplication warms it on a background thread right
+     * after installing it, so the cost leaves the startup path and the first wake utterance.
+     */
+    private val transliterator: Transliterator? by lazy {
+        runCatching {
+            Transliterator.getInstance("Han-Latin; Latin-ASCII; Any-Lower")
+        }.onFailure {
+            Log.w(TAG, "ICU transliteration unavailable; wake-phrase cross-script matching is off", it)
+        }.getOrNull()
+    }
 
     override fun romanize(text: String): String {
         // Pure-Latin units never change under these rules; skipping the call keeps the cache's
-        // miss path cheap for the overwhelmingly common Latin transcript.
-        if (transliterator == null || text.none { it.code >= 0x2E80 }) return text
-        return transliterator.transliterate(text)
+        // miss path cheap for the overwhelmingly common Latin transcript — and keeps it from
+        // ever touching the lazy ICU tables at all.
+        if (text.none { it.code >= 0x2E80 }) return text
+        val romanizer = transliterator ?: return text
+        return romanizer.transliterate(text)
     }
 
     private const val TAG = "Lacia.Wake"
