@@ -372,20 +372,6 @@ code, pre {
   white-space: nowrap;
 }
 
-.dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  flex: 0 0 auto;
-  background: var(--signal);
-  animation: blink 2.6s steps(2, end) infinite;
-}
-
-@keyframes blink {
-  0%, 55% { opacity: 1; }
-  56%, 100% { opacity: 0.35; }
-}
-
 .progress {
   position: absolute;
   left: 0;
@@ -1951,16 +1937,6 @@ body.menu-open {
   border-bottom: 1px solid var(--rule-ink);
 }
 
-.footer-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  color: var(--muted-ink);
-}
-
 .footer-title {
   margin: clamp(22px, 4vw, 40px) 0 0;
   font-family: var(--font-display);
@@ -2273,8 +2249,7 @@ body.menu-open {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
-  .ticker-track,
-  .dot {
+  .ticker-track {
     animation: none !important;
   }
   .js [data-reveal] {
