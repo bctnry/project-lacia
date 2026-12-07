@@ -169,4 +169,12 @@
     <string name="assistant_reply_follow">会話の言語に合わせる</string>
     <string name="assistant_reply_note">アシスタントが\u201c発話する\u201d内容に適用されます。定型フレーズとモデルの返信の両方です。このアプリの画面は上で選んだ言語のままです。</string>
 
+    <string name="onb_err_verify_email">アカウントを作成しました。メールを確認し、確認リンクを開いてからサインインしてください。</string>
+    <string name="onb_email_verify_title">メールを確認してください</string>
+    <string name="onb_email_verify_message">%1$s のアカウントは作成されましたが、まだ確認されていません。そのアドレスに送ったリンクを開いてから、戻ってサインインしてください。</string>
+    <string name="onb_email_verify_resend">メールを再送</string>
+    <string name="onb_email_verify_resend_sent">そのアドレスが未確認の場合、新しいリンクを送信しています。</string>
+    <string name="onb_email_verify_resend_failed">新しいリンクをリクエストできませんでした。しばらくしてからもう一度お試しください。</string>
+    <string name="onb_email_verify_back">戻る</string>
+
 </resources>

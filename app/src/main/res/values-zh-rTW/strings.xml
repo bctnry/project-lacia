@@ -169,4 +169,12 @@
     <string name="assistant_reply_follow">跟隨對話語言</string>
     <string name="assistant_reply_note">僅適用於助手 \u201c說出來\u201d 的內容：固定句子與模型回覆都包括。本應用程式的畫面照舊使用上面選擇的語言。</string>
 
+    <string name="onb_err_verify_email">帳戶已建立。請查收郵件，開啟確認連結後再登入。</string>
+    <string name="onb_email_verify_title">請查收郵件</string>
+    <string name="onb_email_verify_message">%1$s 的帳戶已建立，但尚未確認。請開啟我們寄到該地址的連結，然後返回登入。</string>
+    <string name="onb_email_verify_resend">重新寄送郵件</string>
+    <string name="onb_email_verify_resend_sent">如果該地址尚未確認，新的連結正在寄送。</string>
+    <string name="onb_email_verify_resend_failed">無法要求新的連結，請稍後再試。</string>
+    <string name="onb_email_verify_back">返回</string>
+
 </resources>

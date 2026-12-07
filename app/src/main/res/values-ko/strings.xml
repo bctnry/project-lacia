@@ -169,4 +169,12 @@
     <string name="assistant_reply_follow">대화 언어 따르기</string>
     <string name="assistant_reply_note">어시스턴트가 \u201c말하는\u201d 내용에 적용됩니다. 고정 문구와 모델의 답변 모두입니다. 이 앱의 화면은 위에서 선택한 언어를 유지합니다.</string>
 
+    <string name="onb_err_verify_email">계정이 만들어졌습니다. 이메일을 확인하고 확인 링크를 연 뒤 로그인하세요.</string>
+    <string name="onb_email_verify_title">이메일을 확인하세요</string>
+    <string name="onb_email_verify_message">%1$s 계정이 만들어졌지만 아직 확인되지 않았습니다. 해당 주소로 보낸 링크를 연 뒤 돌아와서 로그인하세요.</string>
+    <string name="onb_email_verify_resend">이메일 다시 보내기</string>
+    <string name="onb_email_verify_resend_sent">해당 주소가 아직 확인되지 않았다면 새 링크가 전송 중입니다.</string>
+    <string name="onb_email_verify_resend_failed">새 링크를 요청하지 못했습니다. 잠시 후 다시 시도하세요.</string>
+    <string name="onb_email_verify_back">뒤로</string>
+
 </resources>

@@ -169,4 +169,12 @@
     <string name="assistant_reply_follow">跟隨對話語言</string>
     <string name="assistant_reply_note">淨係適用於個助手 \u201c講出嚟\u201d 嘅內容：固定句子同模型嘅回覆都算。呢個 App 嘅畫面照舊用上面揀嘅語言。</string>
 
+    <string name="onb_err_verify_email">帳戶開好咗。去睇下你嘅電郵，撳開確認連結，然後再登入。</string>
+    <string name="onb_email_verify_title">睇下你嘅電郵</string>
+    <string name="onb_email_verify_message">%1$s 嘅帳戶開好咗，但仲未確認。撳開我哋寄去嗰個地址嘅連結，然後返嚟登入。</string>
+    <string name="onb_email_verify_resend">再寄一次電郵</string>
+    <string name="onb_email_verify_resend_sent">如果嗰個地址仲未確認，新連結而家寄緊過嚟。</string>
+    <string name="onb_email_verify_resend_failed">要求唔到新連結，遲啲再試。</string>
+    <string name="onb_email_verify_back">返回</string>
+
 </resources>
