@@ -198,7 +198,8 @@ the server worktree's build, not anything from `main`.
 | Dashboard credentials | `~/lacia/etc/dashboard-credentials` (0600) |
 | JVM | extracted OpenJDK 27 JRE at `~/lacia/runtime/usr/local/openjdk27-jre-headless` |
 | Start script | `~/lacia/run.sh` — sources the env file and execs the JVM |
-| Proxy | nginx on 443, Let's Encrypt, proxying to `127.0.0.1:8080` |
+| Proxy | nginx on 443, Let's Encrypt: static site at `/`, `/v1/`, `/console`, `/admin`, `/health` proxied to `127.0.0.1:8080` |
+| Public site | `/usr/local/www/lacia` (from the repository's `site/`) |
 
 The process is started with `nohup ~/lacia/run.sh &` and there is **no supervisor entry**:
 the crontab has no Lacia line, so if the JVM exits nothing brings it back. That is the

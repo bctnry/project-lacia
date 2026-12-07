@@ -68,13 +68,24 @@ class DecideServer(
             }
             when (exchange.requestURI.path) {
                 "/health" -> respond(exchange, 200, JSONObject().put("ok", true).put("decide", "v1"))
-                "/", "/index.html" ->
+                // The public site owns "/" at the proxy; a direct hit on the app goes to the
+                // console so there is one front page rather than two.
+                "/", "/index.html" -> {
+                    exchange.responseHeaders.set("Location", "/console")
+                    exchange.sendResponseHeaders(302, -1)
+                }
+                "/console", "/console/" ->
                     sendStatic(exchange, "/dashboard/index.html", contentType = "text/html; charset=utf-8")
+                "/console/console.js" ->
+                    sendStatic(exchange, "/dashboard/console.js", contentType = "text/javascript; charset=utf-8")
+                "/console/styles.css" ->
+                    sendStatic(exchange, "/dashboard/styles.css", contentType = "text/css; charset=utf-8")
                 "/admin", "/admin/" ->
                     sendStatic(exchange, "/dashboard/admin.html", contentType = "text/html; charset=utf-8")
-                "/console.js" -> sendStatic(exchange, "/dashboard/console.js", contentType = "text/javascript; charset=utf-8")
-                "/admin.js" -> sendStatic(exchange, "/dashboard/admin.js", contentType = "text/javascript; charset=utf-8")
-                "/styles.css" -> sendStatic(exchange, "/dashboard/styles.css", contentType = "text/css; charset=utf-8")
+                "/admin/admin.js" ->
+                    sendStatic(exchange, "/dashboard/admin.js", contentType = "text/javascript; charset=utf-8")
+                "/admin/styles.css" ->
+                    sendStatic(exchange, "/dashboard/styles.css", contentType = "text/css; charset=utf-8")
                 else -> respondError(exchange, 404, "invalidRequest")
             }
         } finally {

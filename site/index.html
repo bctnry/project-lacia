@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LACIA — a voice interface for Android</title>
-  <meta name="description" content="Lacia is a voice interface for Android. Speech recognition, wake word and Mandarin speech synthesis run on the phone; a language model is called only when the fast paths run out.">
-  <meta name="theme-color" content="#f1eee7">
+  <title>Lacia — a voice assistant for Android</title>
+  <meta name="description" content="Lacia is a voice assistant for Android. Wake phrase, speech recognition and Mandarin speech run on the device; open questions go through a language model. 80.2 % on AndroidWorld.">
+  <meta name="theme-color" content="#f6efdc">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="LACIA — a voice interface for Android">
-  <meta property="og:description" content="Mandarin and English speech recognition, wake word and Mandarin speech synthesis run on the phone. A language model is called only when the fast paths run out.">
+  <meta property="og:title" content="Lacia — a voice assistant for Android">
+  <meta property="og:description" content="Wake phrase, speech recognition and Mandarin speech on the device. Timers, alarms, quick facts and app control out loud. 80.2 % on AndroidWorld.">
   <meta property="og:locale" content="en">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261207b">
   <noscript>
     <style>
       .path-rail { display: none; }
@@ -32,23 +32,22 @@
       <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="1" y="1" width="22" height="22" fill="none" stroke="currentColor"/>
         <path d="M6 16V8M12 18V6M18 15V9" fill="none" stroke="currentColor"/>
-        <circle cx="12" cy="12" r="2.2" fill="#ff3d00"/>
+        <circle cx="12" cy="12" r="2.2" fill="#ff4f2e"/>
       </svg>
       <span>LACIA</span>
     </a>
 
-    <p class="header-meta">VOICE INTERFACE / ANDROID</p>
+    <p class="header-meta">VOICE ASSISTANT / ANDROID</p>
 
     <nav class="site-nav" aria-label="Sections">
-      <a href="#premise">WHY</a>
-      <a href="#path">IN USE</a>
-      <a href="#capabilities">MOMENTS</a>
-      <a href="#evidence">RECEIPTS</a>
-      <a href="#architecture">WEIGHTS</a>
-      <a href="#build">RUN</a>
+      <a href="#path">CONVERSATION</a>
+      <a href="#capabilities">CAPABILITIES</a>
+      <a href="#scoreboard">BENCHMARK</a>
+      <a href="#build">INSTALL</a>
+      <a class="nav-signin" href="/console">SIGN IN</a>
     </nav>
 
-    <p class="header-status"><span class="dot" aria-hidden="true"></span>PIXEL 6 / VERIFIED</p>
+    <p class="header-status"><span class="dot" aria-hidden="true"></span>SPEECH ON DEVICE</p>
 
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu-panel" data-menu-toggle>
       <span class="menu-toggle-label">MENU</span>
@@ -61,14 +60,13 @@
 
 <div class="menu-panel" id="menu-panel" hidden data-menu-panel>
   <nav aria-label="Mobile sections">
-    <a href="#premise"><span>01</span>WHY</a>
-    <a href="#path"><span>02</span>IN USE</a>
-    <a href="#capabilities"><span>03</span>MOMENTS</a>
-    <a href="#evidence"><span>04</span>RECEIPTS</a>
-    <a href="#architecture"><span>05</span>WEIGHTS</a>
-    <a href="#build"><span>06</span>RUN</a>
+    <a href="#path"><span>01</span>CONVERSATION</a>
+    <a href="#capabilities"><span>02</span>CAPABILITIES</a>
+    <a href="#scoreboard"><span>03</span>BENCHMARK</a>
+    <a href="#build"><span>04</span>INSTALL</a>
+    <a href="/console"><span>05</span>SIGN IN</a>
   </nav>
-  <p class="menu-panel-meta">LACIA / REV 2026.11<br>SPEECH: ON DEVICE<br>CLOUD: ON REQUEST</p>
+  <p class="menu-panel-meta">LACIA / REV 2026.12<br>SPEECH: ON DEVICE<br>CLOUD: ON REQUEST</p>
 </div>
 
 <main id="main" tabindex="-1">
@@ -77,31 +75,38 @@
     <svg class="hero-geo" viewBox="0 0 1600 1000" preserveAspectRatio="xMinYMin slice" aria-hidden="true">
       <defs>
         <pattern id="hero-check" width="32" height="32" patternUnits="userSpaceOnUse">
-          <rect width="16" height="16" fill="#0b0b0c"/>
-          <rect x="16" y="16" width="16" height="16" fill="#0b0b0c"/>
+          <rect width="32" height="32" fill="#f6efdc"/>
+          <rect width="16" height="16" fill="#191311"/>
+          <rect x="16" y="16" width="16" height="16" fill="#191311"/>
+        </pattern>
+        <pattern id="hero-stripes" width="13" height="13" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+          <rect width="13" height="13" fill="#0da58c"/>
+          <rect width="5" height="13" fill="#f6efdc"/>
         </pattern>
       </defs>
-      <path d="M0 40 L650 0 L905 360 L790 860 L0 860 Z" fill="#e8ff3a" stroke="#0b0b0c" stroke-width="2"/>
-      <circle cx="1350" cy="250" r="320" fill="#2438ff"/>
-      <circle cx="1350" cy="250" r="230" fill="#0b0b0c"/>
-      <circle cx="1350" cy="250" r="150" fill="#f1eee7"/>
-      <path d="M1150 820 L1370 650 L1600 840 L1380 1010 Z" fill="#ff3d00"/>
-      <rect x="770" y="560" width="160" height="120" fill="url(#hero-check)"/>
-      <path d="M980 0 L1130 0 L1045 140 Z" fill="#0b0b0c"/>
-      <path d="M858 58 L964 28 L920 150 Z" fill="#ff3d00"/>
-      <path d="M1230 120 L1290 80 L1340 170 L1260 160 Z" fill="none" stroke="#f1eee7" stroke-width="3"/>
-      <g fill="none" stroke="#0b0b0c" stroke-width="1">
-        <path d="M830 300h18M839 291v18"/>
-        <path d="M900 700h18M909 691v18"/>
-        <path d="M720 380h18M729 371v18"/>
+
+      <path d="M0 70 L640 0 L880 340 L780 830 L0 830 Z" fill="#ffc93c" stroke="#191311" stroke-width="2.5"/>
+      <path d="M920 0 h46 v34 h46 v34 h46 v34 h-138 Z" fill="#ff4f2e"/>
+      <circle cx="1335" cy="248" r="298" fill="#2b3fe3"/>
+      <circle cx="1335" cy="248" r="210" fill="#191311"/>
+      <circle cx="1335" cy="248" r="134" fill="#ffc93c"/>
+      <circle cx="1335" cy="248" r="56" fill="#ff4f2e"/>
+      <path d="M1150 96 L1188 8 L1226 96 Z" fill="url(#hero-stripes)" stroke="#191311" stroke-width="1.5"/>
+      <rect x="795" y="585" width="170" height="128" fill="url(#hero-check)"/>
+      <rect x="983" y="585" width="170" height="128" fill="#f6efdc" stroke="#191311" stroke-width="2"/>
+      <path d="M983 713 L1153 585 L983 585 Z" fill="#0da58c"/>
+      <g fill="none" stroke="#191311" stroke-width="1.4">
+        <path d="M760 250h16M768 242v16"/>
+        <path d="M1010 320h16M1018 312v16"/>
+        <path d="M842 552h16M850 544v16"/>
       </g>
     </svg>
 
     <div class="shell">
       <div class="kicker">
         <span>PROJECT LACIA</span>
-        <span>ANDROID 12+ / API 31</span>
-        <span>REV 2026.11</span>
+        <span>ANDROID 12 OR NEWER</span>
+        <span>REV 2026.12</span>
       </div>
 
       <div class="hero-grid">
@@ -111,48 +116,45 @@
             <span class="hero-title-ghost" aria-hidden="true">LACIA</span>
           </h1>
 
-          <p class="hero-lead">The fast answers stay on the phone.</p>
+          <p class="hero-lead">A VOICE ASSISTANT<br>BUILT FOR<br>THE PHONE.</p>
 
           <p class="hero-copy">
-            Say what you need from across the room — in Mandarin or English. Timers, quick facts,
-            replies and phone control, out loud.
+            Wake phrase, speech recognition and Mandarin speech run on the device. Timers,
+            alarms, quick facts, messages and app control come back out loud. Open questions go
+            through a language model and take a few seconds longer.
           </p>
 
           <div class="hero-actions">
-            <a class="button button-solid" href="#path">SEE IT IN ACTION <span aria-hidden="true">↓</span></a>
-            <a class="button button-ghost" href="#build">SET IT UP <span aria-hidden="true">↓</span></a>
+            <a class="button button-solid" href="#path">SEE IT WORK <span aria-hidden="true">↓</span></a>
+            <a class="button button-ghost" href="#build">INSTALL <span aria-hidden="true">↓</span></a>
           </div>
 
           <div class="specimen">
-            <p class="specimen-label">OVERHEARD / MANDARIN</p>
+            <p class="specimen-label">EXAMPLE / MANDARIN</p>
             <p class="specimen-zh" lang="zh-Hans">设置一个五分钟的计时器</p>
-            <p class="specimen-en">— said out loud; hands stay on the chopping board</p>
+            <p class="specimen-en">A timer request, spoken once.</p>
           </div>
         </div>
 
         <aside class="unit" aria-label="Voice unit summary">
           <div class="unit-head">
-            <span>VOICE UNIT / 01</span>
+            <span>ASSISTANT / 01</span>
             <span class="unit-live"><i aria-hidden="true"></i>READY</span>
           </div>
 
-          <svg class="disc" viewBox="0 0 400 400" role="img" aria-label="Abstract voice unit: concentric rings, a signal-orange core and a mono waveform">
+          <svg class="disc" viewBox="0 0 400 400" role="img" aria-label="The Lacia sound: a coral-striped ring around a marigold bullseye with a waveform core">
             <defs>
               <path id="disc-ring" d="M200,200 m-148,0 a148,148 0 1,1 296,0 a148,148 0 1,1 -296,0"/>
+              <pattern id="disc-stripes" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                <rect width="11" height="11" fill="#ff4f2e"/>
+                <rect width="3.5" height="11" fill="#f6efdc"/>
+              </pattern>
             </defs>
-            <g fill="none" stroke="currentColor" stroke-width="1" opacity=".45">
-              <circle cx="200" cy="200" r="190"/>
-              <circle cx="200" cy="200" r="166" stroke-dasharray="2 7"/>
-              <line x1="200" y1="6" x2="200" y2="394"/>
-              <line x1="6" y1="200" x2="394" y2="200"/>
-            </g>
-            <g class="disc-ticks" fill="none" stroke="currentColor" stroke-width="1">
-              <path d="M200 20v10M200 370v10M20 200h10M370 200h10"/>
-              <path d="M46 46l7 7M347 347l7 7M354 46l-7 7M53 347l-7 7" opacity=".6"/>
-            </g>
-            <circle cx="200" cy="200" r="118" fill="#ff3d00"/>
-            <circle cx="200" cy="200" r="84" fill="#0b0b0c"/>
-            <g stroke="#f1eee7" stroke-width="3" stroke-linecap="butt">
+            <circle cx="200" cy="200" r="188" fill="url(#disc-stripes)"/>
+            <circle cx="200" cy="200" r="162" fill="#191311"/>
+            <circle cx="200" cy="200" r="118" fill="#ffc93c"/>
+            <circle cx="200" cy="200" r="80" fill="#191311"/>
+            <g stroke="#f6efdc" stroke-width="3.5" stroke-linecap="butt">
               <line x1="146" y1="184" x2="146" y2="216"/>
               <line x1="158" y1="172" x2="158" y2="228"/>
               <line x1="170" y1="192" x2="170" y2="208"/>
@@ -164,118 +166,111 @@
               <line x1="242" y1="162" x2="242" y2="238"/>
               <line x1="254" y1="182" x2="254" y2="218"/>
             </g>
-            <circle cx="200" cy="200" r="148" fill="none" stroke="#ff3d00" stroke-width="3" stroke-dasharray="62 402" stroke-dashoffset="-20"/>
-            <text class="disc-ring-text" fill="currentColor" font-size="9.5" letter-spacing="4.2" aria-hidden="true">
-              <textPath href="#disc-ring" startOffset="0">OFFLINE FIRST /// MANDARIN + ENGLISH /// OFFLINE FIRST ///</textPath>
+            <circle cx="200" cy="200" r="138" fill="none" stroke="#191311" stroke-width="3" stroke-dasharray="62 402" stroke-dashoffset="-20"/>
+            <path d="M200 18 L211 37 L189 37 Z" fill="#0da58c"/>
+            <text class="disc-ring-text" fill="#f6efdc" font-size="10.5" letter-spacing="4.2" aria-hidden="true">
+              <textPath href="#disc-ring" startOffset="0">OFFLINE-FIRST /// FIVE LANGUAGES /// ASKS BEFORE IT ACTS ///</textPath>
             </text>
           </svg>
 
           <div class="unit-foot">
-            <span>STAYS ON THE TABLE</span>
-            <span>EN + <span lang="zh-Hans">中文</span></span>
+            <span>ON-DEVICE</span>
+            <span>ANSWERS: EN + <span lang="zh-Hans">中文</span></span>
           </div>
 
           <div class="unit-trace" role="group" aria-label="A short conversation, as heard and answered">
-            <p class="unit-trace-title">A TURN, OUT LOUD</p>
+            <p class="unit-trace-title">EXAMPLE TURN</p>
             <div><span>YOU</span><b>“Hey Lacia.”</b></div>
             <div><span>YOU</span><b lang="zh-Hans">“设置一个五分钟的计时器。”</b></div>
             <div><span>LACIA</span><b lang="zh-Hans">“计时五分钟。”</b></div>
             <div><span>YOU</span><b>“and the date?”</b></div>
-            <div class="is-final"><span>LACIA</span><b>“Wednesday, 18 November。”</b></div>
+            <div class="is-final"><span>LACIA</span><b>“Wednesday, 16 December。”</b></div>
           </div>
         </aside>
       </div>
 
       <div class="hero-stats">
         <div>
-          <b>0 / h</b>
-          <span>wrong wake-ups in 2.88 h of held-out speech</span>
-        </div>
-        <div>
-          <b>~2 s</b>
-          <span>to the first spoken word, warm</span>
+          <b>80.2%</b>
+          <span>AndroidWorld, 116 tasks, one attempt each</span>
         </div>
         <div>
           <b>5</b>
-          <span>languages it listens to, offline</span>
+          <span>languages recognized offline</span>
         </div>
         <div>
-          <b>240 MB</b>
-          <span>one-time model download</span>
+          <b>0 / h</b>
+          <span>false wake-ups, 2.88-hour test</span>
+        </div>
+        <div>
+          <b>~2 s</b>
+          <span>request end to first spoken word</span>
         </div>
       </div>
     </div>
   </section>
 
   <div class="vector-field" aria-hidden="true">
-    <p class="vector-field-label"><span>VECTOR FIELD / 01</span> FLAT SYSTEM</p>
-    <p class="vector-field-meta">45° / 60° / CUT</p>
+    <p class="vector-field-label"><span>MILANO FIELD / 01</span> STANDARD MILANESE</p>
+    <p class="vector-field-meta">SQUIGGLE / BULLSEYE / TERRAZZO</p>
     <svg class="vector-field-art" viewBox="0 0 1600 320" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <pattern id="field-dots" width="18" height="18" patternUnits="userSpaceOnUse">
-          <circle cx="2" cy="2" r="1.2" fill="#0b0b0c" opacity=".38"/>
+        <pattern id="field-stripes" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="12" height="12" fill="#ffc93c"/>
+          <rect width="4" height="12" fill="#191311"/>
+        </pattern>
+        <pattern id="field-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+          <circle cx="3" cy="3" r="2.2" fill="#191311" opacity=".4"/>
         </pattern>
       </defs>
 
-      <rect x="0" y="0" width="440" height="150" fill="url(#field-dots)"/>
+      <rect x="0" y="0" width="300" height="160" fill="url(#field-stripes)"/>
+      <rect x="0" y="176" width="230" height="120" fill="url(#field-dots)"/>
 
-      <path d="M1015 320 L1200 0 H1600 V320 Z" fill="#0b0b0c"/>
+      <path d="M1015 320 L1200 0 H1600 V320 Z" fill="#191311"/>
 
-      <g fill="none" stroke="#0b0b0c" stroke-width="1">
-        <circle cx="248" cy="160" r="118"/>
-        <circle cx="248" cy="160" r="86" stroke-dasharray="2 7"/>
-        <ellipse cx="248" cy="160" rx="118" ry="44"/>
-        <ellipse cx="248" cy="160" rx="44" ry="118"/>
-        <path d="M120 160h256M248 32v256"/>
+      <g fill="none" stroke="#191311" stroke-width="1.5">
+        <circle cx="336" cy="238" r="104"/>
+        <circle cx="336" cy="238" r="76" stroke-dasharray="2 7"/>
+        <ellipse cx="336" cy="238" rx="104" ry="40"/>
+        <path d="M232 238h208M336 134v208"/>
       </g>
-      <path d="M248 42 A118 118 0 0 1 366 160" fill="none" stroke="#ff3d00" stroke-width="8"/>
-      <path d="M248 160 L304 92 L330 160 Z" fill="#ff3d00"/>
-      <circle cx="248" cy="160" r="7" fill="#0b0b0c"/>
+      <path d="M336 134 A104 104 0 0 1 440 238" fill="none" stroke="#ff4f2e" stroke-width="9"/>
+      <circle cx="336" cy="238" r="7" fill="#191311"/>
 
-      <g transform="translate(648 152)">
-        <path d="M0 -118 L102 59 L-102 59 Z" fill="#ff3d00"/>
-        <path d="M0 118 L102 -59 L-102 -59 Z" fill="#0b0b0c"/>
-        <path d="M-104 0 L0 -104 L104 0 L0 104 Z" fill="none" stroke="#0b0b0c" stroke-width="2" transform="rotate(30)"/>
-        <circle r="16" fill="#f1eee7"/>
+      <g transform="translate(648 138)">
+        <path d="M0 -112 L96 56 L-96 56 Z" fill="#ff4f2e"/>
+        <path d="M0 112 L96 -56 L-96 -56 Z" fill="#191311"/>
+        <circle r="15" fill="#f6efdc"/>
       </g>
+
+      <path d="M750 152 Q800 88 850 152 T950 152 T1050 152" fill="none" stroke="#2b3fe3" stroke-width="12" stroke-linecap="round"/>
 
       <g>
-        <path d="M800 26 L884 84 L822 150 L758 84 Z" fill="#0b0b0c"/>
-        <path d="M884 172 L972 138 L1006 228 L912 244 Z" fill="#2438ff"/>
-        <path d="M748 210 L800 164 L842 254 Z" fill="none" stroke="#0b0b0c" stroke-width="2"/>
-        <path d="M826 4 L864 46 L804 78 Z" fill="#2438ff"/>
-        <path d="M960 60 L1010 30 L1040 110 L974 102 Z" fill="none" stroke="#0b0b0c" stroke-width="1.5"/>
+        <circle cx="770" cy="252" r="17" fill="#ffd7e0" stroke="#191311" stroke-width="1.5"/>
+        <path d="M510 86 L556 70 L548 118 Z" fill="#0da58c"/>
+        <path d="M560 236 L646 212 L690 296 L612 304 Z" fill="#2b3fe3"/>
+        <circle cx="500" cy="180" r="40" fill="none" stroke="#ff4f2e" stroke-width="9"/>
+        <circle cx="500" cy="180" r="12" fill="#ff4f2e"/>
       </g>
 
-      <g transform="translate(1008 108)">
-        <path d="M45 86 L5 46 C -15 26 -15 -10 5 -24 C 19 -34 37 -26 45 -10 C 53 -26 71 -34 85 -24 C 105 -10 105 26 85 46 Z" fill="#2438ff" stroke="#0b0b0c" stroke-width="2"/>
-      </g>
+      <path d="M18 288 L112 232 L206 288 L300 232 L394 288" fill="none" stroke="#ff4f2e" stroke-width="10"/>
 
       <g>
-        <circle cx="500" cy="180" r="52" fill="none" stroke="#2438ff" stroke-width="9"/>
-        <circle cx="500" cy="180" r="14" fill="#2438ff"/>
+        <circle cx="1400" cy="150" r="100" fill="#ff4f2e"/>
+        <circle cx="1400" cy="150" r="70" fill="none" stroke="#f6efdc" stroke-width="1.5"/>
+        <circle cx="1400" cy="150" r="44" fill="#191311"/>
+        <path d="M1300 150h200M1400 50v200" fill="none" stroke="#f6efdc" stroke-width="1.2" opacity=".7"/>
+        <path d="M1400 150 L1470 90" fill="none" stroke="#f6efdc" stroke-width="4"/>
+        <path d="M1240 262 L1300 212 L1345 300 L1270 305 Z" fill="#f6efdc"/>
+        <path d="M1504 38 L1564 78 L1520 120 Z" fill="#0da58c"/>
+        <path d="M1206 58 L1262 20 L1300 92 Z" fill="none" stroke="#f6efdc" stroke-width="2"/>
+        <path d="M1322 250 L1398 222 L1438 300 L1362 310 Z" fill="#ffc93c"/>
       </g>
 
-      <path d="M18 288 L118 228 L218 288 L318 228 L418 288" fill="none" stroke="#ff3d00" stroke-width="11"/>
-
-      <g>
-        <circle cx="1400" cy="150" r="102" fill="#ff3d00"/>
-        <circle cx="1400" cy="150" r="72" fill="none" stroke="#f1eee7" stroke-width="1"/>
-        <circle cx="1400" cy="150" r="46" fill="#0b0b0c"/>
-        <path d="M1298 150h204M1400 48v204" fill="none" stroke="#f1eee7" stroke-width="1" opacity=".7"/>
-        <path d="M1400 150 L1474 86" fill="none" stroke="#f1eee7" stroke-width="4"/>
-        <path d="M1240 260 L1300 210 L1345 300 L1270 305 Z" fill="#f1eee7"/>
-        <path d="M1500 36 L1560 76 L1516 120 Z" fill="#f1eee7"/>
-        <path d="M1204 58 L1262 18 L1300 92 Z" fill="none" stroke="#f1eee7" stroke-width="2"/>
-        <path d="M1460 236 L1536 210 L1560 286 Z" fill="none" stroke="#ff3d00" stroke-width="3"/>
-        <path d="M1320 250 L1398 220 L1438 302 L1360 312 Z" fill="#e8ff3a"/>
-      </g>
-
-      <g fill="none" stroke="#0b0b0c" opacity=".42">
-        <path d="M560 32h16M568 24v16"/>
-        <path d="M548 250h16M556 242v16"/>
-        <path d="M1134 34h16M1142 26v16"/>
-        <path d="M1090 270h16M1098 262v16"/>
+      <g fill="none" stroke="#191311" opacity=".45">
+        <path d="M560 40h14M567 33v14"/>
+        <path d="M1090 270h14M1097 263v14"/>
       </g>
     </svg>
   </div>
@@ -283,120 +278,36 @@
   <div class="ticker" aria-hidden="true">
     <div class="ticker-track">
       <div class="ticker-group">
-        <span>SAY IT, DON'T TAP IT</span><i>///</i>
-        <span>HEY LACIA FROM ACROSS THE ROOM</span><i>///</i>
-        <span>TIMERS ON A WET HOB</span><i>///</i>
-        <span>REPLIES ON THE MORNING DRIVE</span><i>///</i>
-        <span>ASKS FIRST, THEN ACTS</span><i>///</i>
+        <span>WAKE PHRASE: ANY PHRASE</span><i>///</i>
+        <span>FIVE LANGUAGES, OFFLINE</span><i>///</i>
+        <span>PROGRESS, SPOKEN</span><i>///</i>
+        <span>ONE CONFIRMATION PER TASK</span><i>///</i>
+        <span>80.2% ANDROIDWORLD</span><i>///</i>
       </div>
       <div class="ticker-group">
-        <span>SAY IT, DON'T TAP IT</span><i>///</i>
-        <span>HEY LACIA FROM ACROSS THE ROOM</span><i>///</i>
-        <span>TIMERS ON A WET HOB</span><i>///</i>
-        <span>REPLIES ON THE MORNING DRIVE</span><i>///</i>
-        <span>ASKS FIRST, THEN ACTS</span><i>///</i>
+        <span>WAKE PHRASE: ANY PHRASE</span><i>///</i>
+        <span>FIVE LANGUAGES, OFFLINE</span><i>///</i>
+        <span>PROGRESS, SPOKEN</span><i>///</i>
+        <span>ONE CONFIRMATION PER TASK</span><i>///</i>
+        <span>80.2% ANDROIDWORLD</span><i>///</i>
       </div>
     </div>
   </div>
 
-  <section class="section" id="premise">
-    <svg class="geo geo-premise" viewBox="0 0 500 500" aria-hidden="true">
-      <g fill="none" stroke="currentColor" stroke-width="1">
-        <circle cx="250" cy="250" r="220"/>
-        <circle cx="250" cy="250" r="176" stroke-dasharray="2 8"/>
-        <ellipse cx="250" cy="250" rx="220" ry="80"/>
-        <ellipse cx="250" cy="250" rx="80" ry="220"/>
-        <path d="M20 250h460M250 20v460"/>
-      </g>
-      <path d="M250 30 A220 220 0 0 1 470 250" fill="none" stroke="#ff3d00" stroke-width="7"/>
-      <path d="M40 400 L130 260 L230 420 Z" fill="#2438ff"/>
-      <path d="M330 90 L420 40 L460 150 L370 140 Z" fill="none" stroke="currentColor" stroke-width="2"/>
-      <path d="M70 90 L120 60 L150 140 Z" fill="currentColor"/>
-      <circle cx="250" cy="250" r="10" fill="#ff3d00"/>
-    </svg>
-
-    <div class="shell">
-      <header class="section-head" data-reveal>
-        <span class="idx">01</span>
-        <h2>WHY IT FEELS FAST</h2>
-        <span class="section-meta">INSTANT WHERE IT CAN BE</span>
-      </header>
-
-      <div class="premise-lead" data-reveal>
-        <p class="display">NO WAITING.<br>NO TYPING.<br><span class="accent-text">NO SCREEN.</span></p>
-        <div class="premise-intro">
-          <p>
-            Ask out loud, get the answer out loud. The common things are answered in the time it
-            takes to speak them.
-          </p>
-        </div>
-      </div>
-
-      <div class="stage-grid" data-reveal>
-        <article class="stage">
-          <div class="stage-top"><span>MOMENT 01</span><span class="cost">INSTANT</span></div>
-          <h3>SAY, DONE.</h3>
-          <p>
-            “five minutes”, “set an alarm”, “play something” — answered as they leave your mouth,
-            with no network in between.
-          </p>
-          <dl class="spec-list">
-            <div><dt>SAY</dt><dd>“set a timer for five minutes” / “<span lang="zh-Hans">取消计时</span>”</dd></div>
-            <div><dt>GET</dt><dd>the timer, started</dd></div>
-            <div><dt>WAIT</dt><dd>none to speak of</dd></div>
-          </dl>
-        </article>
-
-        <article class="stage">
-          <div class="stage-top"><span>MOMENT 02</span><span class="cost">INSTANT</span></div>
-          <h3>HOWEVER IT COMES OUT.</h3>
-          <p>
-            Word it however it comes out — the meaning lands: “could you tell me the time,
-            please?”
-          </p>
-          <dl class="spec-list">
-            <div><dt>SAY</dt><dd>“could you tell me the time, please”</dd></div>
-            <div><dt>GET</dt><dd>“It's 12:01 am.”</dd></div>
-            <div><dt>WAIT</dt><dd>instant</dd></div>
-          </dl>
-        </article>
-
-        <article class="stage">
-          <div class="stage-top"><span>MOMENT 03</span><span class="cost">A PAUSE</span></div>
-          <h3>THE BIG QUESTIONS.</h3>
-          <p>
-            “What should I cook with eggs and tofu?” — thought through, in the language you asked,
-            by the model you choose.
-          </p>
-          <dl class="spec-list">
-            <div><dt>SAY</dt><dd>open questions, any topic</dd></div>
-            <div><dt>GET</dt><dd>a spoken answer</dd></div>
-            <div><dt>WAIT</dt><dd>a few seconds</dd></div>
-          </dl>
-        </article>
-      </div>
-
-      <div class="rule-strip" data-reveal>
-        <span>SAY IT</span><i aria-hidden="true">→</i>
-        <span>IT LISTENS</span><i aria-hidden="true">→</i>
-        <span>IT ANSWERS</span>
-        <b>NO TYPING.</b>
-      </div>
-    </div>
-  </section>
-
+  
   <section class="section dark" id="path">
     <div class="shell">
       <header class="section-head" data-reveal>
-        <span class="idx">02</span>
-        <h2>TALK, DON'T TAP</h2>
-        <span class="section-meta">SAY IT / HEAR IT / DONE</span>
+        <span class="idx">01</span>
+        <h2>HOW A TURN WORKS</h2>
+        <span class="section-meta">SIX MOMENTS</span>
       </header>
 
       <div class="path-intro" data-reveal>
-        <p class="display">TALK,<br>DON'T TAP.</p>
+        <p class="display">WAKE WORD,<br>THEN A SENTENCE.</p>
         <p class="path-copy">
-          A conversation, end to end. Select a moment.
+          Six moments, wake phrase to execution. Each panel shows what is said and what comes
+          back.
         </p>
       </div>
 
@@ -424,7 +335,7 @@
         <button role="tab" id="tab-route" aria-controls="panel-route" aria-selected="false" tabindex="-1">
           <span class="tab-num">05</span>
           <span class="tab-name">EITHER LANGUAGE</span>
-          <span class="tab-meta">中 + EN</span>
+          <span class="tab-meta">MIXED SPEECH</span>
         </button>
         <button role="tab" id="tab-speak" aria-controls="panel-speak" aria-selected="false" tabindex="-1">
           <span class="tab-num">06</span>
@@ -435,13 +346,13 @@
 
       <div class="path-panels" data-reveal>
         <article class="path-panel" role="tabpanel" id="panel-capture" aria-labelledby="tab-capture" tabindex="0">
-          <div class="panel-head"><span>MOMENT 01 / 06</span><span>WAKE WORD</span></div>
+          <div class="panel-head"><span>MOMENT 01 / 06</span><span>ACROSS THE ROOM</span></div>
           <div class="panel-body">
             <div class="panel-copy">
-              <h3>“HEY LACIA。”</h3>
+              <h3>WAKE WORD</h3>
               <p>
-                Say the name from across the room. The phone wakes and listens; nothing to unlock
-                first.
+                The phone wakes from across the room on the enrolled voice. No unlock, no
+                screen.
               </p>
             </div>
             <pre tabindex="0" class="panel-log"><code>YOU   “Hey Lacia.”
@@ -450,12 +361,12 @@ LACIA “I'm listening.”</code></pre>
         </article>
 
         <article class="path-panel" role="tabpanel" id="panel-gate" aria-labelledby="tab-gate" tabindex="0" hidden>
-          <div class="panel-head"><span>MOMENT 02 / 06</span><span>YOUR LINE</span></div>
+          <div class="panel-head"><span>MOMENT 02 / 06</span><span>ANY WORDING</span></div>
           <div class="panel-body">
             <div class="panel-copy">
-              <h3>“ONE REQUEST。”</h3>
+              <h3>ONE REQUEST</h3>
               <p>
-                Timers, alarms, the clock, music. The everyday asks become spoken one-liners.
+                Timers, alarms, the clock, playback. One spoken sentence per request.
               </p>
             </div>
             <pre tabindex="0" class="panel-log"><code>YOU   “设置一个五分钟的计时器。”
@@ -464,13 +375,13 @@ LACIA “计时五分钟。”</code></pre>
         </article>
 
         <article class="path-panel" role="tabpanel" id="panel-recognise" aria-labelledby="tab-recognise" tabindex="0" hidden>
-          <div class="panel-head"><span>MOMENT 03 / 06</span><span>SPOKEN</span></div>
+          <div class="panel-head"><span>MOMENT 03 / 06</span><span>SENTENCE BY SENTENCE</span></div>
           <div class="panel-body">
             <div class="panel-copy">
-              <h3>“OUT LOUD, AS IT WRITES。”</h3>
+              <h3>STREAMED REPLY</h3>
               <p>
-                Long answers are spoken sentence by sentence while they are still arriving. You
-                hear it before you would finish reading it.
+                Long answers are spoken sentence by sentence while the model is still
+                writing.
               </p>
             </div>
             <pre tabindex="0" class="panel-log"><code>LACIA “计时五分钟。”
@@ -479,28 +390,28 @@ LACIA “计时五分钟。”</code></pre>
         </article>
 
         <article class="path-panel" role="tabpanel" id="panel-voice" aria-labelledby="tab-voice" tabindex="0" hidden>
-          <div class="panel-head"><span>MOMENT 04 / 06</span><span>FOLLOW-UP</span></div>
+          <div class="panel-head"><span>MOMENT 04 / 06</span><span>NO WAKE PHRASE</span></div>
           <div class="panel-body">
             <div class="panel-copy">
-              <h3>“AND THE DATE?”</h3>
+              <h3>FOLLOW-UP</h3>
               <p>
-                A six-second window stays open after every answer. Keep going; wake word and
-                unlock stay out of it.
+                A six-second window stays open after each answer. The wake phrase is not needed
+                inside it.
               </p>
             </div>
             <pre tabindex="0" class="panel-log"><code>YOU   “and the date?”
-LACIA “It's Wednesday, 18 November。”</code></pre>
+LACIA “It's Wednesday, 16 December。”</code></pre>
           </div>
         </article>
 
         <article class="path-panel" role="tabpanel" id="panel-route" aria-labelledby="tab-route" tabindex="0" hidden>
-          <div class="panel-head"><span>MOMENT 05 / 06</span><span>CODE-SWITCH</span></div>
+          <div class="panel-head"><span>MOMENT 05 / 06</span><span>ONE PASS</span></div>
           <div class="panel-body">
             <div class="panel-copy">
-              <h3>“MIXED IN ONE BREATH。”</h3>
+              <h3>CODE-SWITCH</h3>
               <p>
-                Mid-sentence language jumps, digits and weekday names: one pass, no language
-                switch, no settings.
+                Mandarin, English and digits in one sentence decode in one pass, without a
+                language setting.
               </p>
             </div>
             <pre tabindex="0" class="panel-log"><code>YOU   “昨天是monday，today is礼拜2the day
@@ -509,13 +420,13 @@ LACIA “It's Wednesday, 18 November。”</code></pre>
         </article>
 
         <article class="path-panel" role="tabpanel" id="panel-speak" aria-labelledby="tab-speak" tabindex="0" hidden>
-          <div class="panel-head"><span>MOMENT 06 / 06</span><span>WITH A GRANT</span></div>
+          <div class="panel-head"><span>MOMENT 06 / 06</span><span>ONE PER TASK</span></div>
           <div class="panel-body">
             <div class="panel-copy">
-              <h3>“ASKS FIRST。”</h3>
+              <h3>CONFIRMATION</h3>
               <p>
-                Open apps, queue music, send a reply, book a ride. You agree once per task; then
-                it acts.
+                App control needs one spoken yes per task. After that it proceeds without further
+                prompts.
               </p>
             </div>
             <pre tabindex="0" class="panel-log"><code>LACIA “让我操作手机，可以吗？”
@@ -523,309 +434,160 @@ YOU   “嗯。”</code></pre>
           </div>
         </article>
       </div>
-
-      <div class="trace-strip" data-reveal>
-        <p class="trace-label">ONE BREATH / TWO LANGUAGES / NO SCREEN</p>
-        <code>“Hey Lacia。” → “设置一个五分钟的计时器。” → “计时五分钟。” → “and the date?” → “It's Wednesday。”</code>
-      </div>
     </div>
   </section>
 
   <section class="section" id="capabilities">
     <div class="shell">
       <header class="section-head" data-reveal>
-        <span class="idx">03</span>
-        <h2>EVERYDAY MOMENTS</h2>
-        <span class="section-meta">WHEN HANDS ARE FULL</span>
+        <span class="idx">02</span>
+        <h2>CAPABILITIES</h2>
+        <span class="section-meta">CURRENT BUILD</span>
       </header>
 
       <div class="cap-intro" data-reveal>
-        <p class="display">WHERE A SCREEN<br>GETS IN THE WAY.</p>
+        <p class="display">SAY THE TASK.<br>CONFIRM.<br>IT RUNS.</p>
         <p>
-          Six moments the user stops reaching for the phone and just says it.
+          All six are in the current build, and each was verified on the test phone.
         </p>
       </div>
 
       <div class="cap-grid" data-reveal>
         <article class="cap">
-          <div class="cap-top"><span>01</span><span>KITCHEN</span></div>
-          <h3>HANDS WET, TIMER ON.</h3>
+          <div class="cap-top"><span>01</span><span>WAKE</span></div>
+          <h3>WAKE PHRASE.</h3>
           <p>
-            Say “five minutes” and keep chopping; hear the ring over the extractor fan.
+            Any phrase, in any of five languages. Enrolment ties it to your voice, so televisions and nearby speakers stay out.
           </p>
-          <p class="cap-stat"><b>0 / h</b><span>false wake-ups on 2.88 h of test speech</span></p>
-          <ul class="tags"><li>SAY: TIMER</li><li>NO WET HANDS</li></ul>
+          <p class="cap-stat"><b>0 / h</b><span>false wake-ups · 2.88-hour test</span></p>
+          <ul class="tags"><li>ENROLLED VOICE</li><li>ANY PHRASE</li></ul>
         </article>
-
         <article class="cap">
-          <div class="cap-top"><span>02</span><span>COMMUTE</span></div>
-          <h3>REPLIES ON THE MOVE.</h3>
+          <div class="cap-top"><span>02</span><span>FEEDBACK</span></div>
+          <h3>SPOKEN PROGRESS.</h3>
           <p>
-            Messages read aloud, a short reply sent, the playlist started — eyes on the road.
+            Steps are announced while a task runs. Wrong direction is audible early, and can be interrupted mid-sentence.
           </p>
-          <p class="cap-stat"><b>EN + <span lang="zh-Hans">中</span></b><span>both languages spoken back</span></p>
-          <ul class="tags"><li>VOICE ONLY</li><li>SCREEN OPTIONAL</li></ul>
+          <p class="cap-stat"><b>~2 s</b><span>request end to first spoken word</span></p>
+          <ul class="tags"><li>STEP UPDATES</li><li>INTERRUPTIBLE</li></ul>
         </article>
-
         <article class="cap">
-          <div class="cap-top"><span>03</span><span>SOFA</span></div>
-          <h3>THE REMOTE YOU SAY.</h3>
+          <div class="cap-top"><span>03</span><span>INTERRUPTION</span></div>
+          <h3>REDIRECT MID-TASK.</h3>
           <p>
-            Open apps, queue music, play the next episode without finding the phone.
+            A correction changes the running task; nothing restarts. The follow-up window stays open for six seconds.
           </p>
-          <p class="cap-stat"><b>8</b><span>spoken steps per task, with a yes from you</span></p>
-          <ul class="tags"><li>ASKS FIRST</li><li>CONFIRMS</li></ul>
+          <p class="cap-stat"><b>6 s</b><span>follow-up window</span></p>
+          <ul class="tags"><li>CHANGE COURSE</li><li>NO RESTART</li></ul>
         </article>
-
         <article class="cap">
-          <div class="cap-top"><span>04</span><span>DESK</span></div>
-          <h3>QUICK FACTS, OUT LOUD.</h3>
+          <div class="cap-top"><span>04</span><span>CONFIRMATION</span></div>
+          <h3>ONE YES PER TASK.</h3>
           <p>
-            The date, the time, a conversion — asked once, answered, then “and the date?”.
+            App actions wait for a single spoken confirmation. After that the task proceeds without further prompts.
           </p>
-          <p class="cap-stat"><b>0.885</b><span>everyday phrasings understood</span></p>
-          <ul class="tags"><li>FOLLOW-UPS</li><li>NO TYPING</li></ul>
+          <p class="cap-stat"><b>1</b><span>confirmation per task</span></p>
+          <ul class="tags"><li>ASKED ONCE</li><li>THEN EXECUTES</li></ul>
         </article>
-
         <article class="cap">
-          <div class="cap-top"><span>05</span><span>HOUSEHOLD</span></div>
-          <h3>KNOWS WHO'S TALKING.</h3>
+          <div class="cap-top"><span>05</span><span>LANGUAGES</span></div>
+          <h3>FIVE LANGUAGES IN.</h3>
           <p>
-            The enrolled voice gets the timer; the television and the radio stay ignored.
+            Mandarin, English, Cantonese, Japanese and Korean are recognized on the phone. Replies come back in English or Mandarin.
           </p>
-          <p class="cap-stat"><b>512</b><span>dimensions per voice, checked each command</span></p>
-          <ul class="tags"><li>ENROLLED</li><li>NOT A LOCK</li></ul>
+          <p class="cap-stat"><b>5</b><span>languages, recognized offline</span></p>
+          <ul class="tags"><li>CODE-SWITCHING</li><li>ON-DEVICE</li></ul>
         </article>
-
         <article class="cap">
-          <div class="cap-top"><span>06</span><span>SIGNAL</span></div>
-          <h3>WORKS WITHOUT A SIGNAL.</h3>
+          <div class="cap-top"><span>06</span><span>OFFLINE</span></div>
+          <h3>NO NETWORK FOR THE BASICS.</h3>
           <p>
-            Train tunnels, lifts, the countryside: timers, clock and alarms still go.
+            Timers, alarms, the clock and quick answers run locally. A language model is used only for open questions.
           </p>
-          <p class="cap-stat"><b>240 MB</b><span>one-time download, then nothing leaves</span></p>
-          <ul class="tags"><li>ON DEVICE</li><li>NO SIGNAL NEEDED</li></ul>
+          <p class="cap-stat"><b>OFFLINE</b><span>the basics run without a network</span></p>
+          <ul class="tags"><li>NO SIGNAL</li><li>LOCAL</li></ul>
         </article>
       </div>
     </div>
   </section>
 
-  <section class="section dark" id="evidence">
+  <section class="section dark" id="scoreboard">
     <div class="shell">
       <header class="section-head" data-reveal>
-        <span class="idx">04</span>
-        <h2>RECEIPTS</h2>
-        <span class="section-meta">MEASURED / NOT PROMISED</span>
+        <span class="idx">03</span>
+        <h2>ANDROIDWORLD</h2>
+        <span class="section-meta">116 TASKS / ONE ATTEMPT EACH</span>
       </header>
 
       <div class="evidence-top">
         <div class="score-block" data-reveal>
-          <p class="score-label">INTENT CLASSIFIER / ACCURACY</p>
-          <p class="score-value">0.885</p>
+          <p class="score-label">ANDROIDWORLD / OFFICIAL VALIDATORS</p>
+          <p class="score-value">80.2<span class="score-unit">%</span></p>
           <p class="score-note">
-            96 unseen sentences, worded differently from training data. A linear model scored 0.70.
+            One run of all 116 tasks, judged by the benchmark's own validators. Human operators
+            score 80.0&nbsp;% on the same suite.
           </p>
-          <div class="bars" aria-label="Accuracy comparison">
-            <div class="bar-row">
-              <span>CLASSIFIER</span>
-              <span class="bar" style="--v:88.5%"><i></i></span>
-              <b>0.885</b>
+          <div class="bars" aria-label="Task success rate against entries on the official AndroidWorld leaderboard">
+            <div class="bar-row is-us">
+              <span>LACIA / ONE PHONE</span>
+              <span class="bar" style="--v:80.2%"><i></i></span>
+              <b>80.2%</b>
             </div>
             <div class="bar-row">
-              <span>LINEAR MODEL</span>
-              <span class="bar" style="--v:70%"><i></i></span>
-              <b>0.700</b>
+              <span>AUTOGLM-MOBILE · 9B</span>
+              <span class="bar" style="--v:80.2%"><i></i></span>
+              <b>80.2%</b>
             </div>
             <div class="bar-row">
-              <span>GRAMMAR COVERAGE</span>
-              <span class="bar" style="--v:4.6%"><i></i></span>
-              <b>4.6%</b>
+              <span>HUMAN OPERATORS</span>
+              <span class="bar" style="--v:80%"><i></i></span>
+              <b>80.0%</b>
+            </div>
+            <div class="bar-row">
+              <span>LX-GUIAGENT</span>
+              <span class="bar" style="--v:79.3%"><i></i></span>
+              <b>79.3%</b>
+            </div>
+            <div class="bar-row">
+              <span>MOBILEUSE-V2 · 32B</span>
+              <span class="bar" style="--v:75%"><i></i></span>
+              <b>75.0%</b>
+            </div>
+            <div class="bar-row">
+              <span>MOBILEUSE · 72B</span>
+              <span class="bar" style="--v:62.9%"><i></i></span>
+              <b>62.9%</b>
+            </div>
+            <div class="bar-row">
+              <span>GPT-4-TURBO BASELINE, 2024</span>
+              <span class="bar" style="--v:30.6%"><i></i></span>
+              <b>30.6%</b>
             </div>
           </div>
           <p class="fine-print">
-            The last bar is coverage, not accuracy.
+            Opponent scores are self-reported, from the archived leaderboard (Nov 2026). This run
+            allowed 650&nbsp;s per task; the official protocol caps at 50 steps. Notes:
+            <code>ANDROIDWORLD_BENCHMARK_V1.md</code>.
           </p>
         </div>
 
-        <div class="wake-block" data-reveal>
-          <p class="score-label">WAKE WORD / THRESHOLD SWEEP</p>
-          <table class="data-table">
-            <caption>Recall on unseen voices; false accepts on 2.71 h of real speech.</caption>
-            <thead>
-              <tr><th scope="col">THRESHOLD</th><th scope="col">RECALL</th><th scope="col">FALSE ACCEPTS</th></tr>
-            </thead>
-            <tbody>
-              <tr><td>0.50</td><td><span class="mini-bar" style="--v:100%"><i></i></span>1.00</td><td>27 / h</td></tr>
-              <tr><td>0.80</td><td><span class="mini-bar" style="--v:93%"><i></i></span>0.93</td><td>3.7 / h</td></tr>
-              <tr class="is-highlight"><td>0.90</td><td><span class="mini-bar" style="--v:78%"><i></i></span>0.78</td><td>0 / h</td></tr>
-              <tr><td>0.95</td><td><span class="mini-bar" style="--v:53%"><i></i></span>0.53</td><td>0 / h</td></tr>
-            </tbody>
-          </table>
-          <p class="fine-print">
-            Default 0.87 (balanced); far field 0.85. The threshold is a setting.
-          </p>
-        </div>
-      </div>
-
-      <div class="ledger-head" data-reveal>
-        <h3>FIELD LEDGER</h3>
-        <p>Expand an entry for the raw evidence.</p>
-      </div>
-
-      <div class="ledger" data-reveal>
-        <details class="ledger-item">
-          <summary>
-            <span class="ledger-num">A</span>
-            <span class="ledger-title">VAD AT 10% VOLUME</span>
-            <span class="ledger-tag">MEASURED</span>
-          </summary>
-          <div class="ledger-body">
-            <p>
-              The adaptive detector kept the correct audio at every volume. A fixed threshold
-              missed at 10% and latched onto a later phrase at 15%.
-            </p>
-            <pre tabindex="0"><code>:core:audio:testDebugUnitTest --tests '*VadSegmenterTest*'
-prints the level profile and what each detector captured.</code></pre>
-          </div>
-        </details>
-
-        <details class="ledger-item">
-          <summary>
-            <span class="ledger-num">B</span>
-            <span class="ledger-title">TIMER AFTER KILL −9</span>
-            <span class="ledger-tag">VERIFIED</span>
-          </summary>
-          <div class="ledger-body">
-            <p>
-              The app process was killed with <code>kill -9</code> and left dead. A new process
-              delivered the alarm, posted notification 4201 and spoke the announcement.
-            </p>
-            <pre tabindex="0"><code>02:12:52  process killed (pid gone)
-02:13:00  new process, alarm delivered,
-          notification id 4201, announcement spoken</code></pre>
-          </div>
-        </details>
-
-        <details class="ledger-item">
-          <summary>
-            <span class="ledger-num">C</span>
-            <span class="ledger-title">CODE-SWITCHED SPEECH</span>
-            <span class="ledger-tag">VERIFIED</span>
-          </summary>
-          <div class="ledger-body">
-            <p>
-              Ten seconds of mixed Mandarin and English decoded in one pass, with the digits and
-              the Chinese weekday names intact.
-            </p>
-            <pre tabindex="0"><code>昨天是monday，today is礼拜2the day after tomorrow是星期三。</code></pre>
-          </div>
-        </details>
-
-        <details class="ledger-item">
-          <summary>
-            <span class="ledger-num">D</span>
-            <span class="ledger-title">PHONE SCREEN LISTING</span>
-            <span class="ledger-tag">VERIFIED</span>
-          </summary>
-          <div class="ledger-body">
-            <p>
-              With the accessibility service enabled, the system UI came back as a numbered
-              listing with exact bounds and centres.
-            </p>
-            <pre tabindex="0"><code>app=com.android.systemui
-[1] TextView "02:42" center=(315,324) bounds=(74,175,557,474)
-[2] TextView "Wed, 18 Nov" center=(540,512)
-[7] FrameLayout clickable center=(540,1769)</code></pre>
-          </div>
-        </details>
-
-        <details class="ledger-item">
-          <summary>
-            <span class="ledger-num">E</span>
-            <span class="ledger-title">CUSTOM WAKE PHRASE</span>
-            <span class="ledger-tag">MEASURED</span>
-          </summary>
-          <div class="ledger-body">
-            <p>
-              One word of tolerance catches the mishearing. Two words matched 97 of 97 ordinary
-              utterances, so the tolerance is fixed.
-            </p>
-            <pre tabindex="0"><code>Hey Martin, how are you?  → distance 1 → hit
-Hey darling               → distance 2 → no hit
-你好，小啦。               → distance 1 → hit
-noise burst → “我。”       → no distance → no hit</code></pre>
-          </div>
-        </details>
-
-        <details class="ledger-item">
-          <summary>
-            <span class="ledger-num">F</span>
-            <span class="ledger-title">ONE SECOND OF MANDARIN</span>
-            <span class="ledger-tag">VERIFIED</span>
-          </summary>
-          <div class="ledger-body">
-            <p>
-              The speech model loaded in 3.8 s and decoded a one-second clip. The load is hidden
-              by a warm-up at app start, so the first turn does not pay it.
-            </p>
-            <pre tabindex="0"><code>load 3.8 s
-1.0 s audio → 昨天。</code></pre>
-          </div>
-        </details>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="architecture">
-    <svg class="geo geo-arch" viewBox="0 0 400 400" aria-hidden="true">
-      <g fill="none" stroke="currentColor" stroke-width="1">
-        <path d="M200 30 L340 110 L340 270 L200 350 L60 270 L60 110 Z"/>
-        <path d="M200 30 L200 190 L340 270 M200 190 L60 270 M200 190 L340 110 M200 190 L60 110"/>
-      </g>
-      <path d="M200 30 L340 110 L200 190 L60 110 Z" fill="#2438ff"/>
-      <path d="M200 350 L340 270 L340 110 L200 190 Z" fill="none" stroke="#ff3d00" stroke-width="3"/>
-      <path d="M60 110 L60 270 L200 350" fill="none" stroke="currentColor" stroke-width="4"/>
-      <circle cx="200" cy="190" r="9" fill="#ff3d00"/>
-    </svg>
-
-    <div class="shell">
-      <header class="section-head" data-reveal>
-        <span class="idx">05</span>
-        <h2>WHAT IT WEIGHS</h2>
-        <span class="section-meta">ONE DOWNLOAD / NOTHING LEAVES</span>
-      </header>
-
-      <div class="arch-lead" data-reveal>
-        <p class="display">ONE DOWNLOAD,<br>THEN IT LIVES<br>ON THE PHONE.</p>
-        <p>
-          The models install once. After that, timers and quick answers run with no signal, and
-          nothing to set up.
-        </p>
-      </div>
-
-      <div class="payload" data-reveal>
-        <div class="payload-head">
-          <h3>WHAT YOU DOWNLOAD</h3>
-          <p>Models, not subscriptions.</p>
-        </div>
-        <div class="payload-row">
-          <span class="payload-name">SENSEVOICE / SPEECH RECOGNITION</span>
-          <span class="payload-bar"><i style="--v:100%"></i></span>
-          <b>240 MB</b>
-        </div>
-        <div class="payload-row">
-          <span class="payload-name">CAM++ / SPEAKER EMBEDDING</span>
-          <span class="payload-bar"><i style="--v:12.5%"></i></span>
-          <b>30 MB</b>
-        </div>
-        <div class="payload-row">
-          <span class="payload-name">VITS / MANDARIN VOICE</span>
-          <span class="payload-bar"><i style="--v:8.3%"></i></span>
-          <b>20 MB</b>
-        </div>
-        <p class="fine-print">
-          The packaged app is about 260 MB; keep about 400 MB free on the phone for models and updates.
-        </p>
+        <aside class="wake-block" data-reveal aria-label="Verified behaviour on the phone">
+          <p class="score-label">OTHER RESULTS</p>
+          <ul class="claim-list">
+            <li class="claim-row"><i class="chip" aria-hidden="true"></i>
+              <div><b>0 false wake-ups in 2.88 hours.</b>
+              <span>held-out speech, test phone</span></div>
+            </li>
+            <li class="claim-row"><i class="chip" aria-hidden="true"></i>
+              <div><b>Alarms survive a process kill.</b>
+              <span>notification and spoken announcement included</span></div>
+            </li>
+            <li class="claim-row"><i class="chip" aria-hidden="true"></i>
+              <div><b>Five languages, decoded offline.</b>
+              <span>Mandarin, English, Cantonese, Japanese, Korean</span></div>
+            </li>
+          </ul>
+        </aside>
       </div>
     </div>
   </section>
@@ -833,105 +595,60 @@ noise burst → “我。”       → no distance → no hit</code></pre>
   <section class="section" id="build">
     <div class="shell">
       <header class="section-head" data-reveal>
-        <span class="idx">06</span>
-        <h2>GET IT RUNNING</h2>
-        <span class="section-meta">FETCH / CONFIGURE / SPEAK</span>
+        <span class="idx">04</span>
+        <h2>INSTALL</h2>
+        <span class="section-meta">SOURCE BUILD / IN-APP ONBOARDING</span>
       </header>
+
+      <div class="rule-strip" data-reveal>
+        <span>WHAT YOU DOWNLOAD</span><i aria-hidden="true">→</i>
+        <span>APP + SPEECH MODELS, ONCE, IN-APP</span>
+        <b>ABOUT 400 MB FREE. RUNS LOCALLY AFTERWARDS.</b>
+      </div>
 
       <div class="build-grid">
         <div class="build-steps">
           <article class="step" data-reveal>
-            <div class="step-head"><span class="step-num">01</span><h3>FETCH THE SPEECH MODEL</h3><span class="step-size">~240 MB</span></div>
+            <div class="step-head"><span class="step-num">01</span><h3>BUILD AND INSTALL</h3><span class="step-size">FROM SOURCE</span></div>
             <p>
-              Once per checkout; the script resumes if interrupted.
+              No store listing yet. Open the project in Android Studio, run it, and it installs
+              on the phone. Build steps are in <code>README.md</code>.
             </p>
-            <div class="code">
-              <div class="code-head"><span>SHELL / PROJECT ROOT</span><button type="button" data-copy aria-label="Copy the speech model command">COPY</button></div>
-              <pre tabindex="0"><code>./scripts/fetch-sensevoice-model.sh</code></pre>
-            </div>
             <p class="note">
-              Without it, the app starts and reports <code>speech: off</code>.
+              Speech models download once, in-app. No account.
             </p>
           </article>
 
           <article class="step" data-reveal>
-            <div class="step-head"><span class="step-num">02</span><h3>FETCH THE WAKE MODEL</h3><span class="step-size">6 MB</span></div>
+            <div class="step-head"><span class="step-num">02</span><h3>ONBOARD</h3><span class="step-size">ABOUT A MINUTE</span></div>
             <p>
-              Optional if you only use the Talk button. With it, the foreground service listens
-              for the built-in phrase.
-            </p>
-            <div class="code">
-              <div class="code-head"><span>SHELL / PROJECT ROOT</span><button type="button" data-copy aria-label="Copy the wake-word model command">COPY</button></div>
-              <pre tabindex="0"><code>./scripts/fetch-kws-model.sh</code></pre>
-            </div>
-          </article>
-
-          <article class="step" data-reveal>
-            <div class="step-head"><span class="step-num">03</span><h3>GIVE IT A BRAIN</h3><span class="step-size">OPTIONAL</span></div>
-            <p>
-              Open <strong>Language model settings</strong>; paste a key if needed, then
-              <strong>Test</strong> and <strong>Save</strong>. Build defaults live in
-              <code>local.properties</code>; saved settings win.
-            </p>
-            <div class="code">
-              <div class="code-head"><span>local.properties / PROJECT ROOT / GITIGNORED</span><button type="button" data-copy aria-label="Copy the language model build defaults">COPY</button></div>
-              <pre tabindex="0"><code>lacia.llm.provider=ollama-cloud
-lacia.llm.model=glm-5.3-flash
-lacia.llm.apiKey=&lt;key&gt;</code></pre>
-            </div>
-            <p class="note">
-              Providers: <code>ollama-cloud</code> · <code>ollama-local</code> ·
-              <code>openai</code>-compatible.
+              Microphone permission, wake phrase, voice enrolment and an optional language
+              model, in one pass through the app. <strong>The wake phrase is yours.</strong>
             </p>
           </article>
 
           <article class="step" data-reveal>
-            <div class="step-head"><span class="step-num">04</span><h3>RUN IT, THEN TALK</h3><span class="step-size">DEVICE</span></div>
+            <div class="step-head"><span class="step-num">03</span><h3>USE IT</h3><span class="step-size">OUT LOUD</span></div>
             <p>
-              Run <code>:app</code> on a physical device, grant the microphone, and say
-              <span lang="zh-Hans">设置一个五分钟的计时器</span> or
-              <span>“set a timer for five minutes.”</span>
+              The wake phrase, then a request. Timers, alarms, quick facts and app control are
+              available from the first minute.
             </p>
-            <p class="note">
-              In-app onboarding handles the rest: microphone, wake word, voiceprint and the
-              language model.
-            </p>
-            <p>
-              The JVM tests need no device and no API key:
-            </p>
-            <div class="code">
-              <div class="code-head"><span>SHELL / 31 TESTS</span><button type="button" data-copy aria-label="Copy the test command">COPY</button></div>
-              <pre tabindex="0"><code>./gradlew :skills:test :core:router:testDebugUnitTest :core:audio:testDebugUnitTest</code></pre>
-            </div>
           </article>
         </div>
 
         <aside class="req" data-reveal aria-label="Requirements">
-          <div class="req-head"><span>MACHINE</span><span>SPEC</span></div>
+          <div class="req-head"><span>PHONE</span><span>SPEC</span></div>
           <h3>WHAT IT NEEDS</h3>
           <ul class="req-list">
-            <li><span>EDITOR</span><b>Android Studio, bundled JDK</b></li>
-            <li><span>GRADLE</span><b>9.6.0 via wrapper</b></li>
-            <li><span>ANDROID</span><b>12 or newer / API 31</b></li>
-            <li><span>CPU</span><b>arm64 physical device</b></li>
-            <li><span>SPACE</span><b>about 400 MB on the phone</b></li>
-            <li><span>TESTED ON</span><b>Pixel 6</b></li>
+            <li><span>OS</span><b>Android 12 or newer</b></li>
+            <li><span>CPU</span><b>arm64 phone</b></li>
+            <li><span>SPACE</span><b>about 400 MB free</b></li>
+            <li><span>WAKE WORD</span><b>any phrase, any language</b></li>
+            <li><span>LANGUAGES</span><b>listens 5 · answers EN + <span lang="zh-Hans">中文</span></b></li>
           </ul>
           <p class="req-note">
-            Emulator microphones make endpoint tuning meaningless; the verification is on a phone.
+            Open questions need a language model; timers, alarms and quick facts don't.
           </p>
-
-          <div class="req-tunnel">
-            <p class="req-tunnel-title">USB TUNNEL TO A LOCAL OLLAMA</p>
-            <div class="code code-dark">
-              <div class="code-head"><span>SHELL + local.properties</span><button type="button" data-copy aria-label="Copy the USB tunnel commands">COPY</button></div>
-              <pre tabindex="0"><code>adb reverse tcp:11434 tcp:11434
-lacia.llm.baseUrl=http://127.0.0.1:11434/v1</code></pre>
-            </div>
-            <p>
-              Ollama binds to 127.0.0.1; the tunnel exposes nothing to the network.
-            </p>
-          </div>
         </aside>
       </div>
     </div>
@@ -942,20 +659,27 @@ lacia.llm.baseUrl=http://127.0.0.1:11434/v1</code></pre>
 
 <footer class="footer dark">
   <svg class="geo geo-footer" viewBox="0 0 500 500" aria-hidden="true">
-    <g fill="none" stroke="currentColor" stroke-width="1">
-      <circle cx="250" cy="250" r="230"/>
-      <circle cx="250" cy="250" r="184" stroke-dasharray="2 8"/>
-      <ellipse cx="250" cy="250" rx="230" ry="92"/>
-      <ellipse cx="250" cy="250" rx="92" ry="230"/>
-      <path d="M20 250h460M250 20v460"/>
-    </g>
-    <path d="M250 20 A230 230 0 0 1 480 250" fill="none" stroke="#f1eee7" stroke-width="6"/>
-    <path d="M250 70 A180 180 0 0 1 430 250" fill="none" stroke="#e8ff3a" stroke-width="4"/>
-    <path d="M80 420 L160 260 L250 430 Z" fill="#ff3d00"/>
-    <path d="M330 80 L400 30 L450 130 L360 120 Z" fill="none" stroke="#f1eee7" stroke-width="2"/>
-    <path d="M360 330 L460 300 L400 430 Z" fill="#ff3d00"/>
-    <circle cx="250" cy="250" r="12" fill="#ff7a4d"/>
-  </svg>
+      <defs>
+        <pattern id="ft-stripes" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+          <rect width="12" height="12" fill="#ffc93c"/>
+          <rect x="4" width="8" height="12" fill="#191311"/>
+        </pattern>
+        <pattern id="ft-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+          <circle cx="3" cy="3" r="2.2" fill="#ff9d78"/>
+        </pattern>
+      </defs>
+      <rect x="336" y="0" width="164" height="128" fill="url(#ft-stripes)"/>
+      <path d="M250 210 Q285 165 320 210 T390 210 T460 210 T530 210" fill="none" stroke="#ffc93c" stroke-width="10" stroke-linecap="round"/>
+      <circle cx="425" cy="315" r="88" fill="#ff4f2e"/>
+      <circle cx="425" cy="315" r="56" fill="none" stroke="#f6efdc" stroke-width="1.5"/>
+      <circle cx="425" cy="315" r="30" fill="#191311"/>
+      <path d="M335 315h180M425 225v180" fill="none" stroke="#f6efdc" stroke-width="1.2" opacity=".65"/>
+      <path d="M370 402 L486 340 L500 470 L390 480 Z" fill="none" stroke="#ff9d78" stroke-width="2"/>
+      <rect x="252" y="380" width="104" height="96" fill="url(#ft-dots)"/>
+      <circle cx="278" cy="150" r="14" fill="#ffd7e0"/>
+      <path d="M300 60 L342 46 L330 96 Z" fill="#0da58c"/>
+      <path d="M252 258 L296 232 L332 296 L282 306 Z" fill="none" stroke="#f6efdc" stroke-width="1.5"/>
+    </svg>
 
   <div class="shell">
     <div class="footer-top">
@@ -968,31 +692,31 @@ lacia.llm.baseUrl=http://127.0.0.1:11434/v1</code></pre>
     <div class="footer-grid">
       <div>
         <p class="footer-label">USE</p>
-        <p>Timers on command<br>Quick facts, spoken<br>Phone control, with a yes</p>
+        <p>Timers and alarms<br>Quick facts<br>App control, one confirmation</p>
       </div>
       <div>
         <p class="footer-label">LISTENS</p>
-        <p>中文 + English<br>From across the room<br>Through a train tunnel</p>
+        <p>Five languages, offline<br>Wake phrase, yours<br>Basics without signal</p>
       </div>
       <div>
         <p class="footer-label">STATUS</p>
-        <p>REV 2026.11<br>Pixel 6 verified<br>Android 12+ / API 31</p>
+        <p>REV 2026.12<br>Speech on device<br>Android 12 or newer</p>
       </div>
       <div>
-        <p class="footer-label">PROMISES</p>
-        <p>No wake-word account.<br>No network for the fast answers.<br>No screen-watching.</p>
+        <p class="footer-label">NOTES</p>
+        <p>No account for the wake word.<br>Offline for the basics.<br>One confirmation per task.</p>
       </div>
     </div>
 
     <div class="footer-code" aria-hidden="true">
       <span class="barcode"></span>
-      <span>UNIT L-01 / EN-ZH / PX6 / REV 2026.11</span>
+      <span>UNIT L-01 / SPEECH ON DEVICE / MILANO / REV 2026.12</span>
     </div>
 
     <div class="footer-bottom">
       <span>LACIA / A VOICE INTERFACE</span>
-      <span>SPEC: README.md</span>
-      <span>BUILT FOR ONE PHONE, DOCUMENTED FOR ANYONE.</span>
+      <span>SPEC: README.MD · SCORES: ANDROIDWORLD_BENCHMARK_V1.MD</span>
+      <span>ANDROIDWORLD BENCHMARK · 116 TASKS</span>
     </div>
   </div>
 </footer>

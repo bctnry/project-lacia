@@ -88,7 +88,8 @@ async function loadConsole() {
     refreshUsage();
     refreshEpisodes();
   } catch (error) {
-    if (!$("signed-out").hidden) $("login-error").textContent = error.message;
+    // A 401 on the initial /me probe is the normal signed-out state, not a login error.
+    if (error.message !== "auth" && !$("signed-out").hidden) $("login-error").textContent = error.message;
   }
 }
 

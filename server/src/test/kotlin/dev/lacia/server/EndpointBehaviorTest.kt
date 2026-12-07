@@ -100,15 +100,20 @@ class EndpointBehaviorTest {
     @Test
     fun `the console and the administration page are separate, served static documents`() {
         startEngine(ModelDecideEngine(StubModelClient("{\"action\":\"home\"}")))
-        val console = TestHttp.get(server.address.port, "/")
+        // Direct app root points at the console; the public site owns "/" at the proxy.
+        val root = TestHttp.get(server.address.port, "/")
+        assertEquals(302, root.statusCode())
+        assertEquals("/console", root.headers().firstValue("Location").orElse(""))
+
+        val console = TestHttp.get(server.address.port, "/console")
         assertEquals(200, console.statusCode())
         assertTrue(console.body().contains("console"))
-        assertTrue(console.body().contains("/console.js"))
+        assertTrue(console.body().contains("/console/console.js"))
 
         val admin = TestHttp.get(server.address.port, "/admin")
         assertEquals(200, admin.statusCode())
         assertTrue(admin.body().contains("administration"))
-        assertTrue(admin.body().contains("/admin.js"))
+        assertTrue(admin.body().contains("/admin/admin.js"))
         // Every admin write must be able to report back, and the page must be able to
         // re-read the store: the controls that were silent in the first split.
         assertTrue(admin.body().contains("Reload from server"))
@@ -117,9 +122,10 @@ class EndpointBehaviorTest {
         assertTrue(admin.body().contains("Server default model"))
         assertTrue(admin.body().contains("Tiers"))
 
-        assertEquals(200, TestHttp.get(server.address.port, "/console.js").statusCode())
-        assertEquals(200, TestHttp.get(server.address.port, "/admin.js").statusCode())
-        assertEquals(200, TestHttp.get(server.address.port, "/styles.css").statusCode())
+        assertEquals(200, TestHttp.get(server.address.port, "/console/console.js").statusCode())
+        assertEquals(200, TestHttp.get(server.address.port, "/console/styles.css").statusCode())
+        assertEquals(200, TestHttp.get(server.address.port, "/admin/admin.js").statusCode())
+        assertEquals(200, TestHttp.get(server.address.port, "/admin/styles.css").statusCode())
     }
 
     @Test

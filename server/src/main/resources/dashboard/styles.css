@@ -14,6 +14,10 @@
   --ink-soft: rgba(11, 11, 12, 0.06);
 }
 
+/* The [hidden] attribute must beat component display rules (.nav{display:flex},
+   button{display:inline-block}); without this, signed-out pages show their nav. */
+[hidden] { display: none !important; }
+
 * { box-sizing: border-box; }
 
 html, body { margin: 0; }

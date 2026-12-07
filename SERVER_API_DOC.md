@@ -8,8 +8,9 @@ all three, with worked examples. Nothing here requires the dashboard: a paired d
 a first-class client, and the dashboard is only where its pairing code comes from.
 
 **Live deployment (2026-12-04): `https://lacia.canton.graphics`** — TLS via Let's
-Encrypt (valid to 2027-03-03, auto-renewing); nginx on 443 proxies to the app, which
-listens on 127.0.0.1 only, and `http://…` 301s to `https://…`. The bench machine's
+Encrypt (valid to 2027-03-03, auto-renewing); nginx on 443 serves the public static site
+at `/` and proxies `/v1/`, `/console`, `/admin`, and `/health` to the app, which listens
+on 127.0.0.1 only. `http://…` 301s to `https://…`. The bench machine's
 `local.properties` already carries the gateway as this URL, so the app's next build
 speaks TLS automatically (a valid certificate — no pinning needed).
 
@@ -199,8 +200,8 @@ All surfaces: `/v1/pair`, `/v1/agent/decide`, `/v1/gateway/completions`,
 `/v1/dashboard/*` (accounts+console — a client never needs these), `/health`.
 `/v1/dashboard/signup-info` is public and harmless if you ever want to render tier info.
 
-The web UI has **two separate pages**: `/` is the user console (account, tier/quota,
-devices and pairing codes, language-model panel, usage, episodes with download/purge);
+The web UI has **two separate pages under the public site**: `/console` is the user
+console (account, tier/quota, devices and pairing codes, language-model panel, usage, episodes with download/purge);
 `/admin` is the administration console. Its **Accounts** tab holds the accounts table
 with tier/role selects, pause/activate, the sign-up switch, and per-day step totals; its
 **Server** tab holds the deployment-wide settings that used to be env-only: the server
