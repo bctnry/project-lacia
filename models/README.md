@@ -92,8 +92,18 @@ Silero VAD (`silero_vad.onnx`, 1-2 MB, needs `onnxruntime-android`) is the next 
 adaptive detector is still not good enough in a noisy room. It requires 512-sample frames at
 16 kHz, which is not the 320-sample block `AudioCapture` emits, so buffering is needed.
 
-## Text to speech (optional)
+## Text to speech
 
-Piper voice (`*.onnx` + `*.onnx.json`) if per-device voice inconsistency becomes a problem. Same
-`Synthesizer` interface, no router changes. A Piper setup would also fix the current gap where a
-Chinese reply depends on the phone having a Chinese TTS voice installed.
+`scripts/fetch-tts-model.sh` downloads the bundled Mandarin voice
+(`vits-piper-zh_CN-xiao_ya-medium-int8`) into `app/src/main/assets/model-tts-zh/`: about
+14 MB compressed, 20 MB unpacked. sherpa-onnx runs it through the same native library as the
+recogniser, so there is no second runtime in the APK.
+
+| File | Size | Role |
+|---|---|---|
+| `zh_CN-xiao_ya-medium.onnx` | 18 MB | the VITS voice |
+| `lexicon.txt`, `tokens.txt`, `*.fst` | 2 MB | pronunciation lexicon and number/date handling |
+
+English replies stay on the platform engine; CJK replies use this voice, because the platform
+engine on the test phone exposes only `en-US` and reads Chinese with English phonetics. The
+asset directory is gitignored, like the other models.

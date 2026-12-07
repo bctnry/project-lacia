@@ -45,10 +45,12 @@ Requirements: Android Studio with its bundled JDK, a physical arm64 device on An
 or newer — Android 11 or newer for screenshots — and roughly 400 MB of free space for the packaged
 model.
 
-**1. Fetch the models.** The speech model is required for recognition; the others are optional:
+**1. Fetch the models.** The speech model and the Mandarin voice are needed for the normal
+experience; the rest are optional:
 
 ```bash
 ./scripts/fetch-sensevoice-model.sh          # speech recognition, ~240 MB
+./scripts/fetch-tts-model.sh                 # Mandarin TTS voice, ~14 MB
 ./scripts/fetch-speaker-model.sh             # voiceprint check, ~30 MB
 mkdir -p app/src/main/assets/model-wake app/src/main/assets/model-intents
 cp training/wake-word/out/lacia-wake.bin app/src/main/assets/model-wake/
@@ -151,8 +153,6 @@ derived tasks against a real device and checks the device state, not the agent's
 
 ## Known gaps
 
-- The Mandarin TTS assets (`app/src/main/assets/model-tts-zh/`) are not in git and have no fetch
-  script in this checkout; Chinese speech therefore depends on a local copy of those files.
 - Vosk still ships (~20 MB) for an English-only path nothing calls now that SenseVoice is the
   default.
 - Voice activity detection is still an energy/adaptive gate rather than a neural VAD.
