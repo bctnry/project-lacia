@@ -32,6 +32,8 @@ class DecideServer(
     private val defaultModelConfig: ModelConfig? = null,
     private val bindAddress: String = "*",
     private val trustProxy: Boolean = false,
+    private val emailer: EmailSender? = null,
+    private val publicBaseUrl: String = "https://lacia.canton.graphics",
 ) {
 
     companion object {
@@ -74,6 +76,8 @@ class DecideServer(
                     exchange.responseHeaders.set("Location", "/console")
                     exchange.sendResponseHeaders(302, -1)
                 }
+                "/confirm" ->
+                    sendStatic(exchange, "/dashboard/confirm.html", contentType = "text/html; charset=utf-8")
                 "/console", "/console/" ->
                     sendStatic(exchange, "/dashboard/index.html", contentType = "text/html; charset=utf-8")
                 "/console/console.js" ->
@@ -991,6 +995,7 @@ class DecideServer(
                         200,
                         JSONObject()
                             .put("open", store.signupOpen(signupsOpen))
+                            .put("emailVerification", emailer != null)
                             .put("defaultTier", store.defaultTier())
                             .put("tiers", tiers),
                     )
@@ -998,6 +1003,8 @@ class DecideServer(
                 "/login" -> dashboardLogin(exchange, store)
                 "/logout" -> dashboardLogout(exchange, store)
                 "/signup" -> dashboardSignup(exchange, store)
+                "/confirm-email" -> dashboardConfirmEmail(exchange, store)
+                "/resend-confirmation" -> dashboardResendConfirmation(exchange, store)
                 "/delete-account" -> dashboardDeleteAccount(exchange, store)
                 "/me" -> dashboardScoped(exchange, store) { _, user, _ ->
                     val access = store.decideAccess(user)
@@ -1213,12 +1220,12 @@ class DecideServer(
             respondError(exchange, 401, "auth")
             return
         }
+        if (!store.isEmailVerified(userId)) {
+            respondError(exchange, 403, "emailUnverified")
+            return
+        }
         val session = store.createSession(userId)
-        val secure = exchange.requestHeaders.getFirst("X-Forwarded-Proto") == "https" && System.getProperty("LACIA_TRUST_PROXY") == "true"
-        exchange.responseHeaders.add(
-            "Set-Cookie",
-            "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax" + if (secure) "; Secure" else "",
-        )
+        setSessionCookie(exchange, session)
         Guard.reset("login:$address")
         respond(exchange, 200, JSONObject().put("email", email.trim().lowercase()))
     }
@@ -1445,6 +1452,75 @@ class DecideServer(
         respond(exchange, 200, adminServerPayload(store))
     }
 
+    private fun setSessionCookie(exchange: HttpExchange, session: String) {
+        val secure = exchange.requestHeaders.getFirst("X-Forwarded-Proto") == "https" && System.getProperty("LACIA_TRUST_PROXY") == "true"
+        exchange.responseHeaders.add(
+            "Set-Cookie",
+            "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax" + if (secure) "; Secure" else "",
+        )
+    }
+
+    /** Confirm from the emailed link; a successful redeem signs the account in. */
+    private fun dashboardConfirmEmail(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val body = Guard.readBodyText(exchange, 8 * 1024)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val token = body?.optString("token")?.trim().orEmpty()
+        if (token.isEmpty()) {
+            respondError(exchange, 400, "invalidRequest")
+            return
+        }
+        when (val result = store.redeemEmailVerification(token)) {
+            is EmailVerificationResult.Verified -> {
+                val session = store.createSession(result.userId)
+                setSessionCookie(exchange, session)
+                respond(
+                    exchange,
+                    200,
+                    JSONObject().put("verified", true).put("email", store.emailById(result.userId) ?: ""),
+                )
+            }
+            EmailVerificationResult.Expired -> respondError(exchange, 400, "expiredToken")
+            EmailVerificationResult.Invalid -> respondError(exchange, 400, "invalidToken")
+        }
+    }
+
+    /**
+     * Re-sends the confirmation link. The answer is the same whether the address exists,
+     * is already verified, or is unknown; the caller learns nothing about accounts.
+     */
+    private fun dashboardResendConfirmation(exchange: HttpExchange, store: AccountsStore) {
+        if (exchange.requestMethod != "POST") {
+            respondError(exchange, 405, "invalidRequest")
+            return
+        }
+        val sender = emailer ?: run {
+            respondError(exchange, 404, "emailDisabled")
+            return
+        }
+        val address = Guard.callerAddress(exchange)
+        if (Guard.isBlocked("resend:$address")) {
+            respondError(exchange, 429, "rateLimited")
+            return
+        }
+        Guard.strike("resend:$address")
+        val body = Guard.readBodyText(exchange, 8 * 1024)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val email = body?.optString("email")?.trim()?.lowercase().orEmpty()
+        if (email.isNotEmpty()) {
+            val userId = store.idByEmail(email)
+            if (userId != null && !store.isEmailVerified(userId)) {
+                val hours = 24L
+                val token = store.createEmailVerification(userId, ttlMinutes = hours * 60)
+                sender.sendConfirmation(email, token, hours).onFailure {
+                    System.err.println("resend confirmation failed for $email: ${it.message}")
+                }
+            }
+        }
+        respond(exchange, 200, JSONObject().put("sent", true))
+    }
+
     private fun dashboardSignup(exchange: HttpExchange, store: AccountsStore) {
         if (exchange.requestMethod != "POST") {
             respondError(exchange, 405, "invalidRequest")
@@ -1464,8 +1540,10 @@ class DecideServer(
             respondError(exchange, 400, "invalidRequest")
             return
         }
+        val normalized = email.trim().lowercase()
+        val sender = emailer
         val userId = try {
-            store.createUser(email, password, email)
+            store.createUser(normalized, password, normalized, emailVerified = sender == null)
         } catch (taken: AccountsException) {
             if (taken.message?.contains("already registered", ignoreCase = true) == true) {
                 respond(exchange, 403, JSONObject().put("error", JSONObject().put("class", "emailTaken")))
@@ -1474,9 +1552,27 @@ class DecideServer(
             }
             return
         }
+        if (sender != null) {
+            val hours = 24L
+            val token = store.createEmailVerification(userId, ttlMinutes = hours * 60)
+            val sent = sender.sendConfirmation(normalized, token, hours)
+            if (sent.isFailure) {
+                // No half-accounts: an account nobody can confirm is worse than a retry.
+                runCatching { store.deleteAccount(userId) }
+                System.err.println("signup email failed for $normalized: ${sent.exceptionOrNull()?.message}")
+                respondError(exchange, 502, "emailFailed")
+                return
+            }
+            respond(
+                exchange,
+                200,
+                JSONObject().put("email", normalized).put("verificationRequired", true),
+            )
+            return
+        }
         val session = store.createSession(userId)
-        exchange.responseHeaders.add("Set-Cookie", "$SESSION_COOKIE=$session; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax")
-        respond(exchange, 200, JSONObject().put("email", email.trim().lowercase()))
+        setSessionCookie(exchange, session)
+        respond(exchange, 200, JSONObject().put("email", normalized))
     }
 
     /**

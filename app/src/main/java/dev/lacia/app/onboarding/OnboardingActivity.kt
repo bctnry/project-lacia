@@ -645,6 +645,7 @@ class OnboardingActivity : ComponentActivity() {
             "rateLimited" -> getString(R.string.onb_err_rate_limited)
             "signupClosed" -> getString(R.string.onb_err_signup_closed)
             "emailTaken" -> getString(R.string.onb_err_email_taken)
+            "emailVerificationRequired" -> getString(R.string.onb_err_verify_email)
             "auth" -> getString(R.string.onb_err_bad_login)
             else -> getString(R.string.onb_err_generic)
         }

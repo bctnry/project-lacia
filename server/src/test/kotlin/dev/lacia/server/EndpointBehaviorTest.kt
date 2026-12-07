@@ -122,6 +122,10 @@ class EndpointBehaviorTest {
         assertTrue(admin.body().contains("Server default model"))
         assertTrue(admin.body().contains("Tiers"))
 
+        val confirm = TestHttp.get(server.address.port, "/confirm")
+        assertEquals(200, confirm.statusCode())
+        assertTrue(confirm.body().contains("/v1/dashboard/confirm-email"))
+
         assertEquals(200, TestHttp.get(server.address.port, "/console/console.js").statusCode())
         assertEquals(200, TestHttp.get(server.address.port, "/console/styles.css").statusCode())
         assertEquals(200, TestHttp.get(server.address.port, "/admin/admin.js").statusCode())

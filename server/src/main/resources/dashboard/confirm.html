@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lacia — confirm email</title>
+<link rel="stylesheet" href="/console/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">Lacia <span class="sub">confirm</span></span>
+  <div class="topbar-actions"><a class="quiet" href="/console">sign in</a></div>
+</header>
+
+<main class="page">
+  <section class="card auth">
+    <h2 id="title">Confirming…</h2>
+    <p id="message" class="quiet" role="status">Checking the link.</p>
+    <p id="actions" hidden><a class="button primary" href="/console">Continue to the console</a></p>
+  </section>
+</main>
+
+<footer class="page-footer quiet">
+  <p>one link, one account — the token is single-use and expires after 24 hours</p>
+</footer>
+
+<script>
+"use strict";
+(function () {
+  const title = document.getElementById("title");
+  const message = document.getElementById("message");
+  const actions = document.getElementById("actions");
+  const token = new URLSearchParams(window.location.search).get("token");
+
+  if (!token) {
+    title.textContent = "No link token";
+    message.textContent = "Open the link from the confirmation email, or request a new one from the sign-in page.";
+    message.className = "notice error";
+    actions.hidden = false;
+    return;
+  }
+
+  fetch("/v1/dashboard/confirm-email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify({ token: token }),
+  })
+    .then(async (response) => {
+      const body = await response.json().catch(() => ({}));
+      if (response.ok) {
+        title.textContent = "Email confirmed";
+        message.textContent = "This account is ready. You are signed in on this browser.";
+        message.className = "notice ok";
+        actions.hidden = false;
+        return;
+      }
+      const errorClass = body.error ? body.error.class : "";
+      title.textContent = "The link did not work";
+      message.textContent = errorClass === "expiredToken"
+        ? "This link has expired. Request a new one from the sign-in page."
+        : "This link is not valid, or it has already been used. Request a new one from the sign-in page.";
+      message.className = "notice error";
+      actions.hidden = false;
+    })
+    .catch(() => {
+      title.textContent = "Could not reach the server";
+      message.textContent = "Check the connection and open the link again.";
+      message.className = "notice error";
+      actions.hidden = false;
+    });
+})();
+</script>
+</body>
+</html>

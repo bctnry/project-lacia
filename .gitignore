@@ -12,3 +12,6 @@ captures/
 *.onnx
 app/src/main/assets/model-*/
 .kotlin/
+
+# Local provider credentials and hand-off keys.
+EMAIL_KEY.txt

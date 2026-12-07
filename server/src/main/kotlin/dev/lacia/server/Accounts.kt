@@ -10,6 +10,13 @@ import java.util.Base64
 
 class AccountsException(message: String) : Exception(message)
 
+/** The outcome of redeeming an email-confirmation token. */
+sealed interface EmailVerificationResult {
+    data class Verified(val userId: Long) : EmailVerificationResult
+    data object Invalid : EmailVerificationResult
+    data object Expired : EmailVerificationResult
+}
+
 /** Which device a pairing or a device-token issuance produced. */
 data class DeviceGrant(
     val deviceId: Long,
@@ -104,16 +111,19 @@ object Secrets {
  */
 class AccountsStore(private val data: Db) {
 
-    fun createUser(email: String, password: String, displayName: String): Long {
+    fun createUser(email: String, password: String, displayName: String, emailVerified: Boolean = true): Long {
         val normalized = email.trim().lowercase()
         if (password.length < 8) throw AccountsException("password needs at least 8 characters")
         data.use { connection ->
             val hashed = Passwords.hash(password)
             try {
-                connection.prepareStatement("INSERT INTO users(email, password_hash, status, created_at) VALUES (?, ?, 'active', ?)").use {
+                connection.prepareStatement(
+                    "INSERT INTO users(email, password_hash, status, created_at, email_verified) VALUES (?, ?, 'active', ?, ?)",
+                ).use {
                     it.setString(1, normalized)
                     it.setString(2, hashed)
                     it.setString(3, Secrets.now())
+                    it.setBoolean(4, emailVerified)
                     it.executeUpdate()
                 }
             } catch (conflict: java.sql.SQLException) {
@@ -137,6 +147,79 @@ class AccountsStore(private val data: Db) {
                 it.executeUpdate()
             }
             return userId
+        }
+    }
+
+    // ---- Email confirmation ------------------------------------------------------
+    // The token is stored as a SHA-256 hash and is single-use; the raw value exists only
+    // in the emailed link. Creating a new token invalidates the account's old ones.
+
+    fun isEmailVerified(userId: Long): Boolean = data.use { connection ->
+        connection.prepareStatement("SELECT email_verified FROM users WHERE id = ?").use {
+            it.setLong(1, userId)
+            it.executeQuery().use { rows -> rows.next() && rows.getBoolean(1) }
+        }
+    }
+
+    fun markEmailVerified(userId: Long) {
+        data.use { connection ->
+            connection.prepareStatement("UPDATE users SET email_verified = ? WHERE id = ?").use {
+                it.setBoolean(1, true)
+                it.setLong(2, userId)
+                it.executeUpdate()
+            }
+        }
+    }
+
+    /** Returns the raw token for the email link; only its hash is stored. */
+    fun createEmailVerification(userId: Long, ttlMinutes: Long = 24L * 60): String {
+        val raw = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
+        val hash = Secrets.sha256Hex(raw)
+        data.transaction { connection ->
+            connection.prepareStatement("DELETE FROM email_verifications WHERE user_id = ?").use {
+                it.setLong(1, userId)
+                it.executeUpdate()
+            }
+            connection.prepareStatement(
+                "INSERT INTO email_verifications(token_hash, user_id, created_at, expires_at, used_at) VALUES (?, ?, ?, ?, NULL)",
+            ).use {
+                it.setString(1, hash)
+                it.setLong(2, userId)
+                it.setString(3, Secrets.now())
+                it.setString(4, Secrets.nowPlusMinutes(ttlMinutes))
+                it.executeUpdate()
+            }
+        }
+        return raw
+    }
+
+    fun redeemEmailVerification(raw: String): EmailVerificationResult {
+        if (raw.isBlank()) return EmailVerificationResult.Invalid
+        val hash = Secrets.sha256Hex(raw)
+        return data.transaction { connection ->
+            val row = connection.prepareStatement(
+                "SELECT user_id, expires_at, used_at FROM email_verifications WHERE token_hash = ?",
+            ).use {
+                it.setString(1, hash)
+                it.executeQuery().use { rows ->
+                    if (rows.next()) Triple(rows.getLong(1), rows.getString(2), rows.getString(3)) else null
+                }
+            } ?: return@transaction EmailVerificationResult.Invalid
+            val (userId, expiresAt, usedAt) = row
+            if (usedAt != null) return@transaction EmailVerificationResult.Invalid
+            if (expiresAt < Secrets.now()) return@transaction EmailVerificationResult.Expired
+            connection.prepareStatement("UPDATE email_verifications SET used_at = ? WHERE token_hash = ?").use {
+                it.setString(1, Secrets.now())
+                it.setString(2, hash)
+                it.executeUpdate()
+            }
+            connection.prepareStatement("UPDATE users SET email_verified = ? WHERE id = ?").use {
+                it.setBoolean(1, true)
+                it.setLong(2, userId)
+                it.executeUpdate()
+            }
+            EmailVerificationResult.Verified(userId)
         }
     }
 
@@ -479,7 +562,8 @@ class AccountsStore(private val data: Db) {
     fun adminUserRows(today: String): List<JSONObject> = data.use { connection ->
         connection.prepareStatement(
             "SELECT u.email, u.role, COALESCE(s.plan, 'default') AS plan, COALESCE(s.status, 'active') AS status, u.created_at, " +
-                "(SELECT COUNT(*) FROM usage_records ur WHERE ur.user_id = u.id AND substr(ur.at, 1, 10) = ?) AS steps_today " +
+                "(SELECT COUNT(*) FROM usage_records ur WHERE ur.user_id = u.id AND substr(ur.at, 1, 10) = ?) AS steps_today, " +
+                "u.email_verified AS verified " +
                 "FROM users u LEFT JOIN subscriptions s ON s.user_id = u.id ORDER BY u.id",
         ).use {
             it.setString(1, today)
@@ -493,7 +577,8 @@ class AccountsStore(private val data: Db) {
                             .put("tier", Plans.effective(rows.getString(3), tiersOn(connection), defaultTierOn(connection)).name)
                             .put("status", rows.getString(4))
                             .put("createdAt", rows.getString(5))
-                            .put("stepsToday", rows.getInt(6)),
+                            .put("stepsToday", rows.getInt(6))
+                            .put("emailVerified", rows.getBoolean(7)),
                     )
                 }
                 out
@@ -631,6 +716,9 @@ class AccountsStore(private val data: Db) {
             it.setLong(1, userId); it.executeUpdate()
         }
         connection.prepareStatement("DELETE FROM active_personas WHERE user_id = ?").use {
+            it.setLong(1, userId); it.executeUpdate()
+        }
+        connection.prepareStatement("DELETE FROM email_verifications WHERE user_id = ?").use {
             it.setLong(1, userId); it.executeUpdate()
         }
         connection.prepareStatement("DELETE FROM sessions WHERE user_id = ?").use {

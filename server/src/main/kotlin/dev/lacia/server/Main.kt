@@ -54,6 +54,15 @@ fun main(args: Array<String>) {
             }
             println(if (accounts.setTier(userId, tier)) "tier set to $tier" else "no subscription row")
         }
+        "delete-user" -> admin { accounts ->
+            val email = adminArg(command, args, 1)
+            val id = accounts.idByEmail(email) ?: run {
+                System.err.println("no such user: $email")
+                kotlin.system.exitProcess(1)
+                0L
+            }
+            println(if (accounts.deleteAccount(id)) "user deleted: $email" else "could not delete: $email")
+        }
         "set-role" -> admin { accounts ->
             val role = args.getOrNull(2)?.takeIf { it.isNotBlank() } ?: run {
                 System.err.println("set-role needs <email> <user|admin>")
@@ -73,7 +82,7 @@ fun main(args: Array<String>) {
             System.err.println(
                 "unknown command: $command — serve (default), add-user <email> [password], " +
                     "pair-code <email>, device-token <email> [name], revoke-device <token>, " +
-                    "set-subscription <email> <active|paused>, set-tier <email> <tier>, set-role <email> <user|admin>, list-users, list-devices <email>",
+                    "set-subscription <email> <active|paused>, set-tier <email> <tier>, set-role <email> <user|admin>, delete-user <email>, list-users, list-devices <email>",
             )
             kotlin.system.exitProcess(2)
         }
@@ -140,6 +149,20 @@ private fun serve() {
     // (generated, printed, and yours to back up).
     val vault: CredentialVault? = accountsDb?.let { db -> CredentialVault(db, VaultKeys.resolve()) }
 
+    val emailApiKey = System.getenv("LACIA_EMAIL_API_KEY")?.trim()
+        ?: System.getenv("LACIA_RESEND_API_KEY")?.trim().orEmpty()
+    val emailFrom = System.getenv("LACIA_EMAIL_FROM")?.trim().takeUnless { it.isNullOrBlank() }
+        ?: "Lacia <no-reply@lacia.canton.graphics>"
+    val publicBaseUrl = System.getenv("LACIA_PUBLIC_URL")?.trim().takeUnless { it.isNullOrBlank() }
+        ?: "https://lacia.canton.graphics"
+    val emailer: EmailSender? = emailApiKey.takeUnless { it.isNullOrBlank() }?.let {
+        println("email confirmation: enabled via Resend, from $emailFrom")
+        ResendEmailSender(apiKey = it, from = emailFrom, publicBaseUrl = publicBaseUrl)
+    }
+    if (emailer == null) {
+        println("email confirmation: disabled (set LACIA_EMAIL_API_KEY to require it)")
+    }
+
     DecideServer(
         port = port,
         token = token,
@@ -155,6 +178,8 @@ private fun serve() {
         defaultModelConfig = ModelConfig(baseUrl = baseUrl, apiKey = apiKey, model = model),
         bindAddress = bind,
         trustProxy = System.getenv("LACIA_TRUST_PROXY") == "true",
+        emailer = emailer,
+        publicBaseUrl = publicBaseUrl,
     ).start()
     println("decide v1 listening on $bind:$port" + if (episodesDir != null) ", episodes at $episodesDir" else ", episode logging off")
 }

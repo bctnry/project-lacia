@@ -224,10 +224,12 @@ applies on the next request with no restart.
 - The contract fixtures (`contract/agent-decide/v1/fixtures/*.json`) are both sides'
   shared test inputs — the server tests replay them against the real endpoint; the app
   client's tests should consume the same files.
-- **Live-instance facts (2026-12-04):** `https://lacia.canton.graphics` — Let's Encrypt
-  TLS with automatic renewal; the app listens on 127.0.0.1:8080 behind the nginx front;
-  the dashboard admin account is `operator@lacia.local` (credentials in a 0600 file on
-  the box, `~/lacia/etc/dashboard-credentials`).
+- **Live-instance facts (2026-12-07):** `https://lacia.canton.graphics` — Let's Encrypt
+  TLS with automatic renewal; nginx serves the public site at `/` and proxies `/v1/`,
+  `/confirm`, `/console`, `/admin`, and `/health` to the app on 127.0.0.1:8080. The
+  dashboard admin account is `operator@lacia.local` (credentials in a 0600 file on the
+  box, `~/lacia/etc/dashboard-credentials`). Email confirmation is **enabled** via
+  Resend (`LACIA_EMAIL_API_KEY`, from `Lacia <no-reply@lacia.canton.graphics>`).
 - Sign-up is **closed** on the live instance — the admin panel's switch reopens it
   without a restart. Tiers shipped `free/standard/pro/bench` with `free` as the starting
   tier (`402 quota` once a day's 200 steps are used).
@@ -245,6 +247,55 @@ applies on the next request with no restart.
   From the live vault instead of the env: dashboard → **Language model** → base URL +
   model + key → **Test** → Save; the gateway and the decide path pick it up on the next
   call (the panel's **Test** performs one real tiny completion before anything saves).
+
+## 7a. Account creation and email confirmation
+
+When the deployment has an email sender configured (`LACIA_EMAIL_API_KEY`), an account
+exists in two states: created-but-unconfirmed and confirmed.
+
+```
+POST /v1/dashboard/signup   { "email": "you@example.com", "password": "…" }
+200 → { "email": "you@example.com", "verificationRequired": true }   ← no session cookie
+```
+
+A confirmation email is sent with a single-use link valid for 24 hours:
+
+```
+https://lacia.canton.graphics/confirm?token=<raw token>
+```
+
+The `/confirm` page posts the token to the API and, on success, signs the browser in:
+
+```
+POST /v1/dashboard/confirm-email   { "token": "<raw token>" }
+200 → { "verified": true, "email": "you@example.com" }   + lacia_session cookie
+400 → invalidToken   (unknown, already used)
+400 → expiredToken   (older than 24 hours)
+```
+
+Until confirmation, `POST /v1/dashboard/login` answers `403 emailUnverified`; the
+password is correct but no session is issued. The device cannot pair before that, because
+pairing codes come from an account session.
+
+Re-sending:
+
+```
+POST /v1/dashboard/resend-confirmation   { "email": "you@example.com" }
+200 → { "sent": true }
+```
+
+The answer is identical for unknown, already-verified, and unverified addresses — no
+account oracle. Resending replaces the previous link (old tokens stop working). Requests
+are rate-limited per caller address. A provider failure during signup is
+`502 emailFailed` and the account is deleted, so there is no unconfirmable half-account.
+
+On a deployment **without** `LACIA_EMAIL_API_KEY`, signup behaves as it did before:
+`200` with a session, no confirmation. The live deployment has it enabled, so the app's
+CREATE ACCOUNT path stops at "check your email" and resumes at sign-in after the link is
+opened. The admin console shows a **verified** column per account.
+
+The `/confirm` page and the API both live on the app; nginx proxies `/confirm` to it
+alongside `/v1/`, `/console`, `/admin`, and `/health`.
 
 ## 8. Settings and personas sync (paired devices)
 

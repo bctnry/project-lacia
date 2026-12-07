@@ -128,7 +128,7 @@ class Db private constructor(
     // Anything after that arrives here as a numbered migration, applied once and stamped
     // in schema_meta, with a dialect split where the SQL differs.
 
-    private val LATEST_SCHEMA_VERSION = 7
+    private val LATEST_SCHEMA_VERSION = 8
 
     private fun migrate() {
         val version = use { connection ->
@@ -151,6 +151,7 @@ class Db private constructor(
             if (version < 5) applyMigration5(connection)
             if (version < 6) applyMigration6(connection)
             if (version < 7) applyMigration7(connection)
+            if (version < 8) applyMigration8(connection)
         }
         use { connection ->
             connection.createStatement().use { it.execute("DELETE FROM schema_meta"); it.execute("INSERT INTO schema_meta VALUES ($LATEST_SCHEMA_VERSION)") }
@@ -162,6 +163,43 @@ class Db private constructor(
      * Name is unique per account (the app keys its active selection by it), prompt is free
      * text, timestamps are house-style ISO-8601 text.
      */
+    /**
+     * v8: email confirmation. Existing accounts are stamped verified — they predate the
+     * requirement and locking the operator out of their own deployment would be a
+     * self-inflicted outage. The verification token is stored hashed and single-use;
+     * the raw value exists only in the email link.
+     */
+    private fun applyMigration8(connection: Connection) {
+        when (dialect) {
+            DbDialect.SQLITE -> {
+                connection.createStatement().use { statement ->
+                    statement.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1")
+                    statement.execute(
+                        "CREATE TABLE IF NOT EXISTS email_verifications (" +
+                            "token_hash TEXT PRIMARY KEY, " +
+                            "user_id INTEGER NOT NULL REFERENCES users(id), " +
+                            "created_at TEXT NOT NULL, " +
+                            "expires_at TEXT NOT NULL, " +
+                            "used_at TEXT)"
+                    )
+                }
+            }
+            DbDialect.POSTGRES -> {
+                connection.createStatement().use { statement ->
+                    statement.execute("ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT TRUE")
+                    statement.execute(
+                        "CREATE TABLE IF NOT EXISTS email_verifications (" +
+                            "token_hash TEXT PRIMARY KEY, " +
+                            "user_id BIGINT NOT NULL REFERENCES users(id), " +
+                            "created_at TEXT NOT NULL, " +
+                            "expires_at TEXT NOT NULL, " +
+                            "used_at TEXT)"
+                    )
+                }
+            }
+        }
+    }
+
     /**
      * v7: the account's active persona, by name. Separate from settings_meta because the
      * selection is not part of the settings map: it changes when the user switches persona,

@@ -823,6 +823,102 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `signup needs a confirmed email before login`() {
+        val emailer = CapturingEmailer()
+        val server = startDecideServer(emailer = emailer)
+        val port = server.address.port
+        val email = "confirm-me@example.com"
+
+        val signup = TestHttp.post(
+            port, "/v1/dashboard/signup",
+            JSONObject().put("email", email).put("password", "a-long-password").toString(),
+        )
+        assertEquals(200, signup.statusCode())
+        assertTrue(JSONObject(signup.body()).getBoolean("verificationRequired"))
+        assertTrue("signup must not hand out a session before confirmation", signup.headers().allValues("set-cookie").isEmpty())
+        assertEquals(1, emailer.messages.size)
+        assertEquals(email, emailer.messages[0].first)
+
+        val blocked = TestHttp.post(
+            port, "/v1/dashboard/login",
+            JSONObject().put("email", email).put("password", "a-long-password").toString(),
+        )
+        assertEquals(403, blocked.statusCode())
+        assertEquals("emailUnverified", TestHttp.errorClass(blocked))
+
+        val confirmed = TestHttp.post(
+            port, "/v1/dashboard/confirm-email",
+            JSONObject().put("token", emailer.lastToken()).toString(),
+        )
+        assertEquals(200, confirmed.statusCode())
+        assertTrue(confirmed.headers().allValues("set-cookie").any { it.startsWith("lacia_session=") })
+
+        assertEquals(200, TestHttp.post(
+            port, "/v1/dashboard/login",
+            JSONObject().put("email", email).put("password", "a-long-password").toString(),
+        ).statusCode())
+
+        // Single use: the same link cannot confirm twice.
+        assertEquals(400, TestHttp.post(
+            port, "/v1/dashboard/confirm-email",
+            JSONObject().put("token", emailer.lastToken()).toString(),
+        ).statusCode())
+    }
+
+    @Test
+    fun `resending replaces the previous link, and a failed send leaves no account`() {
+        val emailer = CapturingEmailer()
+        val server = startDecideServer(emailer = emailer)
+        val port = server.address.port
+        val email = "resend-me@example.com"
+        assertEquals(200, TestHttp.post(
+            port, "/v1/dashboard/signup",
+            JSONObject().put("email", email).put("password", "a-long-password").toString(),
+        ).statusCode())
+        val firstToken = emailer.lastToken()
+
+        assertEquals(200, TestHttp.post(
+            port, "/v1/dashboard/resend-confirmation",
+            JSONObject().put("email", email).toString(),
+        ).statusCode())
+        val secondToken = emailer.lastToken()
+        assertTrue("a resend must issue a newer token", firstToken != secondToken)
+        assertEquals(400, TestHttp.post(
+            port, "/v1/dashboard/confirm-email",
+            JSONObject().put("token", firstToken).toString(),
+        ).statusCode())
+        assertEquals(200, TestHttp.post(
+            port, "/v1/dashboard/confirm-email",
+            JSONObject().put("token", secondToken).toString(),
+        ).statusCode())
+
+        // A provider failure rolls the half-created account back.
+        emailer.failure = "provider down"
+        val failing = "no-account@example.com"
+        val failed = TestHttp.post(
+            port, "/v1/dashboard/signup",
+            JSONObject().put("email", failing).put("password", "a-long-password").toString(),
+        )
+        assertEquals(502, failed.statusCode())
+        assertEquals("emailFailed", TestHttp.errorClass(failed))
+        assertNull(accounts.idByEmail(failing))
+    }
+
+    @Test
+    fun `an expired confirmation link is refused`() {
+        val email = "expired@example.com"
+        val userId = accounts.createUser(email, "a-long-password", "E", emailVerified = false)
+        val token = accounts.createEmailVerification(userId, ttlMinutes = -1)
+        val server = startDecideServer(emailer = CapturingEmailer())
+        val response = TestHttp.post(
+            server.address.port, "/v1/dashboard/confirm-email",
+            JSONObject().put("token", token).toString(),
+        )
+        assertEquals(400, response.statusCode())
+        assertEquals("expiredToken", TestHttp.errorClass(response))
+    }
+
+    @Test
     fun `the gateway routes a paired device's completions through its own credentials`() {
         val userId = accounts.createUser("gateway@example.com", "a-long-password", "G")
         val vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES"))
@@ -939,6 +1035,19 @@ class AccountFlowTest {
     private fun loggerProbe(): java.nio.file.Path =
         tmp.root.toPath()
 
+    private class CapturingEmailer : EmailSender {
+        val messages = ArrayList<Pair<String, String>>()
+        var failure: String? = null
+
+        override fun sendConfirmation(to: String, token: String, expiresHours: Long): Result<Unit> {
+            failure?.let { return Result.failure(IllegalStateException(it)) }
+            messages += to to token
+            return Result.success(Unit)
+        }
+
+        fun lastToken(): String = messages.last().second
+    }
+
     private class StubModelClient(private val reply: String) : ModelClient {
         override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply =
             ModelReply(content = reply, promptTokens = 11, completionTokens = 7)
@@ -952,6 +1061,7 @@ class AccountFlowTest {
         defaultModelConfig: ModelConfig? = null,
         settingsStore: SettingsStore? = null,
         personasStore: PersonasStore? = null,
+        emailer: EmailSender? = null,
     ): com.sun.net.httpserver.HttpServer =
         DecideServer(
             port = 0,
@@ -962,6 +1072,7 @@ class AccountFlowTest {
             accounts = if (withAccounts) accounts else null,
             settings = settingsStore,
             personas = personasStore,
+            emailer = emailer,
             signupsOpen = signupsOpen,
             vault = vault,
             defaultModelConfig = defaultModelConfig,

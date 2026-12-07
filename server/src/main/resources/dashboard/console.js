@@ -365,6 +365,8 @@ $("back-to-login").addEventListener("click", (e) => {
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("login-error").textContent = "";
+  $("login-error").className = "notice error";
+  $("resend-confirmation").hidden = true;
   try {
     await api("/login", {
       method: "POST",
@@ -373,7 +375,28 @@ $("login-form").addEventListener("submit", async (event) => {
     });
     loadConsole();
   } catch (error) {
-    $("login-error").textContent = error.message === "auth" ? "wrong email or password" : "error: " + error.message;
+    if (error.message === "auth") {
+      $("login-error").textContent = "wrong email or password";
+    } else if (error.message === "emailUnverified") {
+      $("login-error").textContent = "Confirm your email address first. Check your inbox for the link.";
+      $("resend-confirmation").hidden = false;
+    } else {
+      $("login-error").textContent = "error: " + error.message;
+    }
+  }
+});
+
+$("resend-confirmation").addEventListener("click", async () => {
+  const email = $("login-email").value.trim();
+  if (!email) {
+    $("login-error").textContent = "Enter the account email first.";
+    return;
+  }
+  try {
+    await api("/resend-confirmation", { method: "POST", body: { email }, quiet: true });
+    toast("If that address has an unverified account, a new link is on its way.");
+  } catch (error) {
+    toast("could not request a new link: " + error.message, true);
   }
 });
 
@@ -381,14 +404,27 @@ $("register-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("register-error").textContent = "";
   try {
-    await api("/signup", {
+    const result = await api("/signup", {
       method: "POST",
       body: { email: $("register-email").value, password: $("register-password").value },
       quiet: true,
     });
+    if (result.verificationRequired) {
+      // The account exists but has no session until the emailed link is opened.
+      $("login-email").value = result.email;
+      showSignedOut();
+      $("login-error").className = "notice ok";
+      $("login-error").textContent = "Check your email to confirm the account, then sign in.";
+      $("resend-confirmation").hidden = false;
+      return;
+    }
     loadConsole();
   } catch (error) {
-    const messages = { emailTaken: "that email is already registered", signupClosed: "sign-up is closed on this server" };
+    const messages = {
+      emailTaken: "that email is already registered",
+      signupClosed: "sign-up is closed on this server",
+      emailFailed: "the account could not be created because the confirmation email failed; try again",
+    };
     $("register-error").textContent = messages[error.message] || "error: " + error.message;
   }
 });

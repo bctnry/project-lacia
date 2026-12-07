@@ -124,6 +124,12 @@ function paintRows(data) {
     email.className = "mono";
     email.textContent = u.email;
 
+    const verified = document.createElement("td");
+    const verifiedBadge = document.createElement("span");
+    verifiedBadge.className = "badge " + (u.emailVerified ? "ok" : "paused");
+    verifiedBadge.textContent = u.emailVerified ? "yes" : "no";
+    verified.append(verifiedBadge);
+
     const tierCell = document.createElement("td");
     const tierSelect = document.createElement("select");
     data.tiers.forEach((t) => {
@@ -181,7 +187,7 @@ function paintRows(data) {
     }));
     actions.append(toggle);
 
-    row.append(email, tierCell, status, role, steps, actions);
+    row.append(email, verified, tierCell, status, role, steps, actions);
     body.append(row);
   });
 }

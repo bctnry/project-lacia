@@ -259,9 +259,35 @@ class HostedServer(
         )
     }
 
-    /** POST /v1/dashboard/signup {email, password} — 200 also logs the new account in. */
-    fun signup(email: String, password: String): AccountSession =
-        sessionOf("/v1/dashboard/signup", email, password)
+    /**
+     * POST /v1/dashboard/signup {email, password}. When the deployment requires email
+     * confirmation the 200 carries no session; that is surfaced as
+     * `emailVerificationRequired` so the caller can tell the user to check their inbox.
+     */
+    fun signup(email: String, password: String): AccountSession {
+        val payload = JSONObject().put("email", email.trim()).put("password", password)
+        val reply = exchange("/v1/dashboard/signup", "POST", payload.toString(), cookie = null)
+        val json = requireOk(reply)
+        if (json.optBoolean("verificationRequired", false)) {
+            throw HostedServerException(reply.status, "emailVerificationRequired", reply.body.take(400))
+        }
+        val cookie = sessionCookieOf(reply.setCookie) ?: throw HostedServerException(
+            reply.status, "invalidRequest", "/v1/dashboard/signup answered 200 without a session cookie",
+        )
+        return AccountSession(email = json.optString("email", email.trim()), sessionCookie = cookie)
+    }
+
+    /** Ask the server to re-send the confirmation link; the answer reveals no account state. */
+    fun resendConfirmation(email: String) {
+        requireOk(
+            exchange(
+                "/v1/dashboard/resend-confirmation",
+                "POST",
+                JSONObject().put("email", email.trim()).toString(),
+                cookie = null,
+            ),
+        )
+    }
 
     /** POST /v1/dashboard/login {email, password} — an existing account's sign-in form. */
     fun login(email: String, password: String): AccountSession =

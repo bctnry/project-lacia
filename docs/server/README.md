@@ -136,6 +136,9 @@ What an operator can change from the browser, and what belongs to the deployment
 | `LACIA_TRUST_PROXY` | env file | restart |
 | `LACIA_SERVER_TOKEN` / `LACIA_SERVER_TOKEN_FILE` | env file | restart |
 | `LACIA_VAULT_KEY` | env file (else the 0600 key file) | restart; changing it makes stored keys unreadable |
+| `LACIA_EMAIL_API_KEY` | env file | restart; enables the email-confirmation gate (unset = signup auto-confirms) |
+| `LACIA_EMAIL_FROM` | env file | restart; default `Lacia <no-reply@lacia.canton.graphics>` |
+| `LACIA_PUBLIC_URL` | env file | restart; base for the confirmation link, default `https://lacia.canton.graphics` |
 
 The read-only half of that table is displayed in the admin console's Server tab, so the
 live deployment's effective values are visible without shell access. The env model is
@@ -198,7 +201,7 @@ the server worktree's build, not anything from `main`.
 | Dashboard credentials | `~/lacia/etc/dashboard-credentials` (0600) |
 | JVM | extracted OpenJDK 27 JRE at `~/lacia/runtime/usr/local/openjdk27-jre-headless` |
 | Start script | `~/lacia/run.sh` — sources the env file and execs the JVM |
-| Proxy | nginx on 443, Let's Encrypt: static site at `/`, `/v1/`, `/console`, `/admin`, `/health` proxied to `127.0.0.1:8080` |
+| Proxy | nginx on 443, Let's Encrypt: static site at `/`, `/v1/`, `/confirm`, `/console`, `/admin`, `/health` proxied to `127.0.0.1:8080` |
 | Public site | `/usr/local/www/lacia` (from the repository's `site/`) |
 
 The process is started with `nohup ~/lacia/run.sh &` and there is **no supervisor entry**:
