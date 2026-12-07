@@ -23,6 +23,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -235,6 +236,9 @@ class OnboardingActivity : ComponentActivity() {
         }?.start()
 
         target.visibility = View.VISIBLE
+        // A step shown from the cache must get the current insets re-dispatched: its earlier
+        // ime pads belong to the moment it was last on screen.
+        ViewCompat.requestApplyInsets(target)
         target.alpha = 0f
         target.translationY = 48f
         target.animate().alpha(1f).translationY(0f).setDuration(220).start()
@@ -246,6 +250,9 @@ class OnboardingActivity : ComponentActivity() {
         screens[target]?.let { return it }
         val view = layoutInflater.inflate(LAYOUTS.getValue(target), container, false)
         container.addView(view)
+        // A step built while the keyboard (or a bar inset) is live missed every dispatch: ask
+        // for the current insets to flow through the step's subtree right now.
+        ViewCompat.requestApplyInsets(view)
         screens[target] = view
         when (target) {
             Step.LANGUAGE -> bindLanguage(view)

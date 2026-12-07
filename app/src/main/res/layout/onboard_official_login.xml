@@ -6,184 +6,194 @@
     The sketch's GMail button has no server-side counterpart and is dropped with the real
     flow in its place.
 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The step is a ScrollView rather than a bare LinearLayout: DisplayInsets pads the
+     scroller's content under the ime and the 350 ms focus correction moves it; fillViewport
+     stretches short steps (weighted spacers included) as the bare root did. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="24dp">
+    android:fillViewport="true">
 
-    <TextView
-        android:id="@+id/onb_official_back"
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:layout_marginTop="16dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/onb_cd_back"
-        android:drawablePadding="8dp"
-        android:drawableStart="@drawable/onb_ic_back"
-        android:gravity="center_vertical"
-        android:text="@string/onb_return"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="20sp" />
-
-    <TextView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="40dp"
-        android:text="@string/onb_provider_title"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:orientation="vertical"
+        android:paddingTop="24dp"
+        android:paddingHorizontal="24dp">
 
-    <RadioButton
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:buttonTint="@color/onb_primary"
-        android:checked="true"
-        android:clickable="false"
-        android:enabled="false"
-        android:minHeight="48dp"
-        android:text="@string/onb_provider_official"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="18sp" />
+        <TextView
+            android:id="@+id/onb_official_back"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/onb_cd_back"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/onb_ic_back"
+            android:gravity="center_vertical"
+            android:text="@string/onb_return"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="20sp" />
 
-    <!-- The official deployment's address; a constant of SERVER_API_DOC.md, not a translation. -->
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="https://lacia.canton.graphics"
-        android:textColor="@color/onb_text_secondary"
-        android:textSize="15sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="40dp"
+            android:text="@string/onb_provider_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="28dp"
-        android:labelFor="@id/onb_pair_code"
-        android:text="@string/onb_pairing_code"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="18sp" />
+        <RadioButton
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:buttonTint="@color/onb_primary"
+            android:checked="true"
+            android:clickable="false"
+            android:enabled="false"
+            android:minHeight="48dp"
+            android:text="@string/onb_provider_official"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
 
-    <EditText
-        android:id="@+id/onb_pair_code"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/onb_field"
-        android:digits="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        android:importantForAutofill="no"
-        android:inputType="textCapCharacters"
-        android:maxLength="8"
-        android:minHeight="48dp"
-        android:paddingHorizontal="12dp"
-        android:textColor="@color/onb_text_primary" />
+        <!-- The official deployment's address; a constant of SERVER_API_DOC.md, not a translation. -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="https://lacia.canton.graphics"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="15sp" />
 
-    <Button
-        android:id="@+id/onb_pair_with_code"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="16dp"
-        android:background="@drawable/onb_button"
-        android:enabled="false"
-        android:text="@string/onb_pair_with_code"
-        android:textColor="@color/onb_on_primary"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:labelFor="@id/onb_pair_code"
+            android:text="@string/onb_pairing_code"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="28dp"
-        android:labelFor="@id/onb_official_email"
-        android:text="@string/onb_email"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="18sp" />
+        <EditText
+            android:id="@+id/onb_pair_code"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/onb_field"
+            android:digits="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            android:importantForAutofill="no"
+            android:inputType="textCapCharacters"
+            android:maxLength="8"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/onb_text_primary" />
 
-    <EditText
-        android:id="@+id/onb_official_email"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:autofillHints="emailAddress"
-        android:background="@drawable/onb_field"
-        android:hint="you@example.com"
-        android:inputType="textEmailAddress"
-        android:minHeight="48dp"
-        android:paddingHorizontal="12dp"
-        android:textColor="@color/onb_text_primary"
-        android:textColorHint="@color/onb_text_secondary" />
+        <Button
+            android:id="@+id/onb_pair_with_code"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/onb_button"
+            android:enabled="false"
+            android:text="@string/onb_pair_with_code"
+            android:textColor="@color/onb_on_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:labelFor="@id/onb_official_password"
-        android:text="@string/onb_password"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="18sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:labelFor="@id/onb_official_email"
+            android:text="@string/onb_email"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
 
-    <EditText
-        android:id="@+id/onb_official_password"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/onb_field"
-        android:importantForAutofill="no"
-        android:inputType="textPassword"
-        android:minHeight="48dp"
-        android:paddingHorizontal="12dp"
-        android:textColor="@color/onb_text_primary" />
+        <EditText
+            android:id="@+id/onb_official_email"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:autofillHints="emailAddress"
+            android:background="@drawable/onb_field"
+            android:hint="you@example.com"
+            android:inputType="textEmailAddress"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/onb_text_primary"
+            android:textColorHint="@color/onb_text_secondary" />
 
-    <TextView
-        android:id="@+id/onb_official_signup_note"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:text="@string/onb_signup_closed_note"
-        android:textColor="@color/onb_text_secondary"
-        android:textSize="14sp"
-        android:visibility="gone" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:labelFor="@id/onb_official_password"
+            android:text="@string/onb_password"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
 
-    <TextView
-        android:id="@+id/onb_official_error"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:gravity="center"
-        android:textColor="@color/onb_error"
-        android:textSize="15sp"
-        android:visibility="gone" />
+        <EditText
+            android:id="@+id/onb_official_password"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/onb_field"
+            android:importantForAutofill="no"
+            android:inputType="textPassword"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/onb_text_primary" />
 
-    <ProgressBar
-        android:id="@+id/onb_official_wait"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="16dp"
-        android:visibility="gone" />
+        <TextView
+            android:id="@+id/onb_official_signup_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/onb_signup_closed_note"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="14sp"
+            android:visibility="gone" />
 
-    <Button
-        android:id="@+id/onb_official_login"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="24dp"
-        android:background="@drawable/onb_button"
-        android:enabled="false"
-        android:text="@string/onb_login"
-        android:textColor="@color/onb_on_primary"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+        <TextView
+            android:id="@+id/onb_official_error"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:textColor="@color/onb_error"
+            android:textSize="15sp"
+            android:visibility="gone" />
 
-    <Button
-        android:id="@+id/onb_official_create"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="12dp"
-        android:background="@drawable/onb_button"
-        android:enabled="false"
-        android:text="@string/onb_create_account"
-        android:textColor="@color/onb_on_primary"
-        android:textSize="16sp"
-        android:textStyle="bold" />
-</LinearLayout>
+        <ProgressBar
+            android:id="@+id/onb_official_wait"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="16dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/onb_official_login"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="24dp"
+            android:background="@drawable/onb_button"
+            android:enabled="false"
+            android:text="@string/onb_login"
+            android:textColor="@color/onb_on_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/onb_official_create"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/onb_button"
+            android:enabled="false"
+            android:text="@string/onb_create_account"
+            android:textColor="@color/onb_on_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</ScrollView>

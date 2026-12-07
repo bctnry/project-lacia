@@ -1,81 +1,91 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- PROTOTYPE.svg page 10 (setup 2-1a): typing a custom wake phrase. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The step is a ScrollView rather than a bare LinearLayout: DisplayInsets pads the
+     scroller's content under the ime and the 350 ms focus correction moves it; fillViewport
+     stretches short steps (weighted spacers included) as the bare root did. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="24dp">
+    android:fillViewport="true">
 
-    <TextView
-        android:id="@+id/onb_wakecustom_back"
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:layout_marginTop="16dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/onb_cd_back"
-        android:drawablePadding="8dp"
-        android:drawableStart="@drawable/onb_ic_back"
-        android:gravity="center_vertical"
-        android:text="@string/onb_return"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="20sp" />
-
-    <TextView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="72dp"
-        android:text="@string/onb_wake_title"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:orientation="vertical"
+        android:paddingTop="24dp"
+        android:paddingHorizontal="24dp">
 
-    <RadioButton
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="28dp"
-        android:buttonTint="@color/onb_primary"
-        android:checked="true"
-        android:clickable="false"
-        android:enabled="false"
-        android:minHeight="48dp"
-        android:text="@string/onb_wake_custom"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="18sp" />
+        <TextView
+            android:id="@+id/onb_wakecustom_back"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/onb_cd_back"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/onb_ic_back"
+            android:gravity="center_vertical"
+            android:text="@string/onb_return"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="20sp" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="40dp"
-        android:labelFor="@id/onb_wakecustom_phrase"
-        android:text="@string/onb_wake_phrase"
-        android:textColor="@color/onb_text_primary"
-        android:textSize="18sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="72dp"
+            android:text="@string/onb_wake_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
 
-    <EditText
-        android:id="@+id/onb_wakecustom_phrase"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/onb_field"
-        android:importantForAutofill="no"
-        android:inputType="text"
-        android:minHeight="48dp"
-        android:paddingHorizontal="12dp"
-        android:textColor="@color/onb_text_primary" />
+        <RadioButton
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:buttonTint="@color/onb_primary"
+            android:checked="true"
+            android:clickable="false"
+            android:enabled="false"
+            android:minHeight="48dp"
+            android:text="@string/onb_wake_custom"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="40dp"
+            android:labelFor="@id/onb_wakecustom_phrase"
+            android:text="@string/onb_wake_phrase"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="18sp" />
 
-    <Button
-        android:id="@+id/onb_wakecustom_confirm"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:background="@drawable/onb_button"
-        android:enabled="false"
-        android:text="@string/onb_confirm"
-        android:textColor="@color/onb_on_primary"
-        android:textSize="16sp"
-        android:textStyle="bold" />
-</LinearLayout>
+        <EditText
+            android:id="@+id/onb_wakecustom_phrase"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/onb_field"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:textColor="@color/onb_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <Button
+            android:id="@+id/onb_wakecustom_confirm"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:background="@drawable/onb_button"
+            android:enabled="false"
+            android:text="@string/onb_confirm"
+            android:textColor="@color/onb_on_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</ScrollView>
