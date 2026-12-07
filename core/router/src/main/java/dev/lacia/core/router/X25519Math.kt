@@ -8,7 +8,7 @@ import java.util.Base64
  * X25519 (RFC 7748) in pure Kotlin over BigInteger.
  *
  * Why not the JCA's "XDH": the platform JCE grew XDH only in recent Android releases, and this
- * client must run from API 27. The math here is one Montgomery ladder — a handful of modular
+ * client runs on API 30 and newer. The math here is one Montgomery ladder — a handful of modular
  * operations per bit over a 255-bit field — and every user of this class only ever handles
  * single-use ephemeral scalars or uploads a public key, so the constant-time ambitions of a
  * production field implementation are not load-bearing here: a timing observer learns at most

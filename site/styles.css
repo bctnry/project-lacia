@@ -42,10 +42,10 @@
 }
 
 :root {
-  --paper: #f6efdc;
-  --ink: #191311;
-  --muted-paper: #4c4437;
-  --muted-ink: #d6c8b2;
+  --paper: #ffffff;
+  --ink: #111111;
+  --muted-paper: #222222;
+  --muted-ink: #eeeeee;
   --signal: #ff4f2e;
   --signal-deep: #9a2206;
   --signal-light: #ff9d78;
@@ -54,8 +54,8 @@
   --teal: #0da58c;
   --teal-deep: #0b7a67;
   --pink: #ffd7e0;
-  --rule-paper: rgba(25, 19, 17, 0.5);
-  --rule-ink: rgba(246, 239, 220, 0.38);
+  --rule-paper: rgba(0, 0, 0, 0.5);
+  --rule-ink: rgba(255, 255, 255, 0.38);
 
   --bg: var(--paper);
   --fg: var(--ink);

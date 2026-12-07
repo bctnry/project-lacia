@@ -41,9 +41,10 @@ confirmation and a web console.
 
 ## Quick start
 
-Requirements: Android Studio with its bundled JDK, a physical arm64 device on Android 8.1 (API 27)
-or newer — Android 11 or newer for screenshots — and roughly 400 MB of free space for the packaged
-model.
+Requirements: Android Studio with its bundled JDK, a physical arm64 device on **Android 11
+(API 30) or newer**, and roughly 400 MB of free space for the packaged model. The floor is API 30
+because screen control's screenshots are an API 30 feature; the app does not claim full support on
+older releases.
 
 **1. Fetch the models.** The speech model and the Mandarin voice are needed for the normal
 experience; the rest are optional:

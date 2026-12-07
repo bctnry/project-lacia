@@ -29,7 +29,7 @@ android {
         applicationId = "dev.lacia.app"
         // API 31 because that is where the assistant role, foreground-service microphone type
         // and the current session APIs settle together.
-        minSdk = 27
+        minSdk = 30
         targetSdk = 35
         versionCode = 1
         versionName = "0.2.0"
