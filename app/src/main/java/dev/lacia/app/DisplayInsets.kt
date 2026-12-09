@@ -8,7 +8,6 @@ import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 
 /**
  * Edge-to-edge with inset-aware padding for a screen's root view.
@@ -32,12 +31,33 @@ import androidx.core.view.updatePadding
  *
  * The listener consumes the insets at the root so children handle none of them. On a window
  * that is not edge-to-edge the dispatched insets are zero and all of this is a no-op.
+ *
+ * Insets are ADDED to the padding the layout declares, never substituted for it: the roots
+ * of the settings screens carry horizontal design padding, and a screen that pads its own
+ * root (the recordings page) would otherwise get its sides flattened to the (zero) side
+ * insets. The declared padding is captured once, before the first dispatch, so repeated
+ * dispatches (rotation, keyboard show/hide) cannot compound the sums.
  */
 object DisplayInsets {
+
+    /** Padding a view was laid out with; insets ride on top of this. */
+    private class Edges(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        companion object {
+            fun of(view: View) = Edges(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
+
+            fun applyTo(view: View, base: Edges, left: Int = 0, top: Int = 0, right: Int = 0, bottom: Int = 0) {
+                view.setPadding(base.left + left, base.top + top, base.right + right, base.bottom + bottom)
+            }
+        }
+    }
 
     fun applyToRoot(activity: Activity, root: View) {
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
         scrollFocusedFieldIntoView(root)
+        val rootBase = Edges.of(root)
+        // The scroller is swapped at runtime in the onboarding shell, so its base padding
+        // is captured on first sight rather than up front.
+        val childBases = HashMap<View, Edges>()
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or
@@ -52,40 +72,43 @@ object DisplayInsets {
             val scroller = (v as? ScrollView)
                 ?: (v as? ViewGroup)?.takeIf { it.childCount == 1 }?.getChildAt(0) as? ScrollView
             val scrollChild = scroller?.getChildAt(0)
+            // A step view may be replaced at runtime; capture each one's design padding
+            // the first time it shows up.
+            fun baseOf(child: View) = childBases.getOrPut(child) { Edges.of(child) }
             when {
-                // Not a scrolling screen (the home shell): everything, ime included, pads here.
-                scroller == null -> v.updatePadding(
-                    top = bars.top,
-                    bottom = bars.bottom,
-                    left = bars.left,
-                    right = bars.right,
+                // Not a scrolling screen (the home shell, the recordings page): everything,
+                // ime included, pads here, on top of whatever the layout already declares.
+                scroller == null -> Edges.applyTo(
+                    v, rootBase,
+                    left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom,
                 )
 
                 // A settings screen: the scroller is the root. Bars/cutout pad the viewport;
                 // the keyboard pads the CONTENT, extending the scroll range instead of hiding
                 // a scroll position.
                 scroller === v -> {
-                    v.updatePadding(
-                        top = barOnly.top,
-                        left = barOnly.left,
-                        right = barOnly.right,
+                    Edges.applyTo(
+                        v, rootBase,
+                        top = barOnly.top, left = barOnly.left, right = barOnly.right,
                     )
-                    scrollChild?.updatePadding(bottom = bars.bottom)
+                    scrollChild?.let { Edges.applyTo(it, baseOf(it), bottom = bars.bottom) }
                 }
 
                 // The onboarding shell: the step view is the scroller. Bars pad the container;
                 // the keyboard pads the step's content by the ime alone (the container already
                 // carries the gesture-bar pad, so the delta avoids double-spacing).
                 else -> {
-                    v.updatePadding(
-                        top = barOnly.top,
-                        bottom = barOnly.bottom,
-                        left = barOnly.left,
-                        right = barOnly.right,
+                    Edges.applyTo(
+                        v, rootBase,
+                        top = barOnly.top, bottom = barOnly.bottom,
+                        left = barOnly.left, right = barOnly.right,
                     )
-                    scrollChild?.updatePadding(
-                        bottom = (bars.bottom - barOnly.bottom).coerceAtLeast(0),
-                    )
+                    scrollChild?.let { child ->
+                        Edges.applyTo(
+                            child, baseOf(child),
+                            bottom = (bars.bottom - barOnly.bottom).coerceAtLeast(0),
+                        )
+                    }
                 }
             }
             if (imeBottom > 0 && scroller != null) {

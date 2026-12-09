@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Microphone calibration (contract v3). Two steps on the same white page:
+    set a comfortable listening volume with the device's own chime, then speak
+    at the distance the device is actually worn while adjusting its input gain
+    and listening to the result. Nothing here is a wizard: the user stays on
+    step two for as many record/listen cycles as it takes.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/calibration_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/onb_background"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingBottom="32dp">
+
+        <TextView
+            android:id="@+id/calibration_back"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/onb_cd_back"
+            android:drawablePadding="8dp"
+            android:drawableStart="@drawable/onb_ic_back"
+            android:gravity="center_vertical"
+            android:text="@string/calibration_title"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="20sp" />
+
+        <TextView
+            android:id="@+id/calibration_device"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+
+        <!-- Step 1: a comfortable playback volume. -->
+        <LinearLayout
+            android:id="@+id/calibration_step_volume"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:text="@string/calibration_volume_heading"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/calibration_volume_body"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/calibration_tone"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="20dp"
+                android:background="@drawable/onb_button_outline"
+                android:text="@string/calibration_play_tone"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/calibration_next"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/onb_button"
+                android:text="@string/calibration_next"
+                android:textColor="@color/onb_on_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Step 2: speak, listen, adjust, repeat. -->
+        <LinearLayout
+            android:id="@+id/calibration_step_capture"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:text="@string/calibration_speak_heading"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/calibration_speak_body"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/calibration_record"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="20dp"
+                android:background="@drawable/onb_button"
+                android:text="@string/calibration_record"
+                android:textColor="@color/onb_on_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/calibration_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/calibration_gain_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <SeekBar
+                android:id="@+id/calibration_gain_slider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/calibration_gain_hint"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/calibration_play"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/onb_button_outline"
+                android:enabled="false"
+                android:text="@string/calibration_play_back"
+                android:textColor="@color/onb_text_primary"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/calibration_finish"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/onb_button"
+                android:text="@string/calibration_done"
+                android:textColor="@color/onb_on_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/calibration_saved_hint"
+                android:textColor="@color/onb_text_secondary"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

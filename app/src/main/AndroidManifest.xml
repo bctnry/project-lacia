@@ -5,6 +5,29 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!--
+        Hardware peripherals (contract/peripheral-ble/v1): scanning filters on the
+        Lacia service UUID carried in the advertisement, so the scan result identifies
+        a service, not a location — that is what lets this scan carry neverForLocation.
+        On Android 11 and earlier the platform translates these into the legacy
+        Bluetooth permissions, and scans additionally need fine location.
+    -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+
+    <!-- Lacia works fully without Bluetooth LE; peripherals are an optional feature. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+
     <!-- Contacts: "add my roommates as favourites" is a contact write, not UI driving. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
@@ -139,6 +162,27 @@
             android:exported="false"
             android:label="@string/language_title"
             android:parentActivityName=".ConfigActivity" />
+
+        <!-- Peripheral devices: scan, pair and watch Lacia hardware (contract v1). -->
+        <activity
+            android:name=".DevicesActivity"
+            android:exported="false"
+            android:label="@string/device_title"
+            android:parentActivityName=".ConfigActivity" />
+
+        <!-- Tunes a capturing peripheral's input gain (contract v3). -->
+        <activity
+            android:name=".MicCalibrationActivity"
+            android:exported="false"
+            android:label="@string/calibration_title"
+            android:parentActivityName=".DevicesActivity" />
+
+        <!-- The sidecar's voice memos, a drawer destination of their own. -->
+        <activity
+            android:name=".RecordingsActivity"
+            android:exported="false"
+            android:label="@string/recordings_title"
+            android:parentActivityName=".HomeActivity" />
 
         <!--
             First-run onboarding (PROTOTYPE.svg). Not the launcher yet: the debug screen stays the

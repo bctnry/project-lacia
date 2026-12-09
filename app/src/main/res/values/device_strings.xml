@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The devices screen (ConfigActivity → Peripherals) and the BLE peripheral flow.
+    Kept beside config_strings.xml; the palette and contrast budget live in
+    onboarding_colors.xml.
+-->
+<resources>
+
+    <string name="device_title">Peripherals</string>
+    <string name="device_saved_heading">Saved</string>
+    <string name="device_saved_empty">Nothing saved yet. Scan below to pair a Lacia device.</string>
+    <string name="device_nearby_heading">Nearby</string>
+    <string name="device_scan_start">Scan for devices</string>
+    <string name="device_scan_stop">Stop scanning</string>
+    <string name="device_scan_scanning">Scanning… make sure the device is powered on.</string>
+    <string name="device_scan_empty">Nothing nearby is advertising the Lacia service right now.</string>
+    <string name="device_scan_row_detail">RSSI %1$d</string>
+    <string name="device_state_connected">Connected</string>
+    <string name="device_state_connecting">Connecting…</string>
+    <string name="device_state_disconnected">Disconnected</string>
+    <string name="device_state_retrying">Out of range; retrying…</string>
+    <string name="device_signal_lost">Signal lost; reconnecting…</string>
+    <string name="device_state_battery">%1$s · battery %2$d%%</string>
+    <string name="device_state_detail">fw %1$s · up %2$d min</string>
+    <string name="device_action_connect">Connect</string>
+    <string name="device_action_disconnect">Disconnect</string>
+    <string name="device_action_forget">Forget</string>
+    <string name="device_action_save_connect">Save &amp; connect</string>
+    <string name="device_bluetooth_off">Bluetooth is off.</string>
+    <string name="device_needs_permissions">Lacia needs the Nearby devices permission to find and connect peripherals.</string>
+    <string name="device_pairing_hint">First connect shows the system pairing prompt — approve it once; later connects are silent.</string>
+    <string name="device_pairing_requested">Saved. Connecting — approve the pairing prompt if it appears.</string>
+    <string name="device_unnamed">Unnamed device</string>
+    <!-- Contract v2: recordings on the sidecar -->
+    <string name="device_recordings_heading">Recordings</string>
+    <string name="device_recordings_refresh">Refresh</string>
+    <string name="device_recordings_sync_all">Sync all</string>
+    <string name="device_recordings_waiting">Reading the device\u2019s list\u2026</string>
+    <string name="device_recordings_empty">Nothing yet \u2014 it appears here when the sidecar hears something.</string>
+    <string name="device_recordings_sync">Sync</string>
+    <string name="device_recordings_on_phone">On phone</string>
+    <string name="device_recordings_progress">Receiving %1$d%%</string>
+    <string name="device_recordings_failed">Sync failed: %1$s</string>
+    <string name="device_recordings_row">#%1$d \u00b7 %2$s</string>
+    <string name="device_recordings_detail">%1$d s \u00b7 %2$s</string>
+    <string name="device_recordings_unknown_time">time unknown</string>
+    <string name="device_capture_line">Capture: %1$s \u00b7 %2$s free</string>
+    <string name="device_capture_listening">listening</string>
+    <string name="device_capture_recording">recording</string>
+    <string name="device_capture_off">off</string>
+    <string name="device_capture_fault">fault</string>
+    <string name="recordings_title">Recordings</string>
+    <string name="recordings_no_device">No sidecar connected. Connect it under Settings \u2192 Hardware peripherals.</string>
+    <string name="device_recordings_connect_hint">The sidecar keeps its own copy until you sync it here. Sync while both are charging whenever possible.</string>
+    <string name="recordings_local_heading">On this phone</string>
+    <string name="recordings_local_empty">Nothing here yet. Synced recordings land in Music/Recordings/Lacia and appear in this list.</string>
+    <string name="recordings_local_row">%1$s \u00b7 %2$s \u00b7 %3$s</string>
+    <string name="device_rename_title">Rename peripheral</string>
+    <string name="device_rename_hint">Shown in the recordings list and on this screen.</string>
+    <string name="device_action_save">Save</string>
+    <string name="device_action_cancel">Cancel</string>
+    <string name="device_recordings_skipped">Skipped \u2014 too short or silent</string>
+    <string name="device_skip_weak">Skip recordings that are too short or silent</string>
+    <string name="device_skip_weak_hint">On by default. A session that is one knock, or a room with nobody in it, is marked handled instead of saved to Music/Recordings/Lacia.</string>
+    <string name="calibration_title">Calibrate microphone</string>
+    <string name="calibration_volume_heading">First, a volume you can judge by</string>
+    <string name="calibration_volume_body">Your phone plays a short chime. Set the phone’s media volume to something comfortable — not piercing. Earphones are fine, but keep the same ones, because every later comparison is made against this level.</string>
+    <string name="calibration_play_tone">Play the chime</string>
+    <string name="calibration_next">Next</string>
+    <string name="calibration_speak_heading">Now speak the way you normally would</string>
+    <string name="calibration_speak_body">Put the peripheral where you actually wear it — on your wrist if that is the plan — and talk at normal volume. Recording 5 seconds brings that clip back and plays it to you.</string>
+    <string name="calibration_record">Record 5 s</string>
+    <string name="calibration_play_back">Play that clip again</string>
+    <string name="calibration_gain_label">Microphone gain: %1$d dB</string>
+    <string name="calibration_gain_hint">After you let go, the next recording uses the new value. Too quiet: move right. Clipping or obvious hiss: move left.</string>
+    <string name="calibration_done">Done</string>
+    <string name="calibration_saved_hint">The gain is stored on the peripheral, so it survives a disconnect or a power cycle.</string>
+    <string name="calibration_status_idle">Nothing recorded yet. Start with the button above.</string>
+    <string name="calibration_status_recording">The peripheral is recording…</string>
+    <string name="calibration_status_fetching">Fetching the clip… %1$d%%</string>
+    <string name="calibration_status_ready">Played back. If that was not right, move the gain and record again.</string>
+    <string name="calibration_play_failed">That clip would not play.</string>
+    <string name="calibration_unavailable">This peripheral cannot record right now (not connected, or no audio capture capability).</string>
+    <string name="device_action_calibrate">Calibrate</string>
+    <string name="device_rename_title_short">Rename</string>
+    <string name="device_row_expand">Show actions</string>
+    <string name="device_row_collapse">Hide actions</string>
+    <string name="device_capabilities_line">Capabilities: %1$s</string>
+    <string name="device_capabilities_none">none declared</string>
+    <string name="device_capabilities_both">audio playback · audio capture</string>
+    <string name="device_capabilities_capture">audio capture</string>
+    <string name="device_capabilities_playback">audio playback</string>
+    <string name="device_calibration_needs_link">Connect the peripheral to calibrate it.</string>
+    <string name="device_calibration_needs_capture">This peripheral declares no audio capture, so there is nothing to calibrate.</string>
+    <string name="calibration_timed_out">The peripheral stopped answering. Check its link and try again.</string>
+    <string name="device_capability_unsupported">%1$s (unsupported)</string>
+    <string name="device_gain_unknown">Gain not reported yet</string>
+</resources>

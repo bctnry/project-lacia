@@ -1,0 +1,11 @@
+# Valid device→app events (STATE characteristic notifications, one per line).
+#
+# Each line is what `sidecar_ble.c` emits after stripping the notification's `\n`.
+# Every line must survive `SidecarProtocol.parseEvent` on the app side and must be
+# parseable by anything else implementing contract v1.
+
+@@LACIA:STATE:sidecar:87:1:3600:0.1.0
+@@LACIA:STATE:sidecar:87:0:3:0.1.0
+@@LACIA:STATE:sidecar:?:?:0:0.1.0
+@@LACIA:STATE:sidecar:50:?:7:0.1.0
+@@LACIA:PONG

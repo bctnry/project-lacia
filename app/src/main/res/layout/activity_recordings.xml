@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Recordings: the sidecar's sessions on top (sync on demand), the copies already
+    on this phone below. Both lists scroll inside fixed areas so a day of
+    recordings cannot turn the page into a kilometre-long sheet.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/recordings_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/onb_background"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingBottom="12dp">
+
+    <TextView
+        android:id="@+id/recordings_back"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/onb_cd_back"
+        android:drawablePadding="8dp"
+        android:drawableStart="@drawable/onb_ic_back"
+        android:gravity="center_vertical"
+        android:text="@string/recordings_title"
+        android:textColor="@color/onb_text_primary"
+        android:textSize="20sp" />
+
+    <TextView
+        android:id="@+id/recordings_device"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="13sp" />
+
+    <!-- From the sidecar: sync lives here, on top. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/recordings_refresh"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:background="@drawable/onb_button_outline"
+            android:minWidth="96dp"
+            android:text="@string/device_recordings_refresh"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/recordings_sync_all"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/onb_button"
+            android:minWidth="96dp"
+            android:text="@string/device_recordings_sync_all"
+            android:textColor="@color/onb_on_primary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Sidecar sessions: fills what is left, scrolls inside. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1"
+        android:minHeight="120dp">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recordings_sessions_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingVertical="4dp" />
+
+        <TextView
+            android:id="@+id/recordings_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+    </FrameLayout>
+
+    <!-- Copies on this phone: fixed height, scrolls inside, works offline. -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/recordings_local_heading"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="176dp"
+        android:layout_marginTop="4dp">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recordings_local_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingVertical="4dp" />
+
+        <TextView
+            android:id="@+id/recordings_local_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:text="@string/recordings_local_empty"
+            android:textColor="@color/onb_text_secondary"
+            android:textSize="13sp" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/recordings_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="@string/device_recordings_connect_hint"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</LinearLayout>

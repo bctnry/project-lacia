@@ -1,0 +1,18 @@
+# v3 lines that must be dropped: a different dialect, never something to guess at.
+#
+# The app logs and continues; nothing here may produce a parsed event.
+
+# Eight fields: v3 defines seven, so this is not a future field, it is a stranger.
+@@LACIA:STATE:sidecar:87:1:3600:0.1.0:audio.playback:extra
+# Gain outside the range the same line claims, or an incomplete triple.
+@@LACIA:GAIN:70:0:60
+@@LACIA:GAIN:48:60:0
+@@LACIA:GAIN:48:0
+@@LACIA:GAIN:
+# Calibration events without the thing they report.
+@@LACIA:CAL:READY
+@@LACIA:CAL:READY:0
+@@LACIA:CAL:READY:notanumber
+@@LACIA:CAL:DONE
+@@LACIA:CAL_END:
+@@LACIA:CAL_END:0

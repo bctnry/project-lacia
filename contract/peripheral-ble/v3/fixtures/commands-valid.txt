@@ -1,0 +1,12 @@
+# Valid app→device control lines for contract v3, one per line.
+#
+# The device accepts every one of these; anything else is logged as an unknown
+# control line and ignored.
+
+@@LACIA:GAIN?
+@@LACIA:GAIN:0
+@@LACIA:GAIN:48
+@@LACIA:GAIN:60
+@@LACIA:CAL
+@@LACIA:CAL_REQ:0
+@@LACIA:CAL_REQ:160044

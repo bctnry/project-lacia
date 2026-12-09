@@ -100,6 +100,12 @@ class HomeActivity : ComponentActivity() {
             // Already here: the tap just closes the drawer, like a nav item selecting itself.
             closeDrawer()
         }
+        findViewById<TextView>(R.id.home_item_recordings).setOnClickListener {
+            navigate(true, RecordingsActivity::class.java)
+        }
+        findViewById<TextView>(R.id.home_item_peripherals).setOnClickListener {
+            navigate(true, DevicesActivity::class.java)
+        }
         findViewById<TextView>(R.id.home_item_settings).setOnClickListener {
             navigate(true, ConfigActivity::class.java)
         }

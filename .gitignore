@@ -15,3 +15,10 @@ app/src/main/assets/model-*/
 
 # Local provider credentials and hand-off keys.
 EMAIL_KEY.txt
+
+# ESP-IDF firmware: these are generated per machine (idf.py build). The defaults
+# (sdkconfig.defaults) and sources are tracked; the expansions are not.
+firmware/**/managed_components/
+firmware/**/sdkconfig
+firmware/**/sdkconfig.old
+firmware/**/dependencies.lock

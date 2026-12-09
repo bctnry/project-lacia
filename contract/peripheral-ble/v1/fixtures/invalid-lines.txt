@@ -1,0 +1,17 @@
+# Lines that must be dropped, never crashed on (both directions).
+#
+# Wrong prefix, malformed fields, out-of-range values, or a control line arriving
+# on the event characteristic. `SidecarProtocol.parseEvent` returns null for each;
+# the firmware logs "unknown control line" or "dropped line without the control
+# prefix" for each and keeps running.
+
+STATE:sidecar:87:1:3600:0.1.0
+@@LACIA:STATE
+@@LACIA:STATE:sidecar:87:1:3600:0.1.0:extra
+@@LACIA:STATE::87:1:3600:0.1.0
+@@LACIA:STATE:sidecar:101:1:3600:0.1.0
+@@LACIA:STATE:sidecar:87:9:3600:0.1.0
+@@LACIA:STATE:sidecar:87:1:nottime:0.1.0
+@@LACIA:STATE:sidecar:87:1:-5:0.1.0
+@@LACIA:STATE:sidecar:87:1:3600:
+@@LACIA:NOTYET:unspecified-future-thing

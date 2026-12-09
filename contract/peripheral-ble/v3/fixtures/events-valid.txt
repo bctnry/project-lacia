@@ -1,0 +1,19 @@
+# Valid device→app events for contract v3, one per line.
+#
+# v3 appends a capability list to STATE and adds the gain/calibration family.
+# A v1/v2 peer sends none of the lines below and still works.
+
+@@LACIA:STATE:sidecar:87:1:3600:0.1.0:audio.playback,audio.capture
+@@LACIA:STATE:sidecar:?:?:3600:0.1.0:audio.playback,audio.capture
+@@LACIA:STATE:speaker:50:0:10:0.2.0:audio.playback
+@@LACIA:STATE:headset:?:1:120:0.2.0:audio.playback,audio.capture
+# A capability list this app does not know yet: parsed as "none of mine".
+@@LACIA:STATE:sensor:?:?:60:0.3.0:sensor.thermometer
+# Empty list: the device implements v3 framing but declares no abilities.
+@@LACIA:STATE:sidecar:87:1:3600:0.1.0:
+@@LACIA:GAIN:48:0:60
+@@LACIA:GAIN:0:0:60
+@@LACIA:GAIN:60:0:60
+@@LACIA:CAL:RECORDING
+@@LACIA:CAL:READY:160044
+@@LACIA:CAL_END:160044

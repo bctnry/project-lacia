@@ -1,0 +1,15 @@
+# v2 lines that must be dropped (wrong arity, out-of-range or nonsensical ids).
+# The app logs and continues; the device would do the same for the mirror image.
+
+@@LACIA:REC
+@@LACIA:REC:listening
+@@LACIA:REC:listening:-5
+@@LACIA:SESSION:0:1796797160:4340:138880:0
+@@LACIA:SESSION:4:1796797160:-4340:138880:0
+@@LACIA:SESSION:4:1796797160:4340:138880:2
+@@LACIA:SESSION:4:1796797160:4340:138880
+@@LACIA:LIST_END:-1
+@@LACIA:SESSION_END:0
+@@LACIA:DELETED:x
+@@LACIA:SYNCED:0
+@@LACIA:ERR:

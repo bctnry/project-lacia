@@ -1,0 +1,9 @@
+# Valid app→device control lines (CONTROL characteristic writes, one per line).
+#
+# The app enqueues these through the serial write pump in v1 order: HELLO first,
+# then TIME, each connect. The device answers each with a STATE event through the
+# STATE characteristic.
+
+@@LACIA:HELLO
+@@LACIA:PING
+@@LACIA:TIME:1765286400

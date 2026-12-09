@@ -63,6 +63,13 @@ class LaciaApplication : Application() {
     lateinit var voiceGate: dev.lacia.app.voice.VoiceGate
         private set
 
+    /**
+     * Hardware peripherals (contract/peripheral-ble): application-scoped so links
+     * survive navigation between screens.
+     */
+    lateinit var peripherals: dev.lacia.app.peripheral.PeripheralManager
+        private set
+
     /** Human-readable state for the debug screen. "off" here is the common confusion. */
     var speechStatus: String = "off"
         private set
@@ -73,6 +80,8 @@ class LaciaApplication : Application() {
         super.onCreate()
 
         voiceGate = dev.lacia.app.voice.VoiceGate(this)
+
+        peripherals = dev.lacia.app.peripheral.PeripheralManager(this)
 
         // The phone agent may route its model calls through the hosted-loop server's
         // gateway (SERVER_API_DOC.md): the server then holds the model keys, meters and

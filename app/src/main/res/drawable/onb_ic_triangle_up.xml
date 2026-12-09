@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The disclosure marker for an open row. A separate drawable rather than a
+     rotated view: rotating an ImageView also rotates its padding, which slid
+     the triangle into the row's text and ate the gap. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:fillColor="@color/onb_text_primary"
+        android:pathData="M3,18 L21,18 L12,6.5 Z" />
+</vector>

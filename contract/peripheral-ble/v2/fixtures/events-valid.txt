@@ -1,0 +1,15 @@
+# Valid device→app events for contract v2 (STATE characteristic), one per line.
+#
+# Everything here arrives after the v1 STATE/PONG events documented in
+# ../../v1/fixtures; v2 only adds lines, it never changes v1 ones.
+
+@@LACIA:REC:listening:30583328
+@@LACIA:REC:recording:30582000
+@@LACIA:REC:off:0
+@@LACIA:SESSION:4:1796797160:4340:138880:0
+@@LACIA:SESSION:5:1796797200:61200:1958400:1
+@@LACIA:LIST_END:2
+@@LACIA:SESSION_END:4
+@@LACIA:DELETED:5
+@@LACIA:SYNCED:4
+@@LACIA:ERR:no_session

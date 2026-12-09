@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The disclosure marker for a collapsed row: a filled black triangle,
+     pointing down. The open state uses its own drawable (onb_ic_triangle_up)
+     instead of rotating this one. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:fillColor="@color/onb_text_primary"
+        android:pathData="M3,6.5 L21,6.5 L12,18 Z" />
+</vector>

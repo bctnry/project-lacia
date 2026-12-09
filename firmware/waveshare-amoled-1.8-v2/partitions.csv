@@ -1,0 +1,7 @@
+# Name,   Type, SubType, Offset,  Size, Flags
+# The 16 MB part has room to spare on purpose: the all-day recorder will want a
+# data partition, and re-partitioning after that lands means re-flashing the
+# map anyway. v1 keeps the stock set plus a generous factory app.
+nvs,      data, nvs,     0x9000,  0x6000,
+phy_init, data, phy,     0xf000,  0x1000,
+factory,  app,  factory, 0x10000, 3M,

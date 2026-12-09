@@ -13,4 +13,6 @@
     <string name="home_cd_menu">Menu</string>
     <string name="home_cd_close">Close menu</string>
     <string name="home_talk">TALK</string>
+    <string name="home_drawer_recordings">Recordings</string>
+    <string name="home_drawer_peripherals">Peripherals</string>
 </resources>

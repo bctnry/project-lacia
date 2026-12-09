@@ -9,4 +9,6 @@
     <string name="home_cd_close">关闭菜单</string>
     <string name="home_talk">开始对话</string>
     <string name="open_onboarding">首次设置（原型）</string>
+    <string name="home_drawer_recordings">录音</string>
+    <string name="home_drawer_peripherals">外设</string>
 </resources>

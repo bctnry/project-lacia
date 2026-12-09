@@ -17,6 +17,7 @@ confirmation and a web console.
 | Phone control | accessibility screen reading, screenshots on Android 11+, tap/swipe/type/open | asks for confirmation before a loop |
 | Hosted mode | decide/gateway, accounts, pairing, personas, settings sync, email confirmation, dashboard | live at `https://lacia.canton.graphics` |
 | UI | onboarding, home, provider/language/persona/wake settings | English, Japanese, Korean, Cantonese, Simplified and Traditional Chinese |
+| Peripherals | BLE scan, Just Works pairing, connect with live state on a devices screen; the sidecar auto-records speech (energy-gated, 2 s pre-roll, WAV on SD) and the phone lists and syncs sessions over BLE (contract v2) | wire specs `contract/peripheral-ble/v1` + `v2`, first device: ESP32-S3 "Lacia Sidecar" in `firmware/waveshare-amoled-1.8-v2/`; verified on hardware (Pixel 6 ↔ sidecar) |
 | Checks | JVM/unit tests, a responsiveness harness, an AndroidWorld-derived device suite | see [Tests](#tests) |
 
 ## Repository map
@@ -33,6 +34,7 @@ confirmation and a web console.
 | `skills/` | timer, clock, app-open and phone-control skills |
 | `server/` | the hosted-loop server (decide, gateway, accounts, dashboard, email) |
 | `contract/` | versioned wire specs and shared fixtures |
+| `firmware/` | hardware peripheral firmware, one directory per board (first: the ESP32-S3 "Lacia Sidecar") |
 | `site/` | the public static site served at the domain root |
 | `docs/` | server reference and documentation index |
 | `training/` | wake-word and intent-model pipelines, with exported weights |
