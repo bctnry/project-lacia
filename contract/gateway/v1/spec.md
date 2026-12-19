@@ -15,8 +15,12 @@ scope `agent:decide`).
 | Field | Type | Notes |
 |---|---|---|
 | `system` | string | the caller's system prompt, forwarded verbatim |
-| `prompt` | string | the caller's user prompt, forwarded verbatim |
-| `imageBase64` | string, optional | a JPEG attached as a data URL to the provider |
+| `prompt` | string | legacy single-prompt field, forwarded when `messages` is absent |
+| `messages` | array, optional | conversation turns: `{role: user\|assistant, content, imageBase64?}`; when present, these are forwarded instead of `prompt` |
+| `tools` | array, optional | OpenAI tool schemas, forwarded verbatim; the model may answer with a tool call instead of text |
+| `temperature` | number, optional | per-call sampling temperature; the server default applies when absent |
+| `think` | boolean, optional | per-call reasoning toggle, forwarded when the provider understands it |
+| `imageBase64` | string, optional | legacy single-prompt JPEG, forwarded as a data URL when `messages` is absent |
 | `requestId` | string, optional | echoed back and used for logging; the header `X-Lacia-Request-Id` is honored the same way |
 
 Transport encryption uses the same `X-Lacia-Envelope: v1` / `X-Lacia-Key` headers as
@@ -26,7 +30,8 @@ decide, with the content key sealed to the device's Layer A pairing key (§7).
 
 | Field | Type | Notes |
 |---|---|---|
-| `content` | string | the provider's completion text, verbatim |
+| `content` | string | the provider's completion text, verbatim (empty when the reply is only a tool call) |
+| `toolCalls` | array, optional | `{name, arguments}` entries, arguments as the provider's raw JSON string; absent when the model answered in prose |
 | `promptTokens` / `completionTokens` | integer or omitted | the provider's usage block, when it reports one |
 | `latencyMs` | integer | the gateway's model-call duration |
 | `requestId` | string | echo |
@@ -44,6 +49,7 @@ decide, with the content key sealed to the device's Layer A pairing key (§7).
 
 ## What this does not do
 
-No conversation state, no prompt policy (the client's prompt is forwarded verbatim),
-no retries. Episode grouping is per call (`requestId` is the episode id of the metering
+No conversation state — the client sends the turns it wants considered in `messages` —
+no prompt policy (the caller's prompts and tools are forwarded verbatim), and no
+retries. Episode grouping is per call (`requestId` is the episode id of the metering
 row); the client's own loop holds the episode structure.

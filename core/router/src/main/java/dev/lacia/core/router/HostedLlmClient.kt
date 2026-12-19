@@ -4,11 +4,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
+import dev.lacia.skills.Args
+import dev.lacia.skills.ToolSchema
 import java.util.UUID
 
 /**
@@ -46,8 +49,40 @@ class HostedLlmClient(
         val last = request.messages.lastOrNull()
         val payload = JSONObject()
             .put("system", request.system)
+            // The legacy single-prompt fields stay populated so a newer app still works
+            // against an older gateway; the new fields carry the actual conversation.
             .put("prompt", last?.content.orEmpty())
             .putOpt("imageBase64", last?.imageJpeg?.let { image -> Base64.getEncoder().encodeToString(image) })
+            .put(
+                "messages",
+                JSONArray().apply {
+                    request.messages.forEach { message ->
+                        val turn = JSONObject()
+                            .put("role", if (message.role == ChatMessage.Role.USER) "user" else "assistant")
+                            .put("content", message.content)
+                        message.imageJpeg?.let { image ->
+                            turn.put("imageBase64", Base64.getEncoder().encodeToString(image))
+                        }
+                        put(turn)
+                    }
+                },
+            )
+        request.temperature?.let { payload.put("temperature", it) }
+        request.think?.let { payload.put("think", it) }
+        if (request.tools.isNotEmpty()) {
+            payload.put(
+                "tools",
+                JSONArray().apply {
+                    request.tools.forEach { (name, schema) ->
+                        put(
+                            JSONObject()
+                                .put("type", "function")
+                                .put("function", JSONObject(schema.toJson(name))),
+                        )
+                    }
+                },
+            )
+        }
         val requestId = UUID.randomUUID().toString()
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -100,12 +135,33 @@ class HostedLlmClient(
             }
             val response = JSONObject(responseText)
             val content = response.optString("content")
-            if (content.isEmpty()) throw IllegalStateException("gateway response had no content")
-            emit(LlmDelta.Text(content))
+            if (content.isNotEmpty()) emit(LlmDelta.Text(content))
+
+            val calls = response.optJSONArray("toolCalls")
+            if (calls != null && calls.length() > 0) {
+                val first = calls.optJSONObject(0)
+                val name = first?.optString("name").orEmpty()
+                if (name.isNotEmpty()) {
+                    emit(LlmDelta.ToolCall(name, Args(parseArguments(first.optString("arguments")))))
+                }
+            }
+            if (content.isEmpty() && (calls == null || calls.length() == 0)) {
+                throw IllegalStateException("gateway response had neither content nor a tool call")
+            }
         } catch (io: IOException) {
             throw io
         } finally {
             connection.disconnect()
         }
     }.flowOn(Dispatchers.IO)
+
+    private fun parseArguments(json: String): Map<String, Any?> {
+        if (json.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(json)
+            obj.keys().asSequence().associateWith { key ->
+                if (obj.isNull(key)) null else obj.get(key)
+            }
+        }.getOrElse { emptyMap() }
+    }
 }

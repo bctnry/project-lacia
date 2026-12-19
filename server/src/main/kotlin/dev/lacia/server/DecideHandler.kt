@@ -432,6 +432,34 @@ class DecideServer(
             val system = request.optString("system")
             val prompt = request.optString("prompt")
             val imageBase64 = request.optString("imageBase64").ifBlank { null }
+            val tools = request.optJSONArray("tools")
+            val temperature = request.optDouble("temperature", Double.NaN).takeUnless { it.isNaN() }
+            val think = if (request.has("think")) request.optBoolean("think") else null
+            val messagesJson = request.optJSONArray("messages")
+            val messages = ArrayList<ModelMessage>()
+            if (messagesJson != null) {
+                if (messagesJson.length() > 64) {
+                    respondError(exchange, 400, "invalidRequest")
+                    return
+                }
+                for (index in 0 until messagesJson.length()) {
+                    val turn = messagesJson.optJSONObject(index) ?: run {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    val role = turn.optString("role")
+                    val content = turn.optString("content")
+                    if (role !in setOf("system", "user", "assistant") || content.isEmpty()) {
+                        respondError(exchange, 400, "invalidRequest")
+                        return
+                    }
+                    messages += ModelMessage(
+                        role = role,
+                        content = content,
+                        imageBase64 = turn.optString("imageBase64").ifBlank { null },
+                    )
+                }
+            }
             val modelConfig = device?.let { vault?.load(it.userId) ?: vault?.loadServerDefault() } ?: defaultModelConfig
             if (modelConfig == null || modelConfig.baseUrl.isBlank() || modelConfig.model.isBlank()) {
                 respondError(exchange, 503, "modelConfigMissing")
@@ -440,7 +468,15 @@ class DecideServer(
             val started = System.nanoTime()
             val reply: ModelReply = try {
                 OpenAiCompatibleModelClient(modelConfig.baseUrl, modelConfig.apiKey, modelConfig.model)
-                    .complete(system, prompt, imageBase64)
+                    .completeWithTools(
+                        system = system,
+                        prompt = prompt,
+                        imageBase64 = imageBase64,
+                        messages = messages.takeIf { it.isNotEmpty() },
+                        tools = tools,
+                        temperature = temperature,
+                        think = think,
+                    )
             } catch (http: ModelHttpError) {
                 val response = JSONObject().put("error", JSONObject().put("class", "modelError").put("hadImage", imageBase64 != null))
                 respond(exchange, 502, response)
@@ -460,8 +496,25 @@ class DecideServer(
                 .put("completionTokens", reply.completionTokens ?: JSONObject.NULL)
                 .put("latencyMs", latencyMs)
                 .put("requestId", requestId)
+            if (reply.toolCalls.isNotEmpty()) {
+                val calls = JSONArray()
+                reply.toolCalls.forEach { call ->
+                    calls.put(JSONObject().put("name", call.name).put("arguments", call.arguments))
+                }
+                response.put("toolCalls", calls)
+            }
             val responseBytes = response.toString().toByteArray(Charsets.UTF_8)
-            gatewayLog(requestId, "ok", modelConfig.model, system, prompt, imageBase64, reply.content, handlerStart, contentKey != null)
+            gatewayLog(
+                requestId,
+                "ok",
+                modelConfig.model,
+                system,
+                prompt,
+                imageBase64,
+                reply.content.ifEmpty { reply.toolCalls.joinToString(" ") { call -> "tool_calls:" + call.name } },
+                handlerStart,
+                contentKey != null,
+            )
             meterGateway(
                 device, requestId, modelConfig.model,
                 engineTraceTokens = listOf(reply.promptTokens, reply.completionTokens),

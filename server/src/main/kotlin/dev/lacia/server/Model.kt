@@ -6,11 +6,18 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** The model answered: with its content, and the usage the provider reported when it does. */
+/** One tool the model asked to run; arguments are the provider's raw JSON string. */
+data class ModelToolCall(val name: String, val arguments: String)
+
+/** One turn the gateway forwards; mirrors the OpenAI chat message shape. */
+data class ModelMessage(val role: String, val content: String, val imageBase64: String? = null)
+
+/** The model answered: with its content, tool calls, and the usage the provider reported. */
 data class ModelReply(
     val content: String,
     val promptTokens: Int? = null,
     val completionTokens: Int? = null,
+    val toolCalls: List<ModelToolCall> = emptyList(),
 )
 
 /**
@@ -21,6 +28,21 @@ data class ModelReply(
 interface ModelClient {
     /** Returns the model's reply, or throws [ModelHttpError] / [ModelTransportError]. */
     fun complete(system: String, prompt: String, imageBase64: String?): ModelReply
+
+    /**
+     * The gateway's richer call: conversation turns, tool schemas, and the per-call
+     * sampling knobs. The decide engine keeps using [complete]; implementations that do
+     * not care about tools inherit this text-only fallback.
+     */
+    fun completeWithTools(
+        system: String,
+        prompt: String,
+        imageBase64: String?,
+        messages: List<ModelMessage>?,
+        tools: JSONArray?,
+        temperature: Double?,
+        think: Boolean?,
+    ): ModelReply = complete(system, prompt, imageBase64)
 }
 
 /**
@@ -55,21 +77,37 @@ class OpenAiCompatibleModelClient(
 
     private val endpoint: String = baseUrl.trimEnd('/') + "/chat/completions"
 
-    override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply {
+    override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply =
+        completeWithTools(system, prompt, imageBase64, messages = null, tools = null, temperature = null, think = null)
+
+    override fun completeWithTools(
+        system: String,
+        prompt: String,
+        imageBase64: String?,
+        messages: List<ModelMessage>?,
+        tools: JSONArray?,
+        temperature: Double?,
+        think: Boolean?,
+    ): ModelReply {
+        val turns = JSONArray().put(JSONObject().put("role", "system").put("content", system))
+        if (messages.isNullOrEmpty()) {
+            turns.put(JSONObject().put("role", "user").put("content", contentFor(prompt, imageBase64)))
+        } else {
+            messages.forEach { message ->
+                turns.put(
+                    JSONObject()
+                        .put("role", message.role)
+                        .put("content", contentFor(message.content, message.imageBase64)),
+                )
+            }
+        }
         val body = JSONObject()
             .put("model", model)
             .put("stream", false)
-            .put("temperature", temperature)
-            .put(
-                "messages",
-                JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", system))
-                    .put(
-                        JSONObject()
-                            .put("role", "user")
-                            .put("content", contentFor(prompt, imageBase64)),
-                    ),
-            )
+            .put("temperature", temperature ?: this.temperature)
+            .put("messages", turns)
+        if (tools != null && tools.length() > 0) body.put("tools", tools)
+        think?.let { body.put("think", it) }
 
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -100,13 +138,21 @@ class OpenAiCompatibleModelClient(
 
             val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val choices = response.optJSONArray("choices")
-            val content = choices?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content")
-                .orEmpty()
-            // A 200 with an unreadable shape is a transport failure as far as the episode
-            // is concerned: nothing came back that a retry cannot try to fix.
-            if (content.isEmpty()) {
+            val message = choices?.optJSONObject(0)?.optJSONObject("message")
+            val content = message?.optString("content").orEmpty()
+            val toolCalls = ArrayList<ModelToolCall>()
+            val calls = message?.optJSONArray("tool_calls")
+            if (calls != null) {
+                for (index in 0 until calls.length()) {
+                    val function = calls.optJSONObject(index)?.optJSONObject("function") ?: continue
+                    val name = function.optString("name")
+                    if (name.isEmpty()) continue
+                    toolCalls += ModelToolCall(name = name, arguments = function.optString("arguments"))
+                }
+            }
+            // A 200 with neither text nor a tool call is a transport failure as far as the
+            // episode is concerned: nothing came back that a retry cannot try to fix.
+            if (content.isEmpty() && toolCalls.isEmpty()) {
                 throw ModelTransportError(IllegalStateException("model response had no content"))
             }
             val usage = response.optJSONObject("usage")
@@ -114,6 +160,7 @@ class OpenAiCompatibleModelClient(
                 content = content,
                 promptTokens = usage?.optIntOrNull("prompt_tokens"),
                 completionTokens = usage?.optIntOrNull("completion_tokens"),
+                toolCalls = toolCalls,
             )
         } catch (io: IOException) {
             throw ModelTransportError(io)

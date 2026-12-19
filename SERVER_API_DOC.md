@@ -137,13 +137,19 @@ and test rig can't tell it apart:
 
 ```
 POST /v1/gateway/completions
-{ "system": "<the loop's system prompt>",
-  "prompt": "<the assembled per-step prompt>",
-  "imageBase64": "<base64 or omit>",
+{ "system": "<the caller's system prompt>",
+  "messages": [ { "role": "user", "content": "first turn" },
+                { "role": "assistant", "content": "…" },
+                { "role": "user", "content": "next turn",
+                  "imageBase64": "<base64 or omit>" } ],
+  "tools": [ { "type": "function", "function": { "name": "timer", … } } ],
+  "temperature": 0.0,
+  "think": true,
   "requestId": "<uuid>" }
 Authorization: Bearer <device token>
 
-200 → { "content": "{\"action\":\"home\"}",
+200 → { "content": "…",                    ← empty when the reply is only a tool call
+        "toolCalls": [ { "name": "timer", "arguments": "{\"seconds\":60}" } ],
         "promptTokens": 5, "completionTokens": 3,
         "latencyMs": 4312, "requestId": "…" }
 
@@ -152,12 +158,14 @@ Authorization: Bearer <device token>
                                                             and no server default key
 ```
 
-Mapping for the loop: `content` arrives as one `LlmDelta.Text` (the loop accumulates
-text anyway); status errors → `IllegalStateException` (the loop's "never retry a status
-error" class); transport → `IOException` (the loop's retryable class). **The loop keeps
-its own retries** — the gateway makes one provider attempt per call. Each call is
-metered and logged verbatim (`episodes/gateway/<requestId>.json` on the server when
-episode logging is on); there is no episode grouping — the loop holds the structure.
+`system` + `prompt` + `imageBase64` remain accepted for the older single-turn shape;
+`messages` supersedes them when present. `HostedLlmClient` sends both, so a newer app
+still works against an older gateway (text only, tools dropped) and an older app keeps
+working against this one. Tool calls arrive as `LlmDelta.ToolCall`; text arrives as one
+`LlmDelta.Text`; status errors → `IllegalStateException`; transport → `IOException`.
+**The loop keeps its own retries** — the gateway makes one provider attempt per call.
+Each call is metered and logged (`episodes/gateway/<requestId>.json` when episode
+logging is on); there is no episode grouping — the caller holds the structure.
 
 ## 4. The crypto layers (§7) — how a client participates
 

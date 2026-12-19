@@ -478,6 +478,73 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `the gateway forwards conversation history and tools and returns tool calls`() {
+        val email = "tool-gateway@example.com"
+        accounts.createUser(email, "a-long-password", "T")
+        val vault = CredentialVault(db, javax.crypto.spec.SecretKeySpec(VaultCrypto.generateKey(), "AES"))
+        vault.save(
+            accounts.idByEmail(email)!!,
+            ModelConfig(baseUrl = "http://127.0.0.1:1/v1", model = "tool-model", apiKey = "tool-key"),
+        )
+        val (fake, observer) = startFakeModel(replyWithToolCall = true)
+        try {
+            vault.save(
+                accounts.idByEmail(email)!!,
+                ModelConfig(baseUrl = "http://127.0.0.1:${fake.address.port}/v1", model = "tool-model", apiKey = "tool-key"),
+            )
+            val server = startDecideServer(vault = vault)
+            val grant = accounts.issueDeviceToken(email, "cli")
+            val body = JSONObject()
+                .put("system", "SYSTEM")
+                .put(
+                    "messages",
+                    org.json.JSONArray()
+                        .put(JSONObject().put("role", "user").put("content", "what time is it"))
+                        .put(JSONObject().put("role", "assistant").put("content", "asking"))
+                        .put(JSONObject().put("role", "user").put("content", "in UTC")),
+                )
+                .put(
+                    "tools",
+                    org.json.JSONArray().put(
+                        JSONObject()
+                            .put("type", "function")
+                            .put(
+                                "function",
+                                JSONObject()
+                                    .put("name", "time")
+                                    .put("description", "current time")
+                                    .put("parameters", JSONObject().put("type", "object")),
+                            ),
+                    ),
+                )
+                .put("temperature", 0.0)
+                .put("think", true)
+
+            val response = TestHttp.post(
+                server.address.port, "/v1/gateway/completions", body.toString(),
+                token = grant.deviceToken,
+            )
+            assertEquals(200, response.statusCode())
+            val json = JSONObject(response.body())
+            val call = json.getJSONArray("toolCalls").getJSONObject(0)
+            assertEquals("time", call.getString("name"))
+            assertEquals("{\"zone\":\"UTC\"}", call.getString("arguments"))
+
+            // What the provider actually received: system + three turns, the tools, and knobs.
+            val sent = JSONObject(observer.body)
+            assertEquals(4, sent.getJSONArray("messages").length())
+            assertEquals("system", sent.getJSONArray("messages").getJSONObject(0).getString("role"))
+            assertEquals("in UTC", sent.getJSONArray("messages").getJSONObject(3).getString("content"))
+            assertEquals("time", sent.getJSONArray("tools").getJSONObject(0)
+                .getJSONObject("function").getString("name"))
+            assertEquals(0.0, sent.getDouble("temperature"), 0.0)
+            assertTrue(sent.getBoolean("think"))
+        } finally {
+            fake.stop(0)
+        }
+    }
+
+    @Test
     fun `the admin surface serves the role and refuses everyone else`() {
         accounts.createUser("nonadmin@example.com", "a-long-password", "N")
         val server = startDecideServer()
@@ -1185,7 +1252,7 @@ class AccountFlowTest {
      * A fake OpenAI-compatible provider that records who called it with what, and
      * answers one action — the endpoint the vault's decide-path test points at.
      */
-    private fun startFakeModel(): Pair<com.sun.net.httpserver.HttpServer, FakeModelObserver> {
+    private fun startFakeModel(replyWithToolCall: Boolean = false): Pair<com.sun.net.httpserver.HttpServer, FakeModelObserver> {
         val observer = FakeModelObserver()
         val http = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress(0), 0).apply {
             executor = Executors.newFixedThreadPool(2)
@@ -1194,13 +1261,29 @@ class AccountFlowTest {
                     observer.authorization = exchange.requestHeaders.getFirst("Authorization")
                     val body = JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8))
                     observer.model = body.optString("model")
-                    val answer = JSONObject()
-                        .put(
-                            "choices",
+                    observer.body = body.toString()
+                    val message = JSONObject().put(
+                        "content",
+                        if (replyWithToolCall) "" else "{\"action\":\"home\"}",
+                    )
+                    if (replyWithToolCall) {
+                        message.put(
+                            "tool_calls",
                             org.json.JSONArray().put(
-                                JSONObject().put("message", JSONObject().put("content", "{\"action\":\"home\"}")),
+                                JSONObject()
+                                    .put("id", "call_1")
+                                    .put("type", "function")
+                                    .put(
+                                        "function",
+                                        JSONObject()
+                                            .put("name", "time")
+                                            .put("arguments", "{\"zone\":\"UTC\"}"),
+                                    ),
                             ),
                         )
+                    }
+                    val answer = JSONObject()
+                        .put("choices", org.json.JSONArray().put(JSONObject().put("message", message)))
                         .put("usage", JSONObject().put("prompt_tokens", 5).put("completion_tokens", 3))
                     val bytes = answer.toString().toByteArray(Charsets.UTF_8)
                     exchange.responseHeaders.set("Content-Type", "application/json")
@@ -1218,6 +1301,7 @@ class AccountFlowTest {
     private class FakeModelObserver {
         var authorization: String? = null
         var model: String = ""
+        var body: String = ""
     }
 
     @Test

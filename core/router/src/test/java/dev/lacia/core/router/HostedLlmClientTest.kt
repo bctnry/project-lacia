@@ -1,5 +1,7 @@
 package dev.lacia.core.router
 
+import dev.lacia.skills.ToolParameter
+import dev.lacia.skills.ToolSchema
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -92,6 +94,73 @@ class HostedLlmClientTest {
             collect(1, LlmRequest(system = "s", messages = listOf(ChatMessage.user("p"))))
         }.exceptionOrNull()
         assertTrue("expected IOException, got $failure", failure is IOException)
+    }
+
+    @Test
+    fun `a tool call crosses as the delta the router executes`() {
+        fake = FakeSseServer {
+            FakeSseServer.Response(
+                contentType = "application/json",
+                body = JSONObject()
+                    .put("content", "")
+                    .put(
+                        "toolCalls",
+                        org.json.JSONArray().put(
+                            JSONObject().put("name", "timer").put("arguments", "{\"seconds\":60}"),
+                        ),
+                    )
+                    .toString(),
+            )
+        }
+        val deltas = ArrayList<LlmDelta>()
+        runBlocking {
+            HostedLlmClient("http://127.0.0.1:${fake!!.port}", "token-1")
+                .stream(LlmRequest(system = "s", messages = listOf(ChatMessage.user("set a timer"))))
+                .collect { deltas += it }
+        }
+        assertEquals(1, deltas.size)
+        val call = deltas[0] as LlmDelta.ToolCall
+        assertEquals("timer", call.name)
+        assertEquals(60.0, call.args.number("seconds"))
+    }
+
+    @Test
+    fun `the request carries the conversation, tool schemas, and sampling knobs`() {
+        val seen = AtomicHolder()
+        fake = FakeSseServer { request ->
+            seen.request = request
+            FakeSseServer.Response(contentType = "application/json", body = JSONObject().put("content", "ok").toString())
+        }
+        collect(
+            fake!!.port,
+            LlmRequest(
+                system = "SYSTEM",
+                messages = listOf(
+                    ChatMessage.user("first"),
+                    ChatMessage.assistant("second"),
+                    ChatMessage.user("third", imageJpeg = byteArrayOf(1, 2, 3)),
+                ),
+                tools = listOf(
+                    "time" to ToolSchema(
+                        description = "current time",
+                        parameters = listOf("zone" to ToolParameter("string", "IANA zone")),
+                    ),
+                ),
+                temperature = 0.0,
+                think = true,
+            ),
+        )
+        val body = JSONObject(seen.request!!.body)
+        val turns = body.getJSONArray("messages")
+        assertEquals(3, turns.length())
+        assertEquals("user", turns.getJSONObject(0).getString("role"))
+        assertEquals("assistant", turns.getJSONObject(1).getString("role"))
+        assertEquals("third", turns.getJSONObject(2).getString("content"))
+        assertTrue(turns.getJSONObject(2).optString("imageBase64").isNotEmpty())
+        assertEquals("time", body.getJSONArray("tools").getJSONObject(0)
+            .getJSONObject("function").getString("name"))
+        assertEquals(0.0, body.getDouble("temperature"), 0.0)
+        assertTrue(body.getBoolean("think"))
     }
 
     private class AtomicHolder {
