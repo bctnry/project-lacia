@@ -132,11 +132,11 @@ class ActionsInterim {
             }
             "blocked" -> fields["reply"] = json.optString("reply")
             else -> {
-                // Unknown to the Action model: pass the model's own scalar fields through so
-                // the client can execute the action from the wire object alone (raw is capped
-                // and may cut a long action in half). Nested values are dropped — the model
-                // has no contract for them. raw keeps the (capped) verbatim object for
-                // debugging, as documented in the spec.
+                // Unknown to the Action model: pass the model's own fields through so the
+                // client can execute the action from the wire object alone (raw is capped
+                // and may cut a long action in half). Strings, numbers, booleans and nested
+                // JSON all pass; JSON null is dropped. raw keeps the (capped) verbatim
+                // object for debugging, as documented in the spec.
                 for (key in json.keys()) {
                     if (key == "action") continue
                     when (val v = json.opt(key)) {
@@ -145,6 +145,7 @@ class ActionsInterim {
                         is Int -> fields[key] = v
                         is Long -> fields[key] = v
                         is Double -> fields[key] = v
+                        is org.json.JSONObject, is org.json.JSONArray -> fields[key] = v
                         else -> Unit
                     }
                 }

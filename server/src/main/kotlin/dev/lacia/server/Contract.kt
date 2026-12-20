@@ -13,6 +13,15 @@ import org.json.JSONObject
 
 class InvalidRequest(message: String) : Exception(message)
 
+/** The current item of the client's plan, sent so the server can verify a form against it. */
+data class PlanItem(
+    val name: String,
+    /** field name -> expected value, exactly as written in the goal (case-insensitive compare at verify time) */
+    val fields: Map<String, String>,
+    val index: Int,
+    val total: Int,
+)
+
 /** The per-step observation a client sends. */
 data class DecideRequest(
     val requestId: String,
@@ -30,6 +39,9 @@ data class DecideRequest(
     val history: List<String>,
     val notes: String,
     val unchanged: Boolean,
+    /** The item the client believes it is filling, when the goal decomposes into several.
+     *  Absent or unparseable means "no plan" — verification is skipped, never failed. */
+    val plan: PlanItem?,
 )
 
 fun parseDecideRequest(body: String): DecideRequest {
@@ -90,7 +102,27 @@ fun parseDecideRequest(body: String): DecideRequest {
         history = history,
         notes = json.optString("notes").take(12_000),
         unchanged = json.optBoolean("unchanged", false),
+        plan = parsePlanItem(json.optJSONObject("planItem")),
     )
+}
+
+/** Bounded, lenient: any structural problem flattens to "no plan", never an error. */
+private fun parsePlanItem(json: org.json.JSONObject?): PlanItem? {
+    if (json == null) return null
+    val name = json.optString("name").trim().take(300)
+    if (name.isEmpty()) return null
+    val fieldsJson = json.optJSONObject("fields") ?: return null
+    if (fieldsJson.length() > 24) return null
+    val fields = LinkedHashMap<String, String>()
+    for (key in fieldsJson.keys()) {
+        val k = key.trim().take(64)
+        val v = fieldsJson.optString(key).take(400)
+        if (k.isNotEmpty() && v.isNotEmpty()) fields[k] = v
+    }
+    if (fields.isEmpty()) return null
+    val total = json.optInt("total", 1).coerceIn(1, 100)
+    val index = json.optInt("index", 0).coerceIn(0, total - 1)
+    return PlanItem(name = name, fields = fields, index = index, total = total)
 }
 
 /** One normalized action object in the wire vocabulary. Built key by key; see Actions.kt. */

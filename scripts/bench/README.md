@@ -21,8 +21,13 @@ It is **not** self-contained. It needs, on the host:
   `--provider_mode=official`. The frozen task clock makes direct HTTPS fail cert
   validation, so hosted mode can only work through the relay.
 
+The `android_world` package is imported from a source checkout next to this script,
+not from PyPI: point `PYTHONPATH` at the directory holding `android_world/` (the bench
+host uses `~/.cache/android-world`).
+
 Example (one task, hosted mode):
 
+    PYTHONPATH=$HOME/.cache/android-world \
     .venv/bin/python scripts/bench/lacia_bench.py \
       --serial emulator-5556 --port 5556 --grpc 8556 \
       --prefs=/tmp/opencode/aw-llm.xml \

@@ -44,10 +44,24 @@ so a client that knows a newer action can execute it without a server release.
 | `history` | array of strings | the episode's step log tail, as the client keeps it |
 | `notes` | string | the episode's scratchpad, as the client keeps it |
 | `unchanged` | boolean | whether the screen listing is identical to the previous step's |
+| `planItem` | object, optional | the item the client is filling, when the goal decomposes into several. Shape: `{ "name": string, "fields": { field: value, ... }, "index": int, "total": int }`; `fields` ≤ 16 entries, strings capped (name 300, values 400 chars, keys 64); `index` is 0-based, `total` ≥ 1. Malformed or absent means no plan: the server skips plan-aware verification, never errors. Adding this field is a compatible v1 extension (this section is the one place clients may now see it) |
 
 An idempotent repeat of the same `request` must produce the same response; the payload
 carries full state, so the server keeps no per-episode state (the reasoning is
 `HOSTED_LOOP_PLAN.md` §4, "Why stateless per call").
+
+## Server-side verification (stateless)
+
+When `planItem` is present, the server may judge a save-shaped action in the model's
+reply before returning it: one extra model call asks whether the visible form matches
+the expected values. A refusal replaces the save action (and everything after it in the
+batch) with a `note` carrying the marker `verify: save refused`. The client shows the
+note to the model; three refusals end the verification for the episode (the save then
+goes through). The same rewrite applies to `done` against artifacts-bearing goals
+(`verify: done refused`). Both are fail-open: a verifier that errors or answers
+anything unparseable leaves the model's action untouched. Clients must not strip
+either marker from notes; the server counts them to bound verification.
+Both checks can be disabled per deployment (`LACIA_VERIFY_FORMS=0`, `LACIA_VERIFY_DONE=0`).
 
 ## Response, 200
 
@@ -89,10 +103,12 @@ kind without breaking an older client.
 | `done` | `reply`, `proof` (optional, on-screen evidence text) |
 | `blocked` | `reply` |
 
-Kinds beyond this table pass the model's own scalar fields (string / number / boolean,
-`"action"` renamed to `"kind"`) straight through, plus `raw` for the debugging record.
-Nested objects and arrays are dropped. A client that recognises the kind should build its
-action from those fields; a client that does not must ignore it, never misread it.
+Kinds beyond this table pass the model's own fields straight through (strings, numbers,
+booleans, nested objects and arrays verbatim; JSON null dropped), with `"action"` renamed
+to `"kind"`, plus `raw` for the debugging record. A client that recognises the kind should
+build its action from those fields; a client that does not must ignore it, never misread
+it. Nested values round-trip, so an action may carry structured payloads (e.g. a `plan`
+action with an `items` array).
 
 ## Errors
 

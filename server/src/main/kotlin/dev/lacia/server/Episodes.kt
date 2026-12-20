@@ -142,6 +142,13 @@ object EpisodeStepRecord {
             .put("history", request.history)
             .put("notes", request.notes)
             .put("unchanged", request.unchanged)
+            .put("planItem", request.plan?.let { plan ->
+                JSONObject()
+                    .put("name", plan.name)
+                    .put("fields", JSONObject(plan.fields))
+                    .put("index", plan.index)
+                    .put("total", plan.total)
+            } ?: JSONObject.NULL)
 
         val json = JSONObject()
             .put("schema", "lacia-server-episode-step/1")

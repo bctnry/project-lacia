@@ -1569,6 +1569,34 @@ class PhoneUseSkill(
         var lastSignature: String? = null
         var repeats = 0
         val recentSignatures = ArrayDeque<Pair<String, Boolean>>()
+        // Multi-item goals ("Add the following expenses...") carry the expected values in
+        // the goal itself. The hosted model tracks items per its own reasoning; the plan
+        // lets the server verify each save against the goal's exact values before it lands
+        // (see FormVerifier). The client advances the index when a save-shaped action runs.
+        var planItems = if (planGoalHint(goal)) parseGoalItems(goal) else emptyList()
+        // Thin parses (fewer than two fields per item — e.g. single-line "1) Expense: X, …"
+        // goals defeat the field regex) are worse than none: they starve the verifier.
+        // When the goal looks multi-item but parsed thin, ask the model to decompose it —
+        // one extra decide call, and the hosted model is already on the hook for this task.
+        val thinParse = planItems.isEmpty() ||
+            planItems.sumOf { it.fields.size } < planItems.size * 2
+        if (thinParse && planGoalHint(goal)) {
+            planItems = requestPlan(client, goal, episodeId, today)
+            if (planItems.size >= 2) {
+                android.util.Log.i(
+                    "Lacia.PhoneAgent",
+                    "hosted plan: model decomposition yielded " + planItems.size + " items",
+                )
+            }
+        }
+        var planIndex = 0
+        if (planItems.size >= 2) {
+            notes.append(
+                "plan: " + planItems.size + " items in goal order: " +
+                    planItems.joinToString(" | ") { it.name } +
+                    ". Fill them in order; each save is verified against the goal's values.\n",
+            )
+        }
 
         val opening = phone.describeScreen()
         if (isLocked(opening)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
@@ -1598,6 +1626,15 @@ class PhoneUseSkill(
                 put("history", org.json.JSONArray(history.trimEnd().lines().filter { it.isNotBlank() }))
                 put("notes", notes.toString())
                 put("unchanged", unchanged)
+                if (planIndex < planItems.size) {
+                    val item = planItems[planIndex]
+                    put("planItem", org.json.JSONObject().apply {
+                        put("name", item.name.take(200))
+                        put("fields", org.json.JSONObject(item.fields.mapValues { it.value.take(300) }))
+                        put("index", planIndex)
+                        put("total", planItems.size)
+                    })
+                }
             }
 
             val decision = try {
@@ -1799,6 +1836,24 @@ class PhoneUseSkill(
                                     false
                                 }
                                 history.append("step ${step + 1}: ${parsed.kind} ${if (ok) "ok" else "FAILED"}\n")
+                                // Plan advancement: a save-shaped action that landed closes out
+                                // the item the server just verified. A refused save comes back
+                                // as a note, never reaches here, and the index stays put.
+                                if (ok && (parsed.kind == "tap" || parsed.kind == "click") &&
+                                    SAVEISH.containsMatchIn(parsed.element + " " + parsed.text) &&
+                                    planIndex < planItems.size
+                                ) {
+                                    planIndex += 1
+                                    if (planIndex < planItems.size) {
+                                        history.append(
+                                            "note: item $planIndex of ${planItems.size} saved ✓ — next: \"${planItems[planIndex].name.take(80)}\".\n",
+                                        )
+                                    } else {
+                                        history.append(
+                                            "note: all ${planItems.size} plan items saved ✓ — the task is done; report it.\n",
+                                        )
+                                    }
+                                }
                                 if (parsed.kind in PROVIDER_RESULT_ACTIONS) {
                                     val payload = phone.lastActionText()
                                     if (payload.isNotBlank()) {
@@ -1855,6 +1910,54 @@ class PhoneUseSkill(
         }
         android.util.Log.w("Lacia.PhoneAgent", "hosted episode hit its step budget ($maxSteps)")
         return SkillResult.Failed("I could not finish that in the time this task needed.")
+    }
+
+    /**
+     * Ask the hosted model to decompose a multi-item goal — the hosted twin of the on-device
+     * planning turn. One decide call, spent only when the textual parse came up empty or thin.
+     * Returns an empty list when the model cannot or will not plan; the episode then runs
+     * without a plan, exactly as if the goal were single-item.
+     */
+    private suspend fun requestPlan(
+        client: dev.lacia.core.router.AgentDecideClient,
+        goal: String,
+        episodeId: String,
+        today: String,
+    ): List<PlanItem> {
+        val planningGoal = "Decompose this task into the separate records it requires.\n" +
+            "Task:\n" + goal + "\n\n" +
+            "If and only if the task requires creating, editing or deleting SEVERAL records, " +
+            "reply with exactly one JSON object:\n" +
+            "{\"action\":\"plan\",\"intro\":\"what the items cover\",\"items\":[" +
+            "{\"name\":\"the item\",\"fields\":{\"field\":\"value copied exactly from the goal\"}}, ...]}\n" +
+            "one item per record, every field verbatim from the goal. " +
+            "If the task is single-item, or the records cannot be told apart, reply with exactly " +
+            "{\"action\":\"no_plan\"}."
+        val payload = org.json.JSONObject().apply {
+            put("goal", planningGoal)
+            put("originalUtterance", goal)
+            put("today", today)
+            put("step", 0)
+            put("screen", "not needed for planning")
+            put("unchanged", false)
+            put("history", org.json.JSONArray())
+            put("notes", "")
+        }
+        val decision = runCatching {
+            client.decide(java.util.UUID.randomUUID().toString(), episodeId, payload)
+        }.onFailure {
+            android.util.Log.w("Lacia.PhoneAgent", "planning call failed: ${it.message}")
+        }.getOrNull() ?: return emptyList()
+        val actions = decision.actions
+        for (i in 0 until actions.length()) {
+            val obj = actions.optJSONObject(i) ?: continue
+            if (obj.optString("kind") != "plan") continue
+            val items = obj.optJSONArray("items") ?: continue
+            val parsed = parsePlan(items.toString())
+            if (parsed.size >= 2 && parsed.all { it.fields.isNotEmpty() }) return parsed
+        }
+        android.util.Log.i("Lacia.PhoneAgent", "hosted plan: model declined or returned nothing usable")
+        return emptyList()
     }
 
     private suspend fun perform(action: Action): Boolean = when (action.kind) {
@@ -2168,14 +2271,18 @@ class PhoneUseSkill(
      */
     private fun planGoalHint(goal: String): Boolean =
         Regex(
-            "(?i)(add the (following|recipes|expenses)|the following|recipes from|" +
+            "(?i)(add (the|these|these following|the following)|the following|recipes from|" +
                 "expenses from|delete all but|exact duplicates" +
                 // Questions get the decomposition too (the record's planning turn fired every
                 // episode). It is one cheap classification call per run; its reply is usually
                 // "no_plan", and when it is not, the decomposition is what kept list scans on
                 // track. The planning call runs without thinking (see the planning turn).
                 "|^\\s*(how|what|which|when|where|who|list)\\b)",
-        ).containsMatchIn(goal.trim())
+        ).containsMatchIn(goal.trim()) ||
+            // Numbered lists are the other shape multi-item goals take
+            // ("1) Expense: ...\n2) Expense: ..."); two or more numbered lines mean there
+            // is a plan worth having.
+            Regex("(?m)^\\s*\\d+[).]\\s*\\S").findAll(goal).count() >= 2
 
     internal fun parseAction(text: String): Action? {
         val start = text.indexOf('{')
@@ -2285,7 +2392,7 @@ class PhoneUseSkill(
         val out = ArrayList<PlanItem>()
         var name: String? = null
         var fields: MutableMap<String, String>? = null
-        val recipe = Regex("(?i)^recipe:\\s*(.+?)\\s*\\|?\\s*$")
+        val recipe = Regex("(?i)^(?:recipe|expense):\\s*(.+?)\\s*\\|?\\s*$")
         val fieldLine = Regex("(?i)^([a-zA-Z][a-zA-Z ]{2,22}[a-zA-Z]):\\s*(.+?)\\s*$")
         for (raw in goal.lineSequence()) {
             val line = raw.trim()
@@ -2321,11 +2428,21 @@ class PhoneUseSkill(
             val name = obj.optString("name").ifBlank { obj.optString("title") }
             if (name.isBlank()) return@mapNotNull null
             val fields = LinkedHashMap<String, String>()
+            // Two item shapes in the wild: flat {"name": …, "field": "value"} and
+            // nested {"name": …, "fields": {"field": "value"}}. Accept both; the nested
+            // form is what the planning prompt asks for.
+            obj.optJSONObject("fields")?.let { nested ->
+                val nk = nested.keys()
+                while (nk.hasNext()) {
+                    val k = nk.next()
+                    fields[k] = nested.opt(k).toString().take(240)
+                }
+            }
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                if (key == "name" || key == "title" || key == "note") continue
-                fields[key] = obj.optString(key).take(240)
+                if (key == "name" || key == "title" || key == "note" || key == "fields") continue
+                fields[key] = obj.opt(key).toString().take(240)
             }
             PlanItem(name, fields)
         }

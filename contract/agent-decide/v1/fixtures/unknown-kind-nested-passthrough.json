@@ -1,0 +1,43 @@
+{
+  "name": "unknown-kind-nested-passthrough",
+  "request": {
+    "protocol": 1,
+    "requestId": "fx-unknown-nested-001",
+    "episodeId": "fx-episode-unknown-nested",
+    "goal": "Add the following expenses into the pro expense: 1) Coffee 5",
+    "originalUtterance": "Add the following expenses into the pro expense",
+    "today": "Sunday, October 15, 2023",
+    "installedApps": [
+      "Pro Expense"
+    ],
+    "browsers": [],
+    "step": 0,
+    "screen": "app=com.android.launcher\n[1] View \"Pro Expense\" clickable",
+    "screenshotJpeg": null,
+    "history": [],
+    "notes": "",
+    "unchanged": false
+  },
+  "modelReply": "{\"action\":\"plan\",\"intro\":\"two expenses\",\"items\":[{\"name\":\"Coffee\",\"fields\":{\"amount\":\"5\"}}]}",
+  "expected": {
+    "status": 200,
+    "body": {
+      "actions": [
+        {
+          "kind": "plan",
+          "intro": "two expenses",
+          "items": [
+            {
+              "name": "Coffee",
+              "fields": {
+                "amount": "5"
+              }
+            }
+          ],
+          "raw": "{\"action\":\"plan\",\"intro\":\"two expenses\",\"items\":[{\"name\":\"Coffee\",\"fields\":{\"amount\":\"5\"}}]}"
+        }
+      ],
+      "policyVersion": "*"
+    }
+  }
+}

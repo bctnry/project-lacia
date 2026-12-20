@@ -54,6 +54,10 @@ interface DecideEngine {
  */
 class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
 
+    private fun log(line: String) {
+        println("verify " + java.time.LocalTime.now() + " " + line)
+    }
+
     override fun decide(request: DecideRequest, trace: ((EngineTrace) -> Unit)?): Decided {
         val installed = request.installedApps.orEmpty()
             .distinct()
@@ -87,8 +91,31 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
             completionTokens = settled.completionTokens
             outcome = EngineTrace.Outcome.OK
             val parsed = ActionsInterim().parseModelReply(reply)
-            val actions = DoneVerifier.apply(
+            request.plan?.takeIf { plan ->
+                request.screen.contains("editable") && parsed.actions.any { action ->
+                    (action.kind == "tap" || action.kind == "click") &&
+                        FormVerifier.SAVEISH.containsMatchIn(
+                            ((action.fields["element"] as? String) ?: "") + " " + ((action.fields["text"] as? String) ?: ""),
+                        )
+                }
+            }?.let { plan ->
+                log("form verifier engaged: plan item ${plan.index + 1}/${plan.total} (${plan.name})")
+            }
+            val afterFormCheck = FormVerifier.apply(
                 parsed.actions,
+                request.goal,
+                request.notes,
+                request.screen,
+                request.plan,
+            ) { verifyPrompt ->
+                try {
+                    completeWithRetry(FormVerifier.system(), verifyPrompt, null) {}.content
+                } catch (e: Exception) {
+                    null // verifier unreachable: fail open, the save goes through
+                }
+            }
+            val actions = DoneVerifier.apply(
+                afterFormCheck,
                 request.goal,
                 request.notes,
                 request.screen,
