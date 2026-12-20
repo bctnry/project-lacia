@@ -1761,7 +1761,37 @@ class PhoneUseSkill(
                                     }
                                 }
                             }
-                            if (parsed != null) {
+                            var alarmRefused = false
+                            if (parsed != null && parsed.kind == "alarm_set") {
+                                // Same guards the on-device loop applies: a wrong alarm is
+                                // destructive (it fires at the wrong hour), so it is refused,
+                                // not executed and apologised for.
+                                if (parsed.alarmHour !in 0..23 || parsed.alarmMinute !in 0..59) {
+                                    history.append("note: alarm_set needs \"hour\" 0-23 and \"minute\" 0-59.\n")
+                                    alarmRefused = true
+                                } else {
+                                    val requestText = original?.lowercase().orEmpty()
+                                    val saysMorning = Regex("\\b(morning|\\bam\\b)\\b").containsMatchIn(requestText)
+                                    val saysEvening = Regex("\\b(evening|tonight|\\bp\\.?m\\b)\\b").containsMatchIn(requestText)
+                                    val contradiction =
+                                        (saysMorning && !saysEvening && parsed.alarmHour >= 12) ||
+                                        (saysEvening && !saysMorning && parsed.alarmHour in 1..11)
+                                    if (contradiction) {
+                                        android.util.Log.w(
+                                            "Lacia.PhoneAgent",
+                                            "step ${step + 1}: alarm_set hour=${parsed.alarmHour} contradicts the request; refusing",
+                                        )
+                                        history.append(
+                                            "note: the request's own words contradict this hour — it says " +
+                                                (if (saysMorning) "morning/a.m." else "evening/p.m.") +
+                                                " and you chose hour=" + parsed.alarmHour +
+                                                ". Ask the user which time they meant with {\"action\":\"ask\"}, then set the corrected hour.\n",
+                                        )
+                                        alarmRefused = true
+                                    }
+                                }
+                            }
+                            if (parsed != null && !alarmRefused) {
                                 val ok = try {
                                     perform(parsed)
                                 } catch (t: Throwable) {
