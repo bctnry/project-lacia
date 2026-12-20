@@ -1,0 +1,133 @@
+"""Plain-HTTP -> official HTTPS gateway relay for the benchmark emulator.
+
+Lives in the repo; run it on the bench host (not on the server). The AVD reaches
+it at 10.0.2.2:8081 (the emulator's alias for the host loopback). Bind address
+defaults to 0.0.0.0 because some emulator/network combinations route 10.0.2.2 to
+the host's primary interface rather than loopback; override to 127.0.0.1 with
+LACIA_RELAY_BIND if the host is on a shared network and you want to shrink the
+exposure (agents on the LAN could otherwise relay through it; they would still
+need their own device token).
+
+The guest clock is pinned to 2025-10-16 for the calendar verifiers, but the
+official server's certificate starts 2026-12-03, so Android rejects it as
+not-yet-valid.  The host clock is correct.  This relay listens on
+0.0.0.0:8081, accepts the app's plain HTTP gateway calls and forwards each one
+over TLS to the official server with the Host header rewritten.
+
+Streaming rules learned the hard way: model calls that reason before answering
+send nothing for tens of seconds, and the original 30 s upstream socket timeout
+turned every such gap into an "unexpected end of stream" on the device — and,
+once the stream had started, the error handler's HTTP/1.1 502 banner was written
+into the body of a live text/event-stream. The upstream now blocks indefinitely
+between chunks (the server closes when it is done), a 502 is only ever sent
+before the first response byte, and each direction closes independently.
+"""
+import os
+import socket
+import ssl
+import threading
+
+LISTEN = (os.environ.get("LACIA_RELAY_BIND", "0.0.0.0"), 8081)
+TARGET = ("lacia.canton.graphics", 443)
+HOST_HEADER = b"Host: lacia.canton.graphics\r\n"
+
+# How long to wait for the request head/body from the device. This is a buggy
+# client guard, not a stream limit.
+REQUEST_TIMEOUT = 60
+# Between response chunks the server may pause for as long as the model thinks;
+# there is no correct finite value, so the pipe simply blocks.
+UPSTREAM_TIMEOUT = None
+
+
+def read_head(sock):
+    data = b""
+    while b"\r\n\r\n" not in data and len(data) < 262144:
+        chunk = sock.recv(8192)
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
+def handle(client):
+    started = False
+    try:
+        client.settimeout(REQUEST_TIMEOUT)
+        head = read_head(client)
+        if b"\r\n\r\n" not in head:
+            return
+        header, rest = head.split(b"\r\n\r\n", 1)
+        lines = header.split(b"\r\n")
+        content_length = 0
+        rewritten = [lines[0]]
+        for line in lines[1:]:
+            low = line.lower()
+            if low.startswith(b"host:"):
+                rewritten.append(HOST_HEADER.rstrip(b"\r\n"))
+            elif low.startswith(b"proxy-connection:"):
+                continue
+            else:
+                rewritten.append(line)
+            if low.startswith(b"content-length:"):
+                try:
+                    content_length = int(line.split(b":", 1)[1].strip())
+                except ValueError:
+                    content_length = 0
+        rewritten.append(b"Connection: close")
+        body = rest
+        while len(body) < content_length:
+            chunk = client.recv(65536)
+            if not chunk:
+                break
+            body += chunk
+        request = b"\r\n".join(rewritten) + b"\r\n\r\n" + body
+
+        ctx = ssl.create_default_context()
+        raw = socket.create_connection(TARGET, timeout=30)
+        raw.settimeout(UPSTREAM_TIMEOUT)
+        upstream = ctx.wrap_socket(raw, server_hostname=TARGET[0])
+        upstream.sendall(request)
+
+        while True:
+            chunk = upstream.recv(65536)
+            if not chunk:
+                break
+            started = True
+            client.sendall(chunk)
+        # The server closed the response: signal the end to the device cleanly.
+        try:
+            client.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+    except Exception as e:
+        # A 502 is only meaningful before any response byte: after that the body belongs to
+        # the live stream, and writing a status line into it corrupts the consumer (that
+        # corrupted SSE is what Android reported as "unexpected end of stream").
+        if not started:
+            try:
+                client.sendall(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+            except OSError:
+                pass
+        print("relay error:", repr(e), flush=True)
+    finally:
+        try:
+            client.close()
+        except OSError:
+            pass
+
+
+def main():
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(LISTEN)
+    server.listen(64)
+    print(f"relay listening on {LISTEN} -> {TARGET}", flush=True)
+    while True:
+        conn, _ = server.accept()
+        threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+
+if __name__ == "__main__":
+    main()
