@@ -20,8 +20,11 @@ protocol.
 
 The model's own JSON — what the upstream language model answers with — names the action
 type `"action"`. The decide response renormalizes to `"kind"`. Every response action
-carries `"raw"`, the model's JSON object verbatim (newlines stripped, capped at 160
-characters), which is the debugging record.
+carries `"raw"`, the model's JSON object with newlines stripped, capped at 160 characters;
+`raw` is the debugging record, not a data channel — a long action's `raw` can be cut off
+mid-field. Known kinds carry their own typed fields (see the table); unknown kinds pass
+the model's own scalar fields through unchanged (nested objects and arrays are dropped),
+so a client that knows a newer action can execute it without a server release.
 
 ## Request fields
 
@@ -86,8 +89,10 @@ kind without breaking an older client.
 | `done` | `reply`, `proof` (optional, on-screen evidence text) |
 | `blocked` | `reply` |
 
-Kinds beyond this table pass through as `kind` + `raw` only; `raw` always carries the
-model's object verbatim, so nothing is lost to the debugging record.
+Kinds beyond this table pass the model's own scalar fields (string / number / boolean,
+`"action"` renamed to `"kind"`) straight through, plus `raw` for the debugging record.
+Nested objects and arrays are dropped. A client that recognises the kind should build its
+action from those fields; a client that does not must ignore it, never misread it.
 
 ## Errors
 

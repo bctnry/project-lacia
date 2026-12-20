@@ -27,6 +27,10 @@ data class LlmRequest(
     val messages: List<ChatMessage>,
     /** Name/schema pairs from [dev.lacia.skills.SkillRegistry.toolSchemas]. */
     val tools: List<Pair<String, ToolSchema>> = emptyList(),
+    /** Per-call sampling temperature when a call needs more determinism than the client default. */
+    val temperature: Double? = null,
+    /** Per-call reasoning toggle for models whose "think" mode improves structured parsing. */
+    val think: Boolean? = null,
 )
 
 data class ChatMessage(

@@ -33,6 +33,17 @@ class Conversation(
     fun recentTurns(count: Int = 5): List<Turn> = turns.takeLast(count)
 
     /**
+     * A fresh episode goal must not be consumed as the answer to a question an episode that
+     * died before it left hanging: the benchmark's next launch cancels the previous task's
+     * turn mid-ask, and the goal sent right after would otherwise be eaten by the stale ask
+     * ("asked: Let me control the phone to…" replies).
+     */
+    fun resetPending() {
+        pending = null
+        pendingAsk = null
+    }
+
+    /**
      * History shaped for an LLM: real exchanges only. Outcomes that are placeholders rather than
      * something the assistant said ("(unhandled)", "(failed: ...)") are dropped, because feeding
      * them back teaches the model nothing useful.

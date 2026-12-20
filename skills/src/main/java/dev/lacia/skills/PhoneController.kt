@@ -196,6 +196,9 @@ interface PhoneController {
     /** Calendar event via the calendar app's INSERT intent: title, description, date (YYYY-MM-DD), start/end (HH:MM). */
     suspend fun calendarAdd(title: String, date: String, start: String, end: String, description: String = ""): Boolean = false
 
+    /** Batched form entry on the currently open form (see [PhoneUseService.formFill]). */
+    suspend fun formFill(fields: String): Boolean = false
+
     /** Contacts provider write: add a name+phone, optionally starred. */
     suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean = false
 

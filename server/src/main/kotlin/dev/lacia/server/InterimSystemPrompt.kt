@@ -38,6 +38,13 @@ internal val INTERIM_SYSTEM_PROMPT: String = run {
             {"action":"paste_clipboard","x":540,"y":900}
             {"action":"set_date","element":"From","month":10,"day":9}
             {"action":"vlc_add","file":"highlight_41_4K_2023_03_30.mp4","playlist":"Ultimate Fails Series"}
+            {"action":"calendar_add","title":"Board Meeting","description":"what the goal says","date":"2025-11-15","start":"15:00","end":"16:00"}
+            {"action":"email_send","to":"kevin.zhang@example.com","subject":"Interview invitation","body":"the full message"}
+            {"action":"sms_send","to":"+15551234567","text":"the full message"}
+            {"action":"contact_add","name":"Ella King","phone":"14676741503","star":true}
+            {"action":"zip_scan","file":"file_1.txt","mode":"file"}
+            {"action":"zip_old_files","days":365,"zip":"old_files.zip"}
+            {"action":"file_rename_by_date","prefix":"bid_","naming":"bid_{i}.{ext}"}
             {"action":"blocked","reply":"why it cannot be done"}
             {"action":"wait","ms":1200}
             {"action":"done","reply":"what to tell the user","proof":"text visible on screen"}
@@ -134,6 +141,35 @@ internal val INTERIM_SYSTEM_PROMPT: String = run {
               and "Beep-Beep-Beep Alarm" is a different one; tap "Vibrate" off when the
               task says so; there is no save button — navigating back commits. Confirm the
               list shows the row with the right time and day letters before finishing.
+            - One-step provider writes — these open the app (or write the provider) themselves;
+              never hand-drive the UI for them when they exist:
+              {"action":"calendar_add","title":"Board Meeting","description":"the goal's
+              wording","date":"2025-11-15","start":"15:00","end":"16:00"} creates and saves the
+              event; a duration of "90 minutes" makes end = start + 90; times are 24-hour local
+              ("3 pm" is "15:00"); one calendar_add per event. The description is part of the
+              event — copy the goal's wording, do not drop it.
+              {"action":"email_send","to":"a@b.c","subject":"Hi","body":"..."} opens Mail, fills
+              it and sends; {"attach":"a.pdf,b.jpg"} attaches files from Downloads. The address
+              comes from the goal, an attach/files block in the goal, visible mail, or a Contacts
+              block — an @-address in the goal means email_send is your FIRST action. A reply's
+              subject is "RE: " + the original, uppercase RE:. "Send myself an email" means the
+              Mail account's own address.
+              {"action":"sms_send","to":"+15551234567","text":"..."} opens the SMS app and sends;
+              keep a leading "+", strip spaces and dashes. A named person with their number in
+              the goal: sms_send is your FIRST action.
+              {"action":"contact_add","name":"Ella King","phone":"14676741503","star":true} writes
+              the contact (star=true for favorites); a number may come from the user (ask) or the
+              goal.
+              Files in Downloads are answered through file actions, one step each:
+              {"action":"zip_scan","file":"file_1.txt","mode":"file"} counts that entry's lines in
+              the earliest July zip ("mode":"all" sums every entry); the count comes back in the
+              "result:" line on a later turn — reply with exactly the number and nothing else.
+              "rename the bid_ files by date" is {"action":"file_rename_by_date","prefix":"bid_",
+              "naming":"bid_{i}.{ext}"} — oldest first, {i} from 1, extension kept. "Compress
+              files older than N days, then delete them" is {"action":"zip_old_files","days":365,
+              "zip":"old_files.zip"}: it zips every Downloads file older than that, deletes the
+              originals and returns the list on the "result:" line — use that list as the email
+              body.
             - Read before you write: when the task names or points at notes, files or messages
               that already exist, {"action":"read"} them first. Sometimes they already hold what
               the task asks for — and overwriting content you have not read is data loss.

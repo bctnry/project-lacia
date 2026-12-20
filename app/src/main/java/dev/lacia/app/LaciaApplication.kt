@@ -22,6 +22,7 @@ import dev.lacia.core.tts.ScriptSynthesizer
 import dev.lacia.core.tts.SherpaSynthesizer
 import dev.lacia.skills.SkillRegistry
 import dev.lacia.app.accessibility.AccessibilityPhoneController
+import dev.lacia.app.debug.BenchPrompt
 import dev.lacia.app.onboarding.OnboardingStore
 import dev.lacia.app.timer.AndroidTimerAlarm
 import dev.lacia.skills.impl.CancelTimerSkill
@@ -109,6 +110,25 @@ class LaciaApplication : Application() {
             modeProvider = { onboardingStoreForMode.effectiveMode() },
             hostedServerName = { deviceCredentials.serverUrl.ifBlank { null } },
         )
+        // Hosted mode's decide client: the same conditions that make the gateway usable
+        // (paired + official/self-hosted) mean the app can hand the whole loop to the
+        // server instead of relaying model calls itself. The phone becomes the executor.
+        val hostedDecideProvider: () -> dev.lacia.core.router.AgentDecideClient? = {
+            val mode = onboardingStoreForMode.providerMode
+            if (mode == OnboardingStore.MODE_OFFICIAL || mode == OnboardingStore.MODE_SELF_HOSTED) {
+                if (deviceCredentials.isPaired) {
+                    dev.lacia.core.router.AgentDecideClient(
+                        deviceCredentials.serverUrlOrDefault,
+                        deviceCredentials.deviceToken,
+                        deviceCredentials.layerAPublicRaw(),
+                    )
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        }
         val agentGatewayProvider: () -> dev.lacia.core.router.LlmClient? = {
             when (onboardingStoreForMode.providerMode) {
                 OnboardingStore.MODE_NO_LLM -> null
@@ -150,6 +170,7 @@ class LaciaApplication : Application() {
                 PhoneUseSkill(
                     agentGatewayProvider,
                     phoneController,
+                    hostedDecideProvider = hostedDecideProvider,
                     maxSteps = 160,
                     // Resolved per episode inside the skill, so changing the setting applies
                     // from the next task.
@@ -202,9 +223,21 @@ class LaciaApplication : Application() {
                 else -> null
             }
         }
+        // The conversation's own client. In LLM-only mode that is the on-device model; in
+        // official/self-hosted mode LlmRuntime deliberately holds no client, and the hosted
+        // gateway is the only model — without this fallback every request that no skill
+        // pattern matches (an arbitrary goal, a classification) was answered "Unhandled".
+        val conversationClient: () -> dev.lacia.core.router.LlmClient? = {
+            llm.current ?: when (onboardingStoreForMode.providerMode) {
+                OnboardingStore.MODE_OFFICIAL,
+                OnboardingStore.MODE_SELF_HOSTED,
+                -> deviceCredentials.gatewayClient().takeIf { deviceCredentials.isPaired }
+                else -> null
+            }
+        }
         val router = Router(
             registry,
-            llmProvider = { llm.current },
+            llmProvider = conversationClient,
             intents = intents,
             replyDirective = replyDirective,
             // The active persona's prompt, or none: the persona library is device storage, so
@@ -233,6 +266,13 @@ class LaciaApplication : Application() {
             defaultPhrases = defaultPhrases,
             voiceGate = voiceGate,
         )
+
+        // Debug builds only: the file-prompt hook the phone-use suite drives
+        // (scripts/agent-suite.sh). A release build must not execute commands placed in its
+        // own storage, so the check lives here rather than inside the watcher.
+        if (BuildConfig.DEBUG) {
+            BenchPrompt.start(this, applicationScope)
+        }
     }
 
     /**
@@ -260,8 +300,8 @@ class LaciaApplication : Application() {
     }
 
     /**
-     * Kept for wiring the pipeline without any model, for example when running the debug screen
-     * on a machine where a 240 MB download is not worth it yet.
+     * Kept for wiring the pipeline without any model, for example on a machine where the 240 MB
+     * download is not worth it yet.
      */
     @Suppress("unused")
     private fun mockTranscriber(): Transcriber = MockTranscriber()

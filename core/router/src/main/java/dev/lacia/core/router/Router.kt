@@ -242,6 +242,35 @@ class Router(
                         call.args.withUtterance(utterance),
                         ctx,
                     ).toOutcome()
+                } catch (first: java.io.IOException) {
+                    // Mid-episode a11y-grpc/model stream cuts come in bursts; a 2 s settle
+                    // sometimes still lands inside one. Escalate: 20 s, then 60 s — same
+                    // philosophy as the bench's episode retry, so plumbing deaths cost
+                    // minutes instead of scored zeros.
+                    var outcome: Outcome? = null
+                    var cause: Throwable = first
+                    Log.w(TAG, "stream died mid-skill; clean retries x3", first)
+                    for (settle in longArrayOf(2_000L, 20_000L, 60_000L)) {
+                        kotlinx.coroutines.delay(settle)
+                        try {
+                            outcome = skill.execute(
+                                call.args.withUtterance(utterance),
+                                ctx,
+                            ).toOutcome()
+                            break
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (t2: Throwable) {
+                            if (t2 !is java.io.IOException) {
+                                Log.w(TAG, "retry of '${call.name}' failed", t2)
+                                outcome = Outcome.Failed("the ${call.name} skill failed", t2)
+                                break
+                            }
+                            cause = t2
+                            Log.w(TAG, "clean retry of '${call.name}' hit another cut", t2)
+                        }
+                    }
+                    outcome ?: Outcome.Failed("the ${call.name} skill failed", cause)
                 } catch (throwable: Throwable) {
                     Log.w(TAG, "skill '${call.name}' threw during a tool call", throwable)
                     Outcome.Failed("the ${call.name} skill failed", throwable)
@@ -250,6 +279,28 @@ class Router(
 
             val answer = text.toString().trim()
             if (answer.isEmpty()) return@coroutineScope Outcome.Unhandled(utterance)
+
+            // A model that cannot express a tool call writes its marker as prose: "<tool_use>"
+            // and friends. Speaking that to the user is worse than doing nothing; when a phone
+            // agent is available, the request is handed to it — the same behaviour the loop
+            // gives a request no skill pattern matched.
+            val stripped = answer.replace(Regex("(?is)</?tool_?use>|</?function_?call>|</?tool>"), "")
+                .trim()
+            if (stripped.isEmpty()) {
+                val phone = registry.byName(PHONE_TOOL)
+                    ?: return@coroutineScope Outcome.Unhandled(utterance)
+                return@coroutineScope try {
+                    phone.execute(
+                        dev.lacia.skills.Args(mapOf("request" to utterance)).withUtterance(utterance),
+                        ctx,
+                    ).toOutcome()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (throwable: Throwable) {
+                    Log.w(TAG, "phone agent threw on a tool-markup reply", throwable)
+                    Outcome.Failed("the phone agent failed", throwable)
+                }
+            }
 
             if (spokenAnything) {
                 val rest = text.substring(spokenUpTo).trim()

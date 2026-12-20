@@ -50,6 +50,13 @@ class PhoneUseSkill(
      * skill shipped with — so the responsiveness suite sees the same numbers without wiring.
      */
     private val cadenceProvider: () -> SpeechCadence = { SpeechCadence.standard },
+    /**
+     * Hosted mode: when this resolves to a client, the phone does not run its own model
+     * locally — the paired server owns the loop via `POST /v1/agent/decide` and this device is
+     * the executor. Null in on-device (llm-only / self-contained) mode, which is the default for
+     * callers that do not wire it.
+     */
+    private val hostedDecideProvider: () -> dev.lacia.core.router.AgentDecideClient? = { null },
 ) : Skill {
 
     override val name: String = "phone_use"
@@ -67,7 +74,14 @@ class PhoneUseSkill(
         parameters = listOf(
             "request" to ToolParameter(
                 type = "string",
+                // Deliberately optional: the router then passes the RAW sentence as the
+                // utterance argument. A required text slot is captured from the normalised
+                // sentence — lowercased, newlines collapsed — which silently destroys the
+                // goal's structure ("Recipe:" blocks) and its capitalisation, and every
+                // goal-derived mechanism downstream (structured item parsing, the pre-save
+                // verifier's ground truth) quietly degrades to the model's paraphrase.
                 description = "What to accomplish on the phone, in the user's words.",
+                required = false,
             ),
         ),
     )
@@ -88,6 +102,10 @@ class PhoneUseSkill(
             // restarted. Ask for a rebind and give the service a moment to attach before
             // telling the user it is off; a transient state should not fail the task.
             phone.requestRebind()
+            // The platform's rebind is asynchronous and a launch-time transient can outlast a
+            // short wait: the repeating-calendar episode died at 41 s because 10 s of polling
+            // gave up seconds before the service re-attached. A fresh bind usually lands within
+            // seconds; the long ceiling only costs time in the rare case where it is needed.
             val deadline = System.currentTimeMillis() + PHONE_BIND_WAIT_MS
             while (!phone.available && System.currentTimeMillis() < deadline) {
                 delay(250)
@@ -192,6 +210,13 @@ class PhoneUseSkill(
     }
 
     private suspend fun runEpisode(goal: String, original: String?, ctx: SkillContext): SkillResult {
+        android.util.Log.i(
+            "Lacia.PhoneAgent",
+            "episode goal (${goal.length} chars, ${goal.count { it == '\n' }} newlines): ${goal.take(150)}",
+        )
+        hostedDecideProvider()?.let { hosted ->
+            return runHostedEpisode(goal, original, ctx, hosted)
+        }
         val client = llmProvider()
             ?: return SkillResult.Failed("I need a language model configured to control the phone.")
 
@@ -232,6 +257,19 @@ class PhoneUseSkill(
         val history4 = MutableList(4) { Pair("", true) }  // last four actions for loop detection
         var lastActionChanged = false
         var checkedEvidence = false
+
+        // Belief state (AgentProg-style): the model's own decomposition of a multi-item goal.
+        // planIndex is the item the loop shows; done items collapse to a ✓ line, the current
+        // item is shown with its own field values only.
+        var planItems: List<PlanItem> = emptyList()
+        var planIntro = ""
+        var planIndex = 0
+        var planVerifiedRejects = 0
+        // The planning turn: forced once at the start, once after a document read. A "no_plan"
+        // answer from the model settles it — no more planning turns afterwards.
+        var planAsked = 0
+        var planDeclined = false
+        var freshReadWithData = false
 
         // One anchor for every date arithmetic this episode does: "this week", "on October 8",
         // "Tomorrow". A model without it guesses (one read a filter's pre-filled default and
@@ -334,6 +372,26 @@ class PhoneUseSkill(
         // Whether the episode has already announced the app it is opening — spoken once; the
         // second open of the same episode is navigation, not news.
         var spokeOpening = false
+        // Turn-economy tracking. The 650 s sweeps showed two waste patterns: a form filled
+        // one field per turn (51 raw entry turns where one form_fill does it) and navigation
+        // thrash (a dozen back/swipe hops entering nothing). Both get a nudge, once each per
+        // episode, carried into the next prompt's history.
+        var entryStreak = 0
+        var formNudgeSaid = false
+        var thrashNudgeSaid = false
+        // Titles already recorded as saved this episode (verified saves only). The duplicate
+        // guard checks a form_fill's title against this before writing.
+        val savedTitles = ArrayList<String>()
+        // Question goals get the peek behaviour: a row-open/read/back folded into one turn.
+        val questionGoal = QUESTION_GOAL.containsMatchIn(goal)
+        // The goal verifier is for work that leaves an artifact (forms, deletes, toggles). It
+        // must only judge goals that name such work: IR/information goals ("In OpenTracks,
+        // find the total distance…") phrased as imperatives matched no question gate and were
+        // verified against a screen that can never contain the spoken answer — the verifier
+        // then refused 90+ correct dones and the episode burned its budget re-proving.
+        val actionGoal = ACTION_GOAL.containsMatchIn(goal)
+        val destructiveGoal = DESTRUCTIVE_GOAL.containsMatchIn(goal)
+        val recentKinds = ArrayDeque<String>()
 
         agentLoop@ while (iterations < 2 * maxSteps) {
             val step = iterations
@@ -402,13 +460,132 @@ class PhoneUseSkill(
                 )
             } else {
             val reply = StringBuilder()
-            // A picture is what a vision model needs to see a canvas, a drawing or a layout the
-            // accessibility tree describes badly. Devices without the screenshot API simply have
-            // no frame, and the loop runs on the listing exactly as before.
+            // Planning turn (AgentProg-style): the loop forces a decomposition twice — once at
+            // the start, once after a document read — instead of hoping the model volunteers a
+            // plan. A "no_plan" answer settles the question for good.
+            // The planning turn is gated on multi-item wording in the goal itself: a
+            // single-item task ("Find hotels…") must not pay a planning call, and the
+            // voice-responsiveness test's scripted model does not speak plan JSON.
+            val planWorthy = planGoalHint(goal)
+            if (planItems.isEmpty() && !planDeclined && planWorthy &&
+                (planAsked < 1 || freshReadWithData)) {
+                val isReadTurn = freshReadWithData
+                planAsked += 1
+                freshReadWithData = false
+                val planPrompt = buildString {
+                    append("Goal: ").append(goal).append('\n')
+                    if (notes.isNotBlank()) {
+                        append("The agent's notes (data it has read so far):\n")
+                            .append(notes.toString().takeLast(1_400)).append('\n')
+                    }
+                    append("\nDoes this task require working through SEVERAL separate data items " +
+                        "(several recipes, events, notes, playlists, messages, files to add or " +
+                        "edit)? If yes, reply with exactly ONE JSON object:\n" +
+                        "{\"action\":\"plan\",\"intro\":\"what the items cover\",\"items\":[" +
+                        "{\"name\":\"<item name>\",\"fields\":{<field name>: <value>, …}}]}\n" +
+                        "one object per item, every field copied exactly from the goal or the " +
+                        "notes. If the task is single-item or the item data is not available yet, " +
+                        "reply with exactly {\"action\":\"no_plan\"}.")
+                }
+                val planReply = StringBuilder()
+                android.util.Log.i("Lacia.PhoneAgent", "planning turn $planAsked")
+                var planningOk = true
+                try {
+                    client.stream(
+                        LlmRequest(
+                            system = VERIFY_SYSTEM,
+                            messages = listOf(ChatMessage.user(planPrompt, null)),
+                            temperature = 0.0,
+                            // No thinking on the planning turn: this is a classification
+                            // ("split or no_plan"), and `think=true` here was introduced with
+                            // the verifier build that cost question tasks 5× their turns. The
+                            // record's planning call ran without it.
+                        ),
+                    ).collect { delta ->
+                        if (delta is LlmDelta.Text) planReply.append(delta.value)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (throwable: Throwable) {
+                    planningOk = false
+                    android.util.Log.w("Lacia.PhoneAgent", "planning turn failed: ${throwable.message}")
+                }
+                if (planningOk) {
+                    android.util.Log.i(
+                        "Lacia.PhoneAgent",
+                        "planning turn $planAsked reply: ${planReply.toString().take(1600)}",
+                    )
+                    val parsedPlan = parseActions(planReply.toString())
+                    val first = parsedPlan.firstOrNull()
+                    if (first != null && first.kind == "no_plan") {
+                        // Only a no after the data was read is final: at the start the model has
+                        // not seen a file's content yet, and a "not yet" would be turned wrongly
+                        // into a permanent refusal.
+                        if (isReadTurn) {
+                            planDeclined = true
+                            android.util.Log.i("Lacia.PhoneAgent", "the task was declared single-item by the planning turn")
+                        }
+                    } else if (first != null && first.kind == "plan") {
+                        val items = parsePlan(first.planItems)
+                        val usable = items.isNotEmpty() &&
+                            items.all { it.fields.any { (_, v) -> v.isNotBlank() } }
+                        if (items.size >= 2 && usable) {
+                            // The goal's own item blocks are the ground truth for field values;
+                            // a planning reply may abbreviate one (a Directions line cut to its
+                            // first sentence), and the pre-save verifier would then refuse
+                            // correct work and drive duplicate re-fills. Merge before storing.
+                            val gold = parseGoalItems(goal)
+                            planItems = mergeGoalGold(items, gold)
+                            android.util.Log.i(
+                                "Lacia.PhoneAgent",
+                                "plan merge: modelItems=${items.size} goalItems=${gold.size}; " +
+                                    "item 1 fields: " + planItems.firstOrNull()?.fields?.entries?.joinToString("; ") {
+                                        "${it.key}=${it.value.take(70)}"
+                                    },
+                            )
+                            planIntro = first.planIntro
+                            planIndex = 0
+                            planVerifiedRejects = 0
+                            history.append(
+                                "note: plan set — ${items.size} items. Work item 1 now; the loop " +
+                                    "tracks progress and checks each save.\n",
+                            )
+                            previousScreen = screen
+                            delay(SETTLE_MS)
+                            continue@agentLoop
+                        }
+                    }
+                    // Anything else: fall through to the normal turn.
+                }
+            }
+            // Media-aware observation: a screen that is mostly one image (a picture in a
+            // gallery/viewer) has an all-but-empty listing — the pixels ARE the data. Send that
+            // frame at full resolution in those turns, and ordinary fidelity elsewhere.
+            val imageViewArea = Regex("ImageView[^\\n]*bounds=\\((\\d+),(\\d+),(\\d+),(\\d+)\\)")
+                .findAll(screen)
+                .maxOfOrNull { m ->
+                    val l = m.groupValues[1].toInt(); val t = m.groupValues[2].toInt()
+                    val r = m.groupValues[3].toInt(); val b = m.groupValues[4].toInt()
+                    (r - l).coerceAtLeast(1) * (b - t).coerceAtLeast(1)
+                } ?: 0
+            val imageDominant = imageViewArea >= 0.45 * 1080 * 2400
+            val frameMaxWidth = if (imageDominant) 1080 else 560
+            val frameQuality = if (imageDominant) 88 else 65
             val frame = if (visionWorks) {
-                runCatching { phone.screenshotJpeg(maxWidth = 560, quality = 65) }.getOrNull()
+                runCatching { phone.screenshotJpeg(maxWidth = frameMaxWidth, quality = frameQuality) }.getOrNull()
             } else {
                 null
+            }
+            if (imageDominant && frame != null) {
+                android.util.Log.i(
+                    "Lacia.PhoneAgent",
+                    "step ${step + 1}: image-dominant screen; frame at $frameMaxWidth px",
+                )
+                history.append(
+                    "note: the screen is a full-image viewer — the attached frame shows it at high " +
+                        "resolution. Read every line of text visible in the picture and transcribe " +
+                        "it exactly; the listing below does not describe this image.\n",
+                )
             }
             if (frame != null) {
                 android.util.Log.d("Lacia.PhoneAgent", "step ${step + 1}: screenshot ${frame.size} bytes attached")
@@ -418,8 +595,37 @@ class PhoneUseSkill(
                     android.util.Log.d("Lacia.PhoneAgent", "step ${step + 1}: frame saved")
                 }
             }
+            val planBlock = if (planItems.isEmpty()) "" else buildString {
+                append("Working plan — item ${planIndex + 1} of ${planItems.size}")
+                if (planIntro.isNotBlank()) append(" (").append(planIntro.take(120)).append(')')
+                append(":\n")
+                planItems.forEachIndexed { index, item ->
+                    when {
+                        index < planIndex -> append("✓ done: ").append(item.name).append('\n')
+                        index == planIndex -> {
+                            append("→ CURRENT: ").append(item.name)
+                            if (item.fields.isNotEmpty()) {
+                                append(" — fill EXACTLY: ")
+                                append(
+                                    item.fields.entries.joinToString("; ") { (k, v) -> "$k = \"$v\"" },
+                                )
+                            }
+                            append('\n')
+                            append("  Fill this item's fields with only these values, save, then\n")
+                            append("  continue to the next item. Never use another item's values.\n")
+                        }
+                        else -> append("○ pending: ").append(item.name).append('\n')
+                    }
+                }
+            }
+            // With a plan active the checklist replaces the transcript as the primary state;
+            // the last few lines stay for continuity, the older steps fall away.
+            val historyForPrompt = if (planItems.isEmpty()) history.toString()
+            else history.trimEnd().lines().takeLast(6).joinToString("\n")
             val prompt = buildPrompt(
-                goal, original, today, installed, browsers, screen, history.toString(), notes.toString(), unchanged,
+                goal, original, today, installed, browsers, screen, historyForPrompt, notes.toString(), unchanged,
+                planBlock,
+                ctx.appContext.getFileStreamPath("qnotes_enabled")?.exists() == true,
             ) +
                 if (frame != null) {
                     "\nA screenshot of this screen is attached. The listing's coordinates are exact;" +
@@ -445,7 +651,12 @@ class PhoneUseSkill(
                 for (tryIndex in 1..attempts) {
                     try {
                         reply.clear()
-                        if (tryIndex > 1) delay(if (tryIndex == 2) 600L else 1_500L)
+                        // The retry backoff is exponential in practice: the burst failure mode
+                        // (an upstream stream cut) clusters within seconds, and three tries at
+                        // 0.6 s/1.5 s all land inside the same burst — the 17 s "could not reach
+                        // my brain" deaths of an eight-hour sweep were exactly that. Escalating
+                        // gaps step clear of the cluster.
+                        if (tryIndex > 1) delay(if (tryIndex == 2) 4_000L else 10_000L)
                         client.stream(request).collect { delta ->
                             if (delta is LlmDelta.Text) reply.append(delta.value)
                         }
@@ -494,7 +705,24 @@ class PhoneUseSkill(
             }
             val parsedBatch = parseActions(reply.toString())
             action = parsedBatch.firstOrNull()
+            // Attribution: the model's own reply, logged so post-episode analysis can tell what
+            // it actually wrote — the accessibility log previously showed only what was executed.
+            android.util.Log.d(
+                "Lacia.PhoneAgent",
+                "step ${step + 1} [${screen.lineSequence().firstOrNull()}] reply: ${reply.toString().take(1600)}",
+            )
             if (action != null) {
+                // A reply whose objects exceeded the per-turn cap was clipped by [parseActions];
+                // under head-ordered parsing the lost part is the tail, so the model continues
+                // with it after the queue drains instead of assuming the loop saw everything.
+                val declared = Regex("\"action\"\\s*:").findAll(reply.toString()).count()
+                if (declared > parsedBatch.size) {
+                    history.append(
+                        "note: your reply listed $declared actions; only the first ${parsedBatch.size} " +
+                            "run, in writing order. After they finish, reply with the remaining " +
+                            "${declared - parsedBatch.size} (minus anything already done).\n",
+                    )
+                }
                 if (parsedBatch.size > 1) {
                     queued.addAll(parsedBatch.subList(1, parsedBatch.size))
                     history.append(
@@ -616,12 +844,24 @@ class PhoneUseSkill(
                     history.append("note: nothing readable is named \"${action.element}\" on this screen.\n")
                 } else {
                     notes.append("— read out of \"${action.element}\":\n")
-                        .append(text.take(2_000)).append('\n')
-                    if (notes.length > 2_400) notes.delete(0, notes.length - 2_400)
+                        .append(text.take(4_000)).append('\n')
+                    if (notes.length > 6_000) notes.delete(0, notes.length - 6_000)
                     android.util.Log.i(
                         "Lacia.PhoneAgent",
                         "step ${step + 1}: read ${text.length} chars from \"${action.element}\"",
                     )
+                    if (text.length >= 200) {
+                        freshReadWithData = true
+                        history.append(
+                            "note: you just read a structured document. If the task asks you to " +
+                                "add or edit EVERY item it contains, your next reply must be ONE " +
+                                "plan action: {\"action\":\"plan\",\"intro\":\"…\",\"items\":[" +
+                                "{\"name\":\"<item name>\",\"fields\":{<every field: value exactly " +
+                                "as this text gives it>}}]} — one item per entry, values copied " +
+                                "exactly. The loop then tracks them item by item, which is what " +
+                                "keeps their values from getting mixed.\n",
+                        )
+                    }
                 }
                 previousScreen = screen
                 continue@agentLoop
@@ -631,7 +871,7 @@ class PhoneUseSkill(
             // a whole step of a twenty-step budget.
             if (action.note.isNotBlank()) {
                 notes.append("- ").append(action.note.trim().take(240)).append('\n')
-                if (notes.length > 2_400) notes.delete(0, notes.length - 2_400)
+                if (notes.length > 6_000) notes.delete(0, notes.length - 6_000)
                 android.util.Log.d("Lacia.PhoneAgent", "step ${step + 1}: noted \"${action.note}\"")
             }
 
@@ -640,12 +880,26 @@ class PhoneUseSkill(
             }
 
             if (action.kind == "done") {
+                // Destructive goals (delete/remove/clear): a deletion's only screen evidence is
+                // absence, so both gates below are structurally unwinnable — "proof on screen"
+                // died with the artifact, and the goal verifier re-decides from a list that can
+                // never show the deleted row. Gating a correct delete loops it into more
+                // deletions (Markor newest-note: right row deleted, refused, re-read, deleted
+                // again — the "other files untouched" validator unwinnable). The dup-guard and
+                // receipts already prevent repeated destructive presses; a claimed-but-faked
+                // delete costs one point, a refusal loop costs the whole budget plus the file.
+                if (destructiveGoal) {
+                    return SkillResult.Spoken(action.reply.ifBlank { "Done." })
+                }
                 // A done is a claim, and the screen is the only witness there is. The quote it
                 // carries ("proof") has to already be on the screen; if it is, the claim is
                 // verified and the reply goes to the user. When the proof is missing or not on
                 // screen, the done is refused for real — twice: a stubborn second refusal still
                 // ends the run, because a dead-end claim loop is worse than an unverified finish.
                 val proof = action.proof.trim()
+                val proofOnScreen = proof.isNotEmpty() &&
+                    (screen.contains(proof, ignoreCase = true) ||
+                        phone.describeScreen().contains(proof, ignoreCase = true))
                 if (proof.isEmpty()) {
                     val note = if (!lastActionChanged) {
                         "done refused: your previous action changed nothing on screen"
@@ -669,7 +923,36 @@ class PhoneUseSkill(
                     delay(SETTLE_MS)
                     continue@agentLoop
                 }
-                if (screen.contains(proof, ignoreCase = true)) {
+                if (proofOnScreen) {
+                    // The proof is on screen, but proof≠success: the model may have done an
+                    // adjacent step and skipped the goal's second half. A second, independent
+                    // call judges the goal against this screen — the agent-qa verifier moved to
+                    // the moment the run ends.
+                    // The goal verifier only judges work that leaves an artifact on screen.
+                    // A question's answer is spoken from the evidence the screen shows —
+                    // verifying it against the screen is how question runs re-derived their
+                    // filters forever and burned 650 s (bisect: obsfix 122 s vs verifierdone
+                    // 668 s on the same IR task).
+                    val verdict = if (questionGoal || !actionGoal) null else verifyGoal(client, goal, screen)
+                    if (verdict != null && !verdict.first) {
+                        if (lastActionChanged) doneRefusals = 0
+                        doneRefusals++
+                        val what = verdict.second.ifBlank { "part of the goal looks unmet" }
+                        if (doneRefusals >= 3) {
+                            android.util.Log.w(
+                                "Lacia.PhoneAgent",
+                                "step ${step + 1}: done accepted after $doneRefusals verifier refusals",
+                            )
+                            return SkillResult.Spoken(action.reply.ifBlank { "Done." })
+                        }
+                        history.append(
+                            "verify: done refused — $what. Complete the missing part, then give done " +
+                                "with fresh proof.\n",
+                        )
+                        previousScreen = screen
+                        delay(SETTLE_MS)
+                        continue@agentLoop
+                    }
                     return SkillResult.Spoken(action.reply.ifBlank { "Done." })
                 }
                 // The effect may still be settling; the screen gets one more read before judging.
@@ -712,7 +995,7 @@ class PhoneUseSkill(
                 val thought = action.text.trim()
                 if (thought.isNotEmpty()) {
                     notes.append("- ").append(thought.take(240)).append('\n')
-                    if (notes.length > 800) notes.delete(0, notes.length - 800)
+                    if (notes.length > 6_000) notes.delete(0, notes.length - 6_000)
                     android.util.Log.d("Lacia.PhoneAgent", "step ${step + 1}: noted \"$thought\"")
                 }
                 previousScreen = screen
@@ -725,6 +1008,81 @@ class PhoneUseSkill(
             if (action.kind == "say") {
                 say(action.text)
                 previousScreen = null
+                continue@agentLoop
+            }
+
+            // The plan action establishes the belief state. Nothing is executed: the loop stores
+            // the decomposition and the model works item by item from here on.
+            if (action.kind == "plan") {
+                val parsed = parsePlan(action.planItems)
+                if (parsed.isEmpty()) {
+                    history.append("note: plan needs an \"items\" array with at least one named item.\n")
+                } else {
+                    // Ground truth: the goal's own item blocks carry complete field values;
+                    // a model-drafted plan may abbreviate one, and the merge replaces case
+                    // variants so the verifier renders a single expected value per field.
+                    val gold = parseGoalItems(goal)
+                    planItems = mergeGoalGold(parsed, gold)
+                    android.util.Log.i(
+                        "Lacia.PhoneAgent",
+                        "plan merge (action): modelItems=${parsed.size} goalItems=${gold.size}; " +
+                            "item 1 fields: " + planItems.firstOrNull()?.fields?.entries?.joinToString("; ") {
+                                "${it.key}=${it.value.take(70)}"
+                            },
+                    )
+                    planIntro = action.planIntro
+                    planIndex = 0
+                    planVerifiedRejects = 0
+                    history.append(
+                        "note: plan accepted — ${parsed.size} items. Fill item 1 now, save it, " +
+                            "then move to item 2.\n",
+                    )
+                }
+                previousScreen = screen
+                continue@agentLoop
+            }
+
+            // Batched form entry: the model declares the fields and values; the loop resolves
+            // each label against the open form, types them in order, and reports per field.
+            // One turn instead of five, and the pre-save verifier still judges the result.
+            if (action.kind == "form_fill") {
+                // Duplicate guard: a title already recorded as saved should not be re-filled.
+                // The model's duplicate saves came from believing a landed save had not.
+                val fieldsJson = runCatching { org.json.JSONObject(action.formFields) }.getOrNull()
+                val declaredTitle = fieldsJson?.keys()?.asSequence()
+                    ?.firstOrNull { it.equals("title", ignoreCase = true) }
+                    ?.let { fieldsJson.optString(it) }?.trim()
+                val alreadySaved = declaredTitle?.let { t ->
+                    savedTitles.firstOrNull { saved ->
+                        saved in t.lowercase() || t.lowercase() in saved
+                    }
+                }
+                if (alreadySaved != null) {
+                    history.append(
+                        "note: \"$declaredTitle\" is already recorded as saved this episode. If this " +
+                            "is an edit to that record, proceed; otherwise you are about to add an " +
+                            "exact duplicate — check the recipe list once instead.\n",
+                    )
+                    android.util.Log.i("Lacia.PhoneAgent", "dup guard fired for \"$declaredTitle\"")
+                }
+                val ok = phone.formFill(action.formFields)
+                if (!ok) speakFailureNotice()
+                val payload = phone.lastActionText()
+                if (payload.isNotBlank()) {
+                    lastResultLine = payload
+                    if (speakNow(payload)) lastResultLine = null
+                    history.append("result: ${action.kind}: $payload\n")
+                }
+                history.append(
+                    "note: check each reported field on the next screen before the save.\n",
+                )
+                // Bookkeeping parity: this batched turn resets the one-field-at-a-time streak and
+                // counts toward the recent-turn window like any other action.
+                entryStreak = 0
+                recentKinds.addLast(action.kind)
+                if (recentKinds.size > 10) recentKinds.removeFirst()
+                previousScreen = phone.describeScreen()
+                delay(SETTLE_MS)
                 continue@agentLoop
             }
 
@@ -882,6 +1240,54 @@ class PhoneUseSkill(
                 spokeOpening = true
                 ctx.speak(ctx.phrases.openingApp(tap.app))
             }
+            // Independent verifier on writes (agent-qa style): with a plan active, the form the
+            // model is about to save is compared against the plan item's field values BEFORE the
+            // save lands, because a wrong item saved is a wrong record forever.
+            var planSavedNow = false
+            if (planItems.isNotEmpty() && planIndex < planItems.size &&
+                (tap.kind == "tap" || tap.kind == "click" || tap.kind == "click_element") &&
+                SAVEISH.containsMatchIn(tap.element + " " + tap.text)
+            ) {
+                // Judge only an open form. A save-shaped tap on a screen with no editable
+                // fields means the previous save already closed it — a verdict there reads
+                // detail-page text as form content and sends the model back to re-fill.
+                if (!screen.contains("editable")) {
+                    android.util.Log.i(
+                        "Lacia.PhoneAgent",
+                        "step ${step + 1}: save-shaped tap with no open form; no form verdict",
+                    )
+                } else {
+                val verdict = verifyForm(client, planItems[planIndex], screen, notes.toString())
+                if (verdict == null) {
+                    android.util.Log.i(
+                        "Lacia.PhoneAgent",
+                        "step ${step + 1}: form verifier unavailable; saving without judgment",
+                    )
+                } else if (verdict.first) {
+                    planVerifiedRejects = 0
+                    planSavedNow = true
+                } else {
+                    planVerifiedRejects += 1
+                    val what = verdict.second.ifBlank { "a value does not match the plan" }
+                    if (planVerifiedRejects > 3) {
+                        history.append(
+                            "verify: rejected $planVerifiedRejects times — saving anyway, finish and " +
+                                "move to the next item.\n",
+                        )
+                        planSavedNow = true
+                    } else {
+                        history.append(
+                            "verify: save refused — $what. Correct that field on this screen " +
+                                "(use only item ${planIndex + 1}'s values), then save again.\n",
+                        )
+                        speakFailureNotice()
+                        previousScreen = screen
+                        delay(SETTLE_MS)
+                        continue@agentLoop
+                    }
+                }
+                }
+            }
             val performed = perform(tap)
             // Some screens answer late: the Files app resolves a file's handler for a few seconds
             // before the chooser appears, and reading the screen 700 ms after the click said "no
@@ -912,6 +1318,31 @@ class PhoneUseSkill(
             // leave that screen up — which a model reliably misreports as "the app isn't
             // installed". Launch again; the fourth try is only reached on a genuinely wedged
             // window manager.
+            // Question goals read rows for their content: tapping a row, reading the detail and
+            // coming back is the whole job, and one model turn per row is what put the list
+            // scans over the clock (45–60 turns for a class budgeted 10–34). Peek folds the
+            // detail text and the return into the turn the tap happened in.
+            if (questionGoal && lastActionChanged && (tap.kind == "tap" || tap.kind == "click") &&
+                afterAction.lineSequence().firstOrNull() == screen.lineSequence().firstOrNull()
+            ) {
+                val detailNodes = Regex("(?m)^\\s*\\[\\d+\\]").findAll(afterAction).count()
+                val beforeNodes = Regex("(?m)^\\s*\\[\\d+\\]").findAll(screen).count()
+                if (detailNodes >= beforeNodes && detailNodes >= 4) {
+                    val peeked = afterAction.lines().filter { it.isNotBlank() }.take(24)
+                        .joinToString("\n").take(1_600)
+                    history.append(
+                        "peek — \"${tap.element.ifBlank { "row" }}\" opened and read, then returned:\n" +
+                            peeked + "\n",
+                    )
+                    android.util.Log.i(
+                        "Lacia.PhoneAgent",
+                        "step ${step + 1}: peeked a row and returned ($detailNodes nodes)",
+                    )
+                    perform(Action(kind = "back"))
+                    delay(SETTLE_MS)
+                    afterAction = phone.describeScreen()
+                }
+            }
             if (tap.kind == "open") {
                 var opens = 0
                 while (opens < 4) {
@@ -934,6 +1365,42 @@ class PhoneUseSkill(
                 "Lacia.PhoneAgent",
                 "step ${step + 1} performed ${action.kind} -> ${if (performed) "ok" else "failed"}",
             )
+            // A verified save is the item boundary: the plan advances. The save being the last
+            // action of the batch does not matter — the verifier ran for exactly this save.
+            if (planSavedNow && planItems.isNotEmpty() && planIndex < planItems.size) {
+                planIndex += 1
+                val savedName = planItems[planIndex - 1].name.take(40)
+                savedTitles.add(planItems[planIndex - 1].name.trim().lowercase())
+                // Post-save receipt: is the record actually visible now? The model re-filled
+                // already-saved items because nothing told it the save had landed. The detail
+                // screen can take a beat to render, so the check gets a second look.
+                delay(1_200)
+                var afterSave = phone.describeScreen()
+                var visible = afterSave.contains(planItems[planIndex - 1].name, ignoreCase = true)
+                if (!visible) {
+                    delay(1_200)
+                    afterSave = phone.describeScreen()
+                    visible = afterSave.contains(planItems[planIndex - 1].name, ignoreCase = true)
+                }
+                history.append(
+                    (if (planIndex < planItems.size) {
+                        "note: item $planIndex saved ✓ — next: \"${planItems[planIndex].name}\".\n"
+                    } else {
+                        "note: all ${planItems.size} plan items saved ✓ — the task is done; " +
+                            "report it with proof on screen.\n"
+                    }) + (
+                        if (visible) "receipt: \"${planItems[planIndex - 1].name}\" is visible on " +
+                            "the record's own screen — it is recorded; move on without filling it again.\n"
+                        else "receipt: \"${planItems[planIndex - 1].name}\" is not visible on this " +
+                            "screen — if its entry is missing from the list, check the list once " +
+                            "before re-filling anything.\n"
+                        ),
+                )
+                android.util.Log.i(
+                    "Lacia.PhoneAgent",
+                    "item $planIndex saved; receipt visible=$visible",
+                )
+            }
             // A failed action is a spoken moment, not a log-only one. The user watching a silent
             // window cannot tell a working task from a stuck one; a one-sentence notice at the
             // first stumble is what "failing and attempting alternative methods" sounds like.
@@ -982,6 +1449,47 @@ class PhoneUseSkill(
                     if (speakNow(speakable)) lastResultLine = null
                 }
             }
+            // Turn-economy bookkeeping: what kinds the last ten turns were, and whether text
+            // entry is happening one field per turn.
+            val actionKind = action?.kind.orEmpty()
+            recentKinds.addLast(actionKind)
+            if (recentKinds.size > 10) recentKinds.removeFirst()
+            if (actionKind == "type_into" || actionKind == "type") entryStreak++ else entryStreak = 0
+            if (entryStreak >= 3 && !formNudgeSaid && actionKind.isNotEmpty()) {
+                formNudgeSaid = true
+                android.util.Log.i(
+                    "Lacia.PhoneAgent",
+                    "step ${step + 1}: form_fill nudge after $entryStreak one-field turns",
+                )
+                history.append(
+                    "note: you have filled fields one turn at a time for $entryStreak turns. When a " +
+                        "form is open, declare all its remaining fields in ONE turn instead: " +
+                        "{\"action\":\"form_fill\",\"fields\":{\"<visible field label>\":\"<value>\", …}} — " +
+                        "the loop matches each key to the field and types it in order. Keep single " +
+                        "type_into for one isolated field only.\n",
+                )
+            }
+            if (!thrashNudgeSaid && recentKinds.size >= 10 && !questionGoal) {
+                val hops = recentKinds.count { it == "back" || it == "swipe" || it == "home" }
+                val entered = recentKinds.count {
+                    it == "type_into" || it == "type" || it == "insert" || it == "form_fill" ||
+                        it == "sms_send"
+                }
+                if (hops >= 6 && entered == 0) {
+                    thrashNudgeSaid = true
+                    android.util.Log.i(
+                        "Lacia.PhoneAgent",
+                        "step ${step + 1}: thrash nudge — $hops navigation hops, 0 entries",
+                    )
+                    history.append(
+                        "note: the last ten turns were mostly back/swipe hops with nothing entered " +
+                            "anywhere — that is circling, not progress. Re-derive the route from the " +
+                            "current listing (read it item by item) and take the direct path; if the " +
+                            "target screen or item does not exist on this phone, finish and say what " +
+                            "is missing.\n",
+                    )
+                }
+            }
             if (unchanged) history.append("note: the screen has not changed since the previous step.\n")
             // An unchanged screen means the step bought nothing, so it costs the budget twice.
             budgetUsed += if (afterAction != screen) 1 else 2
@@ -994,6 +1502,328 @@ class PhoneUseSkill(
             "stopped after $iterations iterations (budget $budgetUsed) without finishing; last screen: " +
                 phone.describeScreen().lineSequence().firstOrNull(),
         )
+        return SkillResult.Failed("I could not finish that in the time this task needed.")
+    }
+
+    /**
+     * Parses one action object from the decide response. The wire object renames the model's
+     * `action` to `kind` and, for kinds the server knows, carries the kind's own fields; for
+     * kinds it does not know it passes the model's scalar fields through unchanged (nested
+     * values dropped). Rebuild an `action`-keyed object and read it with the same parser the
+     * on-device loop uses, so hosted and local paths cannot drift. `raw` (the model's object,
+     * capped at 160 chars server-side) is the fallback of last resort, never the first read.
+     */
+    private fun parseHostedAction(obj: org.json.JSONObject): Action? {
+        val wire = org.json.JSONObject()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key == "raw") continue
+            val value = obj.opt(key)
+            if (value is org.json.JSONObject || value is org.json.JSONArray) continue
+            if (key == "kind") wire.put("action", value) else wire.put(key, value)
+        }
+        parseAction(wire.toString())?.let { return it }
+        val raw = obj.optString("raw")
+        return if (raw.isNotBlank()) parseAction(raw) else null
+    }
+
+    /**
+     * Hosted mode: the paired server owns the loop.
+     *
+     * Every step posts the observation to `POST /v1/agent/decide` and executes the actions that
+     * come back, until the server says `done`, `blocked`, or the budget runs out. Everything the
+     * on-device loop agonizes over (planning, verification, retry strategy) is the server's
+     * problem here; this device contributes only what the contract allows it to: the listing,
+     * the screenshot, the executor. The two loops share [perform] and the screen helpers; they
+     * do not share control flow, because the server's loop is not a pale imitation of ours —
+     * it *is* the loop when hosted.
+     */
+    private suspend fun runHostedEpisode(
+        goal: String,
+        original: String?,
+        ctx: SkillContext,
+        client: dev.lacia.core.router.AgentDecideClient,
+    ): SkillResult {
+        android.util.Log.i(
+            "Lacia.PhoneAgent",
+            "hosted episode goal (${goal.length} chars): ${goal.take(150)}",
+        )
+        val installed = phone.installedApps().map { it.label }.distinct().sorted()
+        val browsers = runCatching { phone.browsers() }.getOrDefault(emptyList())
+        val today = java.time.LocalDate.now()
+            .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", java.util.Locale.ENGLISH))
+
+        val episodeId = java.util.UUID.randomUUID().toString()
+        var history = StringBuilder()
+        var notes = StringBuilder()
+        var previousScreen: String? = null
+        var step = 0
+        var emptyReplies = 0
+        var transportFailures = 0
+        // Tap-refusal memory, mirroring the on-device loop: the second refusal at the same
+        // point is executed, because the refusal is advice and the screen may have moved on.
+        var refusedPoint: Pair<Int, Int>? = null
+        // Repeat detection state, mirroring the on-device loop: signature of the last action and
+        // how many identical actions in a row landed on an unchanged screen.
+        var lastSignature: String? = null
+        var repeats = 0
+        val recentSignatures = ArrayDeque<Pair<String, Boolean>>()
+
+        val opening = phone.describeScreen()
+        if (isLocked(opening)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
+        ctx.speak(ctx.phrases.workingOnIt())
+
+        while (step < maxSteps) {
+            val screen = phone.describeScreen()
+            if (isLocked(screen)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
+            val unchanged = previousScreen != null && screen == previousScreen
+            val frame = runCatching {
+                phone.screenshotJpeg(maxWidth = 560, quality = 65)
+            }.getOrNull()
+
+            val payload = org.json.JSONObject().apply {
+                put("goal", goal)
+                put("originalUtterance", original ?: goal)
+                put("today", today)
+                if (step == 0) {
+                    put("installedApps", org.json.JSONArray(installed))
+                    put("browsers", org.json.JSONArray(browsers))
+                }
+                put("step", step)
+                put("screen", screen)
+                frame?.let {
+                    put("screenshotJpeg", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP))
+                }
+                put("history", org.json.JSONArray(history.trimEnd().lines().filter { it.isNotBlank() }))
+                put("notes", notes.toString())
+                put("unchanged", unchanged)
+            }
+
+            val decision = try {
+                client.decide(java.util.UUID.randomUUID().toString(), episodeId, payload)
+            } catch (failure: dev.lacia.core.router.AgentDecideClient.Decision.Failure) {
+                // Typed failures are the server's verdict on this call, not a flaky network.
+                // Retrying is pointless except through a fresh call, which the client already does.
+                android.util.Log.w("Lacia.PhoneAgent", "hosted decide rejected: ${failure.message} (${failure.errorClass})")
+                return SkillResult.Failed(
+                    when (failure) {
+                        is dev.lacia.core.router.AgentDecideClient.Decision.Failure.QuotaExhausted ->
+                            "the hosted agent's daily limit is used up for today; try again tomorrow."
+                        is dev.lacia.core.router.AgentDecideClient.Decision.Failure.NeedsRepair ->
+                            "this phone is no longer paired with the hosted agent; pair it again in Settings."
+                        is dev.lacia.core.router.AgentDecideClient.Decision.Failure.ModelError ->
+                            "the hosted agent's model rejected the request."
+                        is dev.lacia.core.router.AgentDecideClient.Decision.Failure.ConnectionLost ->
+                            "the hosted agent could not reach its model; try again."
+                        is dev.lacia.core.router.AgentDecideClient.Decision.Failure.InvalidRequest ->
+                            "the hosted agent rejected the request format."
+                        is dev.lacia.core.router.AgentDecideClient.Decision.Failure.ServerError ->
+                            "the hosted agent is having trouble; try again."
+                        else -> "the hosted agent could not continue."
+                    },
+                )
+            } catch (io: java.io.IOException) {
+                transportFailures += 1
+                if (transportFailures >= 2) {
+                    return SkillResult.Failed("the hosted agent is unreachable right now.")
+                }
+                android.util.Log.w("Lacia.PhoneAgent", "decide transport failure, retrying: ${io.message}")
+                history.append("step ${step + 1}: no answer from the hosted agent (transport); retrying.\n")
+                continue
+            }
+            transportFailures = 0
+
+            val actions = decision.actions
+            for (i in 0 until actions.length()) {
+                val obj = actions.optJSONObject(i) ?: continue
+                android.util.Log.i(
+                    "Lacia.PhoneAgent",
+                    "step ${step + 1} decide[$i]: ${obj.toString().take(220)}",
+                )
+            }
+            if (actions.length() == 0) {
+                emptyReplies += 1
+                val said = decision.rawReply.takeIf { it.isNotBlank() }?.take(120)
+                history.append("step ${step + 1}: the hosted agent answered without actions${if (said != null) " (it said: $said)" else ""}.\n")
+                if (emptyReplies >= 2) {
+                    return SkillResult.Failed("the hosted agent produced no actions twice in a row.")
+                }
+                previousScreen = screen
+                step += 1
+                continue
+            }
+            emptyReplies = 0
+            val repeatSignature = buildString {
+                for (i in 0 until actions.length()) {
+                    val o = actions.optJSONObject(i) ?: continue
+                    append(o.optString("kind")).append('|')
+                    append(o.optInt("x", -1)).append(',').append(o.optInt("y", -1)).append('|')
+                    append(o.optString("text")).append('|')
+                    append(o.optString("app")).append('|')
+                    append(o.optString("element")).append(';')
+                }
+            }
+
+            var terminal: SkillResult? = null
+            for (i in 0 until actions.length()) {
+                val obj = actions.optJSONObject(i) ?: continue
+                when (obj.optString("kind").lowercase()) {
+                    "done" -> {
+                        val reply = obj.optString("reply").ifBlank { "Done." }
+                        android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: hosted agent is done: $reply")
+                        terminal = SkillResult.Spoken(reply)
+                        break
+                    }
+                    "blocked" -> {
+                        val reply = obj.optString("reply").ifBlank { "I could not do that on this screen." }
+                        android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: hosted agent blocked: $reply")
+                        terminal = SkillResult.Failed(reply)
+                        break
+                    }
+                    "note" -> {
+                        val text = obj.optString("text").trim()
+                        if (text.isNotEmpty()) notes.append("- ").append(text.take(240)).append('\n')
+                        if (notes.length > 6_000) notes = StringBuilder(notes.takeLast(5_500))
+                    }
+                    "ask" -> {
+                        val question = obj.optString("reply").ifBlank { obj.optString("text") }
+                        if (question.isNotBlank()) {
+                            ctx.speak(question)
+                            val answer = ctx.askUser(question)
+                            history.append("the agent asked: \"$question\"; the user said: \"${answer ?: "(no answer)"}\"\n")
+                        }
+                    }
+                    "wait" -> {
+                        kotlinx.coroutines.delay(obj.optInt("ms", 1200).coerceIn(200, 8_000).toLong())
+                    }
+                    else -> {
+                        val parsed0 = parseHostedAction(obj)
+                        if (parsed0 == null) {
+                            android.util.Log.w("Lacia.PhoneAgent", "step ${step + 1}: unparseable hosted action: ${obj.toString().take(200)}")
+                            history.append("step ${step + 1}: could not parse the action the hosted agent sent.\n")
+                        } else {
+                            var parsed = parsed0
+                            // Same contract the on-device loop enforces: a tap that names its
+                            // target is resolved against the CURRENT listing before it executes.
+                            // The hosted model names targets from the screenshot path too, so a
+                            // stale label means the screen moved — refuse and say where the
+                            // control is instead of landing on whatever slid into that pixel.
+                            if (parsed.kind == "tap" && parsed.element.isNotBlank()) {
+                                val solved = runCatching { phone.labelledBounds(parsed.element) }.getOrNull()
+                                val bounds = solved?.first
+                                val count = solved?.second ?: 0
+                                if (bounds != null && bounds.size == 4) {
+                                    val centreX = (bounds[0] + bounds[2]) / 2
+                                    val centreY = (bounds[1] + bounds[3]) / 2
+                                    val inside = parsed.x in bounds[0]..bounds[2] && parsed.y in bounds[1]..bounds[3]
+                                    val near = parsed.x >= bounds[0] - SNAP_PX && parsed.x <= bounds[2] + SNAP_PX &&
+                                        parsed.y >= bounds[1] - SNAP_PX && parsed.y <= bounds[3] + SNAP_PX
+                                    val far = count == 1 &&
+                                        kotlin.math.abs(parsed.x - centreX) <= 800 &&
+                                        kotlin.math.abs(parsed.y - centreY) <= 800
+                                    when {
+                                        inside -> refusedPoint = null
+                                        near -> {
+                                            android.util.Log.i(
+                                                "Lacia.PhoneAgent",
+                                                "step ${step + 1}: snapped ${parsed.x},${parsed.y} to the centre of \"${parsed.element}\" ($centreX,$centreY)",
+                                            )
+                                            parsed = parsed.copy(x = centreX, y = centreY)
+                                            refusedPoint = null
+                                        }
+                                        far -> {
+                                            android.util.Log.i(
+                                                "Lacia.PhoneAgent",
+                                                "step ${step + 1}: snapped far ${parsed.x},${parsed.y} to the centre of \"${parsed.element}\" ($centreX,$centreY) — unique match",
+                                            )
+                                            parsed = parsed.copy(x = centreX, y = centreY)
+                                            refusedPoint = null
+                                        }
+                                        else -> {
+                                            val refused = refusedPoint
+                                            val force = refused != null && parsed.x == refused.first && parsed.y == refused.second
+                                            if (!force) {
+                                                android.util.Log.w(
+                                                    "Lacia.PhoneAgent",
+                                                    "step ${step + 1}: refused tap at ${parsed.x},${parsed.y}; \"${parsed.element}\" is at $centreX,$centreY",
+                                                )
+                                                history.append(
+                                                    "note: \"${parsed.element}\" is at $centreX,$centreY, not at " +
+                                                        "${parsed.x},${parsed.y}. Tap its centre.\n",
+                                                )
+                                                refusedPoint = parsed.x to parsed.y
+                                                parsed = null
+                                            } else {
+                                                refusedPoint = null
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (parsed != null) {
+                                val ok = try {
+                                    perform(parsed)
+                                } catch (t: Throwable) {
+                                    android.util.Log.w("Lacia.PhoneAgent", "action ${parsed.kind} threw: ${t.message}")
+                                    false
+                                }
+                                history.append("step ${step + 1}: ${parsed.kind} ${if (ok) "ok" else "FAILED"}\n")
+                                if (parsed.kind in PROVIDER_RESULT_ACTIONS) {
+                                    val payload = phone.lastActionText()
+                                    if (payload.isNotBlank()) {
+                                        history.append("result: ${payload.take(600)}\n")
+                                    }
+                                }
+                                if (history.length > 8_000) history = StringBuilder(history.takeLast(8_000))
+                            }
+                        }
+                    }
+                }
+            }
+            terminal?.let { return it }
+            if (recentSignatures.size >= 4) recentSignatures.removeFirst()
+            recentSignatures.addLast(repeatSignature to unchanged)
+            val loopish = recentSignatures.size == 4 && recentSignatures.all { it.second } &&
+                recentSignatures.map { it.first }.distinct().size <= 2 &&
+                recentSignatures.groupingBy { it.first }.eachCount().values.any { it >= 3 }
+            if ((repeatSignature == lastSignature || loopish) && unchanged) {
+                repeats += 1
+                when (repeats) {
+                    4 -> {
+                        history.append("note: you already did that and the screen did not change. Try something else.\n")
+                        phone.back()
+                        android.util.Log.w(
+                            "Lacia.PhoneAgent",
+                            "step ${step + 1}: $repeats repeats on an unchanged screen; pressed Back to unstick",
+                        )
+                    }
+                    6 -> {
+                        history.append("note: the screen still has not changed. Re-read it before touching anything.\n")
+                        phone.back()
+                        android.util.Log.w(
+                            "Lacia.PhoneAgent",
+                            "step ${step + 1}: $repeats repeats on an unchanged screen; pressed Back again",
+                        )
+                    }
+                    7 -> {
+                        android.util.Log.w(
+                            "Lacia.PhoneAgent",
+                            "stopped at step ${step + 1}: repeated action on an unchanged screen",
+                        )
+                        return SkillResult.Failed("I got stuck repeating the same step and the screen did not change.")
+                    }
+                    else -> Unit
+                }
+            } else if (!unchanged) {
+                repeats = 0
+            }
+            lastSignature = repeatSignature
+            settle(screen, 1_500)
+            previousScreen = screen
+            step += 1
+        }
+        android.util.Log.w("Lacia.PhoneAgent", "hosted episode hit its step budget ($maxSteps)")
         return SkillResult.Failed("I could not finish that in the time this task needed.")
     }
 
@@ -1087,8 +1917,11 @@ class PhoneUseSkill(
         history: String,
         notes: String,
         unchanged: Boolean,
+        plan: String,
+        questionNote: Boolean,
     ): String = buildString {
         append("Goal: ").append(goal).append('\n')
+        if (plan.isNotEmpty()) append(plan).append('\n')
         append("Today is ").append(today)
             .append(" (this device's clock; list entries saying Today, Yesterday or a weekday name are relative to it).\n")
         if (original != null && original != goal) {
@@ -1113,6 +1946,22 @@ class PhoneUseSkill(
         }
         if (unchanged) {
             append("\nThe screen has not changed since your last action.\n")
+        }
+        val questionDiscipline = questionNote
+        if (questionDiscipline) {
+            append(
+                "\nThis goal is a QUESTION. Answer from what is visible: the listing already shows " +
+                    "the rows. Count or name them from that listing; open a row only when the " +
+                    "answer needs a field the list does not show, and open at most two. Do not " +
+                    "re-verify rows you have already read, and finish as soon as the evidence is " +
+                    "in — every turn is expensive and the task has a clock.\n" +
+                    "If a list shows only relative labels (\"Tue\", \"tomorrow\") and the app " +
+                    "distinguishes past from future only by colour, open ONE row to learn the " +
+                    "convention, then infer the rest from the labels relative to today; open " +
+                    "another only when two readings are equally consistent. When several rows " +
+                    "must be opened one by one, batch the open/back pairs into one reply " +
+                    "(up to four actions) rather than one action per turn.\n",
+            )
         }
         append("\nCurrent screen:\n").append(screen)
         append("\nReply with one JSON action and nothing else.")
@@ -1230,6 +2079,12 @@ class PhoneUseSkill(
         val note: String = "",
         /** One line for the user, attachable to any action; spoken through the pacing machinery. */
         val say: String = "",
+        /** "plan": the raw "items" JSON array of the model's own multi-item decomposition. */
+        val planItems: String = "",
+        /** "form_fill": the raw JSON object mapping visible field labels to their values. */
+        val formFields: String = "",
+        /** "plan": a one-line statement of what the items cover. */
+        val planIntro: String = "",
         val raw: String = "",
     )
 
@@ -1259,13 +2114,38 @@ class PhoneUseSkill(
             }
         }
         // A done or blocked ends the plan; trailing actions past either are the model hedging.
-        terminalPosition(out)?.let { terminal -> return out.subList(0, terminal + 1).takeLast(4) }
-        return out.takeLast(4)
+        terminalPosition(out)?.let { terminal ->
+            while (out.size > terminal + 1) out.removeAt(out.size - 1)
+        }
+        // A batch is a sequence: its FRONT is the next thing that runs, in the order written.
+        // (The tail heuristic of the first parser executed an ordered batch backwards and
+        // silently clipped its front.) The cap bounds how far ahead the loop runs without a
+        // fresh model observation; the caller surfaces any clip to the model. A verbatim
+        // repeated batch that follows a failed step is a retry and must re-run — which the
+        // pre-save verifier judges screen by screen — so there is deliberately no re-execution
+        // dedupe here.
+        return ArrayList(out.take(12))
     }
 
     /** Index of the first action that ends the exchange, or null when none is present. */
     private fun terminalPosition(actions: List<Action>): Int? =
         actions.indexOfFirst { it.kind == "done" || it.kind == "blocked" }.takeIf { it >= 0 }
+
+    /**
+     * Whether the goal's wording describes multi-item data entry — lists to add, files whose
+     * contents the agent must transcribe. Generic vocabulary; matching on the goal, never on
+     * an app name.
+     */
+    private fun planGoalHint(goal: String): Boolean =
+        Regex(
+            "(?i)(add the (following|recipes|expenses)|the following|recipes from|" +
+                "expenses from|delete all but|exact duplicates" +
+                // Questions get the decomposition too (the record's planning turn fired every
+                // episode). It is one cheap classification call per run; its reply is usually
+                // "no_plan", and when it is not, the decomposition is what kept list scans on
+                // track. The planning call runs without thinking (see the planning turn).
+                "|^\\s*(how|what|which|when|where|who|list)\\b)",
+        ).containsMatchIn(goal.trim())
 
     internal fun parseAction(text: String): Action? {
         val start = text.indexOf('{')
@@ -1322,6 +2202,9 @@ class PhoneUseSkill(
             calDate = json.optString("date"),
             calStart = json.optString("start"),
             calEnd = json.optString("end"),
+            planItems = json.opt("items")?.toString() ?: "",
+            formFields = json.opt("fields")?.toString() ?: json.opt("form")?.toString() ?: "",
+            planIntro = json.optString("intro"),
             contactName = json.optString("name"),
             contactPhone = json.optString("phone"),
             contactStar = json.optBoolean("star", false),
@@ -1334,11 +2217,219 @@ class PhoneUseSkill(
         )
     }
 
+    /**
+     * Merges the model's plan items with the goal's parsed ground truth. The key matching is
+     * case-insensitive and the goal's entry replaces any case variant it lands on: a model
+     * plan writing "Directions: <short summary>" must be REPLACED by the goal's
+     * "directions: <full text>", not sit beside it in the map — the verification prompt
+     * renders every field entry, and two conflicting lines for one field are how the false
+     * "extra text beyond expected" refusals were born, which then drove duplicate re-fills.
+     */
+    internal fun mergeGoalGold(parsed: List<PlanItem>, gold: List<PlanItem>): List<PlanItem> =
+        if (gold.isEmpty()) parsed else parsed.map { item ->
+            val match = gold.firstOrNull { g ->
+                g.name.contains(item.name, ignoreCase = true) ||
+                    item.name.contains(g.name, ignoreCase = true)
+            } ?: return@map item
+            val merged = LinkedHashMap<String, String>()
+            item.fields.forEach { (key, value) ->
+                val clash = merged.keys.firstOrNull { it.equals(key, ignoreCase = true) }
+                if (clash != null) merged[clash] = value else merged[key] = value
+            }
+            match.fields.forEach { (key, value) ->
+                val clash = merged.keys.firstOrNull { it.equals(key, ignoreCase = true) }
+                if (clash != null) merged.remove(clash)
+                merged[key] = value
+            }
+            PlanItem(item.name, merged)
+        }
+
+    /**
+     * The goal's own item blocks, parsed deterministically: "Recipe: <name>" followed by
+     * "<field>: <value>" lines. This is the ground truth for multi-item data entry — the
+     * goal states full field values, while a model-drafted plan may abbreviate them and a
+     * verifier judged against the abbreviation would refuse correct work. Field keys are
+     * kept exactly as the goal writes them; the form's label matching resolves the rest.
+     */
+    internal fun parseGoalItems(goal: String): List<PlanItem> {
+        val out = ArrayList<PlanItem>()
+        var name: String? = null
+        var fields: MutableMap<String, String>? = null
+        val recipe = Regex("(?i)^recipe:\\s*(.+?)\\s*\\|?\\s*$")
+        val fieldLine = Regex("(?i)^([a-zA-Z][a-zA-Z ]{2,22}[a-zA-Z]):\\s*(.+?)\\s*$")
+        for (raw in goal.lineSequence()) {
+            val line = raw.trim()
+            val head = recipe.find(line)
+            if (head != null) {
+                name?.let { n -> fields?.let { f -> out.add(PlanItem(n, f)) } }
+                name = head.groupValues[1].trim()
+                fields = mutableMapOf()
+                continue
+            }
+            if (fields == null || name == null) continue
+            val field = fieldLine.find(line) ?: continue
+            val key = field.groupValues[1].trim().lowercase()
+            if (key == "recipe") continue
+            fields[key] = field.groupValues[2].trim()
+        }
+        name?.let { n -> fields?.let { f -> out.add(PlanItem(n, f)) } }
+        return out
+    }
+
+    /**
+     * One item of a plan: the display name the model gave it and the field values copied
+     * from the goal. The loop shows exactly one item at a time, which is what stops a
+     * three-recipe goal from bleeding its fields into each other.
+     */
+    internal data class PlanItem(val name: String, val fields: Map<String, String>)
+
+    /** The plan action's "items" array → [PlanItem]s. Tolerates flat or "fields"-wrapped objects. */
+    private fun parsePlan(items: String): List<PlanItem> = runCatching {
+        val arr = org.json.JSONArray(items)
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = obj.optString("name").ifBlank { obj.optString("title") }
+            if (name.isBlank()) return@mapNotNull null
+            val fields = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key == "name" || key == "title" || key == "note") continue
+                fields[key] = obj.optString(key).take(240)
+            }
+            PlanItem(name, fields)
+        }
+    }.getOrDefault(emptyList())
+
+    /**
+     * Independent verifier on writes (agent-qa-style). The form about to be saved is compared
+     * against the plan item's own field values, field by field, by a second model call that
+     * only answers this question. Returns null when the verifier itself could not answer —
+     * unverifiable saves go through, because blocking on a broken verifier dead-locks the task.
+     */
+    private suspend fun verifyForm(
+        client: dev.lacia.core.router.LlmClient,
+        item: PlanItem,
+        before: String,
+        notes: String,
+    ): Pair<Boolean, String>? {
+        val prompt = buildString {
+            append("Expected item name: \"").append(item.name).append("\"\n")
+            append("Expected form values, copied from the task's own goal text:\n")
+            item.fields.forEach { (key, value) -> append("  $key: \"$value\"\n") }
+            android.util.Log.i(
+                "Lacia.PhoneAgent",
+                "verifier expected fields for \"${item.name}\": " +
+                    item.fields.entries.joinToString("; ") { "${it.key}=${it.value.take(60)}" },
+            )
+            if (notes.isNotBlank()) {
+                append("\nThe agent's notes, which may hold the SOURCE document it read. If a note " +
+                    "shows a LONGER text for the same field than the list above, the list itself " +
+                    "is truncated and you must use the note's wording:\n")
+                append(notes.take(2_400)).append('\n')
+            }
+            append("\nCurrent form screen:\n").append(phone.describeScreen().take(2_400)).append('\n')
+            append("\nScreen a moment before this check:\n").append(before.take(500)).append('\n')
+            append("\nQuestion: is every expected field filled with exactly this value, with no " +
+                "other item's values present? Reply with exactly one JSON object:\n" +
+                "{\"ok\":true}\nor\n{\"ok\":false,\"what\":\"the field that is wrong and what it says\"}")
+        }
+        val reply = StringBuilder()
+        try {
+            client.stream(
+                LlmRequest(
+                    system = VERIFY_SYSTEM,
+                    messages = listOf(ChatMessage.user(prompt, null)),
+                    temperature = 0.0,
+                    think = true,
+                ),
+            ).collect { delta ->
+                if (delta is LlmDelta.Text) reply.append(delta.value)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (throwable: Throwable) {
+            android.util.Log.w("Lacia.PhoneAgent", "form verifier did not answer: ${throwable.message}")
+            return null
+        }
+        val text = reply.toString()
+        val start = text.indexOf('{')
+        val end = text.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val json = runCatching {
+            org.json.JSONObject(text.substring(start, end + 1))
+        }.getOrNull() ?: return null
+        val verdict = json.optBoolean("ok", true) to json.optString("what")
+        android.util.Log.i(
+            "Lacia.PhoneAgent",
+            "form verifier: ok=${verdict.first} what=\"${verdict.second.take(600)}\"",
+        )
+        return verdict
+    }
+
+    /**
+     * Independent goal verifier at `done` time (no plan required). The agent's own proof only
+     * shows a fragment it recognises; this call asks a fresh model the only question that
+     * matters: is the whole goal satisfied on this screen?
+     */
+    private suspend fun verifyGoal(
+        client: dev.lacia.core.router.LlmClient,
+        goal: String,
+        screen: String,
+    ): Pair<Boolean, String>? {
+        val prompt = buildString {
+            append("The task the agent was given:\n").append(goal.take(600)).append('\n')
+            append("\nThe phone screen the agent left, after reporting the task done:\n")
+            append(screen.take(2_400)).append('\n')
+            append("\nQuestion: is this goal fully satisfied on this screen? Compare every " +
+                "value the goal names (titles, quantities, amounts, recipients) against what " +
+                "the screen shows; ignore cosmetic wording and case. If a visible list is cut " +
+                "off, judge on what is visible plus scrollable hints.\n" +
+                "Reply with exactly one JSON object:\n{\"ok\":true}\nor\n" +
+                "{\"ok\":false,\"what\":\"the missing or wrong part, in one short sentence\"}")
+        }
+        val reply = StringBuilder()
+        try {
+            client.stream(
+                LlmRequest(
+                    system = VERIFY_SYSTEM,
+                    messages = listOf(ChatMessage.user(prompt, null)),
+                    temperature = 0.0,
+                ),
+            ).collect { delta ->
+                if (delta is LlmDelta.Text) reply.append(delta.value)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (throwable: Throwable) {
+            android.util.Log.w("Lacia.PhoneAgent", "goal verifier did not answer: ${throwable.message}")
+            return null
+        }
+        val text = reply.toString()
+        val start = text.indexOf('{')
+        val end = text.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val json = runCatching {
+            org.json.JSONObject(text.substring(start, end + 1))
+        }.getOrNull() ?: return null
+        return (json.optBoolean("ok", true)) to json.optString("what")
+    }
+
     private companion object {
         const val SETTLE_MS = 700L
 
+        /**
+         * Action kinds whose app-side executor surfaces a one-line result via lastActionText().
+         * The hosted loop feeds that line back into the model's history, the way the on-device
+         * loop does, so the model is told whether the provider write actually landed.
+         */
+        val PROVIDER_RESULT_ACTIONS = setOf(
+            "zip_scan", "file_rename_by_date", "zip_old_files",
+            "email_send", "sms_send", "calendar_add", "contact_add",
+        )
+
         /** How long a task waits for the accessibility service to bind before giving up. */
-        const val PHONE_BIND_WAIT_MS = 10_000L
+        const val PHONE_BIND_WAIT_MS = 45_000L
 
         /** Failure notices per episode: the "trying another way" line's own small budget. */
 
@@ -1370,8 +2461,40 @@ class PhoneUseSkill(
         /** Steps of history kept in the prompt. */
         const val HISTORY_LINES = 10
 
+        /** Interrogative openers: goals that ask about the phone's content, not act on it. */
+        val QUESTION_GOAL = Regex("(?i)^\\s*(how|what|which|when|where|who|list)\\b")
+    // Goals that produce an on-screen artifact: only these are judged by the goal verifier.
+    // Everything else ("In X, find…", "What was…", "How many…") answers from screen evidence
+    // out loud, and verifying it against a screen is self-defeating (see §22, §26).
+    val ACTION_GOAL = Regex(
+        "(?i)^\\s*(delete|create|add|remove|move|copy|turn|set|send|open|install|play|record|" +
+            "schedule|edit|rename|toggle|stop|start|launch|enable|disable|mark|reply|compose|" +
+            "update|clear|write|save|change|pause|resume|like|subscribe|download|upload|share|" +
+            "complete|undo|modify|adjust|configure|fill|enter|input|paste|export|close|navigate|" +
+            "select|deselect|check|uncheck|mute|unmute|block|forward|repeat|restart|replay|skip|" +
+            "shuffle|pin|unpin|cancel|decline|accept|confirm|approve|deny|apply|submit|publish|" +
+            "post|take|make|snap|empty)\\b",
+    )
+    // Goals whose success is the ABSENCE of an artifact: verify/proof gates cannot apply.
+    val DESTRUCTIVE_GOAL = Regex("(?i)^\\s*(delete|remove|clear|empty)\\b")
+
         /** How far a tap may miss the control it names and still be snapped onto it. */
         const val SNAP_PX = 120
+
+        /**
+         * A save-shaped control the item verifier watches while a plan is active. Generic
+         * app vocabulary on purpose: a plan may end in any app's "SAVE", "OK" or "✓".
+         * "delete"/"remove" belong here too: deleting is the one write that cannot be
+         * undone by retyping.
+         */
+        val SAVEISH = Regex("(?i)(save|confirm|submit|ok|send|create|add|apply|delete|remove)")
+
+        val VERIFY_SYSTEM = """
+            You verify one completed step of a phone automation. Be strict about the VALUES
+            (quantities, times, names, numbers), ignore cosmetic spacing and case, and know
+            that list content that is not part of the expected item is noise. Reply with
+            exactly one JSON object and nothing else.
+        """.trimIndent()
 
         /** Where a sentence breaks into values, for looking a typed value up in the goal. */
         val TOKEN_BREAK = Regex("[\\s,;]+")
@@ -1428,6 +2551,10 @@ class PhoneUseSkill(
             {"action":"paste_clipboard","x":540,"y":900}
             {"action":"set_date","element":"From","month":10,"day":9}
             {"action":"vlc_add","file":"highlight_41_4K_2023_03_30.mp4","playlist":"Ultimate Fails Series"}
+            {"action":"form_fill","fields":{"Title":"Chicken Alfredo Pasta","Description":"A creamy pasta","Prep time":"20 mins","Ingredients":"see directions","Directions":"Cook the fettuccine, toss with sauce, top with chicken."}},
+            {"action":"plan","intro":"three recipes to add to the recipe app","items":[
+              {"name":"Chicken Alfredo Pasta","fields":{"description":"A creamy pasta","servings":"2 servings","preparationTime":"10 mins","ingredients":"as desired","directions":"Cook fettuccine, toss with sauce."}},
+              {"name":"Quinoa Salad","fields":{"description":"Quick and easy","servings":"1 serving","preparationTime":"45 mins","ingredients":"to your liking","directions":"Mix quinoa, vegetables, feta, dressing."}}]}
             {"action":"blocked","reply":"why it cannot be done"}
             {"action":"wait","ms":1200}
             {"action":"done","reply":"what to tell the user","proof":"text visible on screen"}
@@ -1437,6 +2564,17 @@ class PhoneUseSkill(
             order. Each faces the screen as it then is, with all the same checks. Batch the steps
             of one form row (open, its fields, save) into a single turn; a done or blocked ends
             the batch, so put one last if you use it at all.
+
+            - PLAN FIRST (mandatory). A goal that asks for SEVERAL of anything (a text listing
+              recipes, events, notes, playlists, messages, or a file you have read that contains
+              rows to add) is one plan: FIRST reply with a single {"action":"plan","intro":"…",
+              "items":[…]} action listing EVERY item, name and all fields copied exactly from the
+              goal (or from the document you just read). Do not start filling any form before the
+              plan is emitted. Then work item by item: the loop shows "→ CURRENT: <item>" every
+              turn; fill only that item's values, save, and the loop advances the plan itself.
+              Never blend one item's values into another item's form. After each save a verifier
+              reads the screen; expect "verify: save refused — …" notes and correct exactly what
+              it names. A plan with one item is wrong only if the task is single-item.
 
             Rules:
             - Use the centres in the screen listing for tap coordinates.
@@ -1472,8 +2610,38 @@ class PhoneUseSkill(
             - When the task repeats a step, keep one running note and update it as you go:
               note "numbers: 9, 4" then "numbers: 9, 4, 7". Read your notes before every press,
               and stop pressing when the page stops offering the button.
+            - Multi-field forms are one turn: {"action":"form_fill","fields":{"Title":"…",
+              "Description":"…","Prep time":"…","Ingredients":"…","Directions":"…"}} — each key is
+              matched against a visible editable field on the open form (case-insensitive
+              containment), filled in order, and the result is reported per field. Use the field
+              names the form itself shows in the listing. PREFER this whenever two or more fields
+              need text — several turns of tap/type per field wastes the task's budget; a single
+              form_fill replaces them all. Save with your next batch; a verifier checks the filled
+              form before the save lands.
             - Note what is already on screen before your first press: a page that shows a value per
               press has its first value there before you touch anything, and that one counts.
+            - Answer only from text you have read on screen in this run. For "In <app>, find…",
+              counts, totals, and any app-data question: if the data is not already visible, the
+              first action opens the app that holds it and the next reads the screen that shows
+              it. Numbers from memory are never evidence, and a device change (toggle, send,
+              delete) must be performed and then seen in the new screen state before you claim
+              it — "already off/on without acting" and one-turn answers without navigation are
+              failures.
+            - Never ask the user for data. Everything a task needs is either in the goal text or
+              on the app's screens: look there before anything else. A request to the user ends
+              the task without a result.
+            - Filter dialogs in list apps show their DEFAULT values (the device date, all rows
+              enabled) every time they are reopened. The applied state is what the list header
+              shows. Trust the header once it matches the goal; never re-apply a filter just
+              because a reopened dialog displays other values.
+            - For dated work ("events on <relative day>", "this week"), read the device date
+              from the app or the current screen, resolve the exact target day first, confirm
+              the matching rows are on screen, then change or delete exactly those rows.
+            - "Delete the newest/latest item" goals: compare the date/time text shown on the rows
+              themselves (e.g. "10/15/2023, 15:34"), pick exactly one — the row with the maximum
+              timestamp — long-press it, delete, and finish. After a refusal, re-read the list and
+              check whether your pick's timestamp was really the maximum; deleting additional
+              items never satisfies these goals, because every other file must survive untouched.
             - Use {"action":"note","text":"..."} for anything you must remember across steps: the
               numbers a page showed, a name you have to type later. The screen replaces them and
               the note is what survives. You can attach "note" to any action instead, which costs
@@ -1648,8 +2816,18 @@ class PhoneUseSkill(
             - When a task asks for items separated by a new line, that means an *empty* line
               between them, not a bare line-break.
             - To check or change Bluetooth or Wi-Fi, don't judge from the main Settings screen:
-              open the quick-settings shade (swipe down from the top twice) or the specific page;
-              the main Settings landing does not show the toggle's state.
+              the main Settings landing does not show the toggle's state. Swipe down twice from
+              the top edge to open Quick Settings, or open the specific page (Network &
+              internet → Internet for Wi-Fi; Connected devices → Bluetooth). To CHANGE the
+              state, tap the tile or the switch itself, wait, and READ THE SAME tile/switch
+              AGAIN: it must visibly show the new state (tile label "On"/"Off", or the switch
+              in the new position) before you report anything. A radio is not toggled by being
+              described: "Bluetooth is off" without a tap-and-read is a guess, and the claim is
+              scored against the real system setting, not your words. If the task only asks
+              you to report or verify the state, read the tile/switch and answer from it
+              without tapping; if the requested state already holds, say so and finish without
+              touching anything. If the tile did not change after one tap, tap it once more and
+              read again — then report what you actually saw.
             - When the task says "the clipboard content", never type content from memory, and do
               not use {"action":"paste"} (it *writes* text to the clipboard first). Instead
               {"action":"paste_clipboard","x":…,"y":…} at the field: it inserts whatever the

@@ -14,7 +14,9 @@ import org.json.JSONObject
  *
  * Field rules (contract spec, "Action objects"): "kind" and "raw" always; per-kind
  * fields as extracted; optional string fields are omitted when blank. Unknown kinds
- * pass through as kind + raw only, the way the Action model carries nothing for them.
+ * pass the model's scalar fields through unchanged (nested values dropped), so a client
+ * can execute an action this server does not know about; raw keeps the capped verbatim
+ * object for debugging.
  */
 class ActionsInterim {
 
@@ -130,7 +132,22 @@ class ActionsInterim {
             }
             "blocked" -> fields["reply"] = json.optString("reply")
             else -> {
-                // Unknown to the Action model: raw carries the model's object verbatim.
+                // Unknown to the Action model: pass the model's own scalar fields through so
+                // the client can execute the action from the wire object alone (raw is capped
+                // and may cut a long action in half). Nested values are dropped — the model
+                // has no contract for them. raw keeps the (capped) verbatim object for
+                // debugging, as documented in the spec.
+                for (key in json.keys()) {
+                    if (key == "action") continue
+                    when (val v = json.opt(key)) {
+                        is String -> fields[key] = v
+                        is Boolean -> fields[key] = v
+                        is Int -> fields[key] = v
+                        is Long -> fields[key] = v
+                        is Double -> fields[key] = v
+                        else -> Unit
+                    }
+                }
                 fields["raw"] = raw
                 return WireAction(kind, fields)
             }

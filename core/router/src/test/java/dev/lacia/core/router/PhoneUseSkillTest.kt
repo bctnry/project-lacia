@@ -136,6 +136,96 @@ class PhoneUseSkillTest {
     }
 
     @Test
+    fun `parses the real harness goal exactly`() {
+        // Copied verbatim from the 2026-12-10 probe logs (run_20261210T013548078926).
+        val goal = "Add the following recipes into the Broccoli app:\n" +
+            "Recipe: Chicken Alfredo Pasta\n" +
+            " description: A delicious and healthy choice for any time of the day.\n" +
+            " servings: 2 servings\n" +
+            " preparationTime: 10 mins\n" +
+            " ingredients: as desired\n" +
+            " directions: Cook fettuccine pasta, toss with Alfredo sauce and grilled chicken strips. " +
+            "Serve with a sprinkle of Parmesan cheese. Try adding a pinch of your favorite spices " +
+            "for extra flavor.\n" +
+            "Recipe: Quinoa Salad with Vegetables\n" +
+            " description: A quick and easy meal, perfect for busy weekdays.\n" +
+            " servings: 8 servings\n" +
+            " preparationTime: 30 mins\n" +
+            " ingredients: to your liking\n" +
+            " directions: Mix cooked quinoa with diced vegetables, feta cheese, and a lemon olive " +
+            "oil dressing. Try adding a pinch of your favorite spices for extra flavor.\n" +
+            "\n" +
+            "Recipe: Butternut Squash Soup\n" +
+            " description: A delicious and healthy choice for any time of the day.\n" +
+            " servings: 1 serving\n" +
+            " preparationTime: 45 mins\n" +
+            " ingredients: per individual taste\n" +
+            " directions: Sauté onions and garlic, add cubed butternut squash and broth. Puree " +
+            "until smooth and season with nutmeg, salt, and pepper."
+        val items = skill.parseGoalItems(goal)
+        assertEquals(3, items.size)
+        assertEquals(
+            "Cook fettuccine pasta, toss with Alfredo sauce and grilled chicken strips. " +
+                "Serve with a sprinkle of Parmesan cheese. Try adding a pinch of your favorite " +
+                "spices for extra flavor.",
+            items[0].fields["directions"],
+        )
+    }
+
+    @Test
+    fun `goal gold replaces case-variant plan fields`() {
+        val model = listOf(
+            PhoneUseSkill.PlanItem(
+                "Chicken Alfredo Pasta",
+                mapOf("Directions" to "Cook fettuccine pasta, toss with Alfredo sauce."),
+            ),
+        )
+        val gold = skill.parseGoalItems(
+            "Recipe: Chicken Alfredo Pasta\n" +
+                " directions: Cook fettuccine pasta, toss with Alfredo sauce and grilled chicken strips. " +
+                "Serve with a sprinkle of Parmesan cheese.\n" +
+                " servings: 2 servings",
+        )
+        val merged = skill.mergeGoalGold(model, gold)
+        assertEquals(1, merged.size)
+        val fields = merged[0].fields
+        assertEquals(1, fields.keys.filter { it.equals("Directions", ignoreCase = true) }.size)
+        assertEquals(
+            "Cook fettuccine pasta, toss with Alfredo sauce and grilled chicken strips. " +
+                "Serve with a sprinkle of Parmesan cheese.",
+            fields["directions"],
+        )
+    }
+
+    @Test
+    fun `goal item blocks parse with complete fields`() {
+        val goal = """
+            Add the following recipes into the Broccoli app:
+            Recipe: Chicken Alfredo Pasta
+             description: A delicious and healthy choice for any time of the day.
+             servings: 2 servings
+             preparationTime: 10 mins
+             directions: Cook fettuccine pasta, toss with Alfredo sauce and grilled chicken strips. Serve with a sprinkle of Parmesan cheese.
+            Recipe: Quinoa Salad with Vegetables
+             description: A quick and easy meal, perfect for busy weekdays.
+             servings: 8 servings
+             preparationTime: 30 mins
+             directions: Mix cooked quinoa with diced vegetables, feta cheese, and a lemon olive oil dressing.
+        """.trimIndent()
+        val items = skill.parseGoalItems(goal)
+        assertEquals(listOf("Chicken Alfredo Pasta", "Quinoa Salad with Vegetables"), items.map { it.name })
+        assertEquals(2, items.size)
+        val alfredo = items[0].fields
+        assertEquals("A delicious and healthy choice for any time of the day.", alfredo["description"])
+        assertEquals("2 servings", alfredo["servings"])
+        assertEquals("10 mins", alfredo["preparationtime"])
+        assertEquals(
+            "Cook fettuccine pasta, toss with Alfredo sauce and grilled chicken strips. Serve with a sprinkle of Parmesan cheese.",
+            alfredo["directions"],
+        )
+    }
+
+    @Test
     fun `parses a small batch of actions`() {
         val batch = skill.parseActions(
             """{"action":"tap","x":100,"y":200,"element":"A"}
@@ -154,6 +244,24 @@ class PhoneUseSkillTest {
         // Prose around the objects stays tolerated.
         val prose = skill.parseActions("Sure. {\"action\":\"back\"} done.")
         assertEquals(listOf("back"), prose.map { it.kind })
+
+        // A reply with more objects than the per-turn cap keeps the FRONT (the order the model
+        // wrote them in), not the tail.
+        val many = (1..14).joinToString(" ") { """{"action":"tap","x":$it,"y":$it}""" }
+        val clipped = skill.parseActions(many)
+        assertEquals(12, clipped.size)
+        assertEquals(1, clipped.first().x)
+        assertEquals(12, clipped.last().x)
+
+        // The terminal still bounds a reply within the cap: nothing after the done survives.
+        // A done beyond the cap is part of the clipped tail and is re-issued by the model, so
+        // the kept window here ends with the twelfth tap.
+        val headThenDone = (1..14).joinToString(" ") { """{"action":"tap","x":$it,"y":$it}""" } +
+            " {\"action\":\"done\",\"reply\":\"ok\"}"
+        val bounded = skill.parseActions(headThenDone)
+        assertEquals(12, bounded.size)
+        assertEquals("tap", bounded.last().kind)
+        assertEquals(1, bounded.first().x)
     }
 
     @Test

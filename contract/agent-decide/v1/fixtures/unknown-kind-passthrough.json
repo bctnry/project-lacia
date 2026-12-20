@@ -1,0 +1,42 @@
+{
+  "name": "unknown-kind-passthrough",
+  "request": {
+    "protocol": 1,
+    "requestId": "fx-unknown-001",
+    "episodeId": "fx-episode-unknown",
+    "goal": "In Simple Calendar Pro, create a calendar event on 2023-10-29 at 13h",
+    "originalUtterance": "In Simple Calendar Pro, create a calendar event on 2023-10-29 at 13h",
+    "today": "Sunday, October 15, 2023",
+    "installedApps": [
+      "Calendar"
+    ],
+    "browsers": [],
+    "step": 2,
+    "screen": "app=com.simplemobiletools.calendar.pro\n[1] EditText #event_title \"\" center=(540,396)",
+    "screenshotJpeg": null,
+    "history": [
+      "step 1: open ok",
+      "step 2: could not parse the action the hosted agent sent."
+    ],
+    "notes": "",
+    "unchanged": false
+  },
+  "modelReply": "{\"action\":\"calendar_add\",\"title\":\"Call with the Team\",\"description\":\"w project milestones\",\"date\":\"2023-10-29\",\"start\":\"13:00\",\"end\":\"14:00\"}",
+  "expected": {
+    "status": 200,
+    "body": {
+      "actions": [
+        {
+          "kind": "calendar_add",
+          "title": "Call with the Team",
+          "description": "w project milestones",
+          "date": "2023-10-29",
+          "start": "13:00",
+          "end": "14:00",
+          "raw": "{\"action\":\"calendar_add\",\"title\":\"Call with the Team\",\"description\":\"w project milestones\",\"date\":\"2023-10-29\",\"start\":\"13:00\",\"end\":\"14:00\"}"
+        }
+      ],
+      "policyVersion": "*"
+    }
+  }
+}

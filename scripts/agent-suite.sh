@@ -14,7 +14,7 @@
 #
 # Requirements: the app is installed with a debug build (run-as is used to place the prompt), the
 # accessibility service is enabled, and the phone is unlocked. The agent is driven through the same
-# files/prompt.txt hook the debug screen uses, so nothing here needs a microphone.
+# files/prompt.txt hook the app watches, so nothing here needs a microphone.
 
 set -uo pipefail
 
@@ -59,7 +59,7 @@ preflight() {
     bound=$(adb shell dumpsys accessibility 2>/dev/null | grep -c "Lacia phone control")
     if [ "$bound" -lt 1 ]; then
         echo "accessibility service is not bound; starting the app and waiting"
-        adb shell am start -n "$PACKAGE/.MainActivity" >/dev/null 2>&1
+        adb shell am start -n "$PACKAGE/.LauncherActivity" >/dev/null 2>&1
         for _ in $(seq 1 15); do
             sleep 1
             bound=$(adb shell dumpsys accessibility 2>/dev/null | grep -c "Lacia phone control")
@@ -70,7 +70,7 @@ preflight() {
 
     # The agent must be running to see the prompt file; the activity watches for it.
     adb shell pidof "$PACKAGE" >/dev/null 2>&1 || \
-        adb shell am start -n "$PACKAGE/.MainActivity" >/dev/null 2>&1
+        adb shell am start -n "$PACKAGE/.LauncherActivity" >/dev/null 2>&1
     sleep 2
 
     # The keyguard is not reliably reported by dumpsys across versions; the lock screen itself is.

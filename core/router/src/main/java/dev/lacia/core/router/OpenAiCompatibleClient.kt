@@ -52,6 +52,11 @@ class OpenAiCompatibleClient(
             // with an HTML 403 while accepting the identical request from curl. Sending our own
             // name is both correct behaviour and the difference between working and not.
             setRequestProperty("User-Agent", USER_AGENT)
+            // HttpURLConnection pools keep-alive sockets. When the far side (a local forwarder,
+            // an idle cloud hop) drops them, a pooled write dies mid-handshake with "unexpected
+            // end of stream" — the transport failure that cost whole tasks. A short-lived
+            // connection costs one handshake and never reads a dead socket.
+            setRequestProperty("Connection", "close")
             if (apiKey.isNotBlank()) setRequestProperty("Authorization", "Bearer $apiKey")
         }
 
@@ -142,8 +147,11 @@ class OpenAiCompatibleClient(
         val body = JSONObject()
             .put("model", model)
             .put("stream", true)
-            .put("temperature", temperature)
+            // A call can pin its own temperature; strict parsing calls (planning, verification)
+            // want 0, and the conversational loop keeps the constructor's value.
+            .put("temperature", request.temperature ?: temperature)
             .put("messages", messages)
+        request.think?.let { body.put("think", it) }
 
         if (request.tools.isNotEmpty()) {
             body.put("tools", toolsJson(request.tools))
