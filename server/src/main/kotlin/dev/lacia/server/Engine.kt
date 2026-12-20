@@ -87,7 +87,19 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
             completionTokens = settled.completionTokens
             outcome = EngineTrace.Outcome.OK
             val parsed = ActionsInterim().parseModelReply(reply)
-            return Decided(parsed.actions, parsed.rawReply)
+            val actions = DoneVerifier.apply(
+                parsed.actions,
+                request.goal,
+                request.notes,
+                request.screen,
+            ) { verifyPrompt ->
+                try {
+                    completeWithRetry(DoneVerifier.system(), verifyPrompt, null) {}.content
+                } catch (e: Exception) {
+                    null // verifier unreachable: fail open, the done stands
+                }
+            }
+            return Decided(actions, parsed.rawReply)
         } catch (http: ModelHttpError) {
             outcome = EngineTrace.Outcome.MODEL_ERROR
             detail = "HTTP ${http.status}: ${http.message?.take(160)}"
@@ -116,12 +128,15 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
      * 600 ms before the second and 1 500 ms before the third, and an HTTP status error
      * fails immediately without a retry.
      */
-    private fun completeWithRetry(prompt: String, screenshot: String?, onSettled: (Long) -> Unit): ModelReply {
+    private fun completeWithRetry(prompt: String, screenshot: String?, onSettled: (Long) -> Unit): ModelReply =
+        completeWithRetry(INTERIM_SYSTEM_PROMPT, prompt, screenshot, onSettled)
+
+    private fun completeWithRetry(system: String, prompt: String, screenshot: String?, onSettled: (Long) -> Unit): ModelReply {
         var reply: ModelReply? = null
         for (tryIndex in 1..3) {
             val callStart = System.nanoTime()
             try {
-                reply = client.complete(INTERIM_SYSTEM_PROMPT, prompt, screenshot)
+                reply = client.complete(system, prompt, screenshot)
                 onSettled((System.nanoTime() - callStart) / 1_000_000)
                 break
             } catch (http: ModelHttpError) {
