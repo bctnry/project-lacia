@@ -39,7 +39,10 @@ class AgentDecideClient(
     private val deviceToken: String,
     /** The paired device's Layer A public key; sealing turns on only when present. */
     private val layerAPublicRaw: ByteArray? = null,
-    private val timeoutMs: Int = 90_000,
+    // The server's own model call waits up to 180 s per attempt (and retries transport
+    // failures), so a 90 s client timeout turns a merely slow reasoning reply into a
+    // dropped call: 39 of the 40 transport timeouts in the first hosted sweep were this.
+    private val timeoutMs: Int = 240_000,
 ) {
 
     private val endpoint = baseUrl.trimEnd('/') + "/v1/agent/decide"

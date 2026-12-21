@@ -93,7 +93,10 @@ class DeviceCredentials(context: Context) {
     }
 
     /** The plain client the agent loop uses when this device is paired. */
-    fun gatewayClient(timeoutMs: Int = 90_000): dev.lacia.core.router.HostedLlmClient =
+    // The server's own model call waits up to 180 s before giving up; a client that cuts
+    // earlier turns a slow-but-valid reasoning reply into SocketTimeoutException (seen on
+    // two sweep tasks: SimpleCalendarEventOnDateAtTime, SystemWifiTurnOff).
+    fun gatewayClient(timeoutMs: Int = 200_000): dev.lacia.core.router.HostedLlmClient =
         dev.lacia.core.router.HostedLlmClient(
             serverUrlOrDefault,
             deviceToken,
