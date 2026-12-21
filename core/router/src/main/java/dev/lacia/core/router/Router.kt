@@ -235,11 +235,21 @@ class Router(
                         Outcome.Failed("the phone agent failed", throwable)
                     }
                 }
+                // The phone agent's goal must be the user's own words. The model's `request`
+                // tool argument is a paraphrase that loses the goal's structure — newlines,
+                // quotes, exact item values — which the plan parser and the pre-save verifier
+                // treat as ground truth. The router's fast path already passes the raw
+                // utterance; the tool-call path must do the same.
+                val callArgs = if (call.name == PHONE_TOOL && utterance.isNotBlank()) {
+                    dev.lacia.skills.Args(mapOf("request" to utterance)).withUtterance(utterance)
+                } else {
+                    call.args.withUtterance(utterance)
+                }
                 return@coroutineScope try {
                     // A tool call carries only its JSON arguments. The sentence is re-attached here
                     // so a skill can tell "what's the date" from "what time is it".
                     skill.execute(
-                        call.args.withUtterance(utterance),
+                        callArgs,
                         ctx,
                     ).toOutcome()
                 } catch (first: java.io.IOException) {
@@ -254,7 +264,7 @@ class Router(
                         kotlinx.coroutines.delay(settle)
                         try {
                             outcome = skill.execute(
-                                call.args.withUtterance(utterance),
+                                callArgs,
                                 ctx,
                             ).toOutcome()
                             break
@@ -391,7 +401,8 @@ class Router(
 
         private val PHONE_OPERATIONS = listOf(
             "open ", "launch ", "turn on", "turn off", "switch on", "switch off", "enable ",
-            "disable ", "create a", "create an", "add a", "delete ", "rename ",
+            "disable ", "create a", "create an", "add a", "add an ", "add the ", "add these ",
+            "add this ", "delete ", "rename ",
             "run ", "start ", "pause ", "resume ", "record ", "type ", "enter ",
             "打开", "关闭", "关掉", "开启", "启用", "禁用", "新建", "创建", "删除", "改名",
             "调高", "调低", "调到", "设置一下", "把亮度", "把声音", "把蓝牙", "把 wifi", "把无线",

@@ -253,6 +253,33 @@ class PhoneUseSkillTest {
     }
 
     @Test
+    fun `single-item expense goal parses from the prod goal text`() {
+        val goal = "Add the following expenses into the pro expense:\n" +
+            "Expense: Therapy Sessions\n" +
+            " amount_dollars: $307.01\n" +
+            " category_name: Health Care\n" +
+            " note: I may repeat this\n"
+        val items = skill.parseGoalItems(goal)
+        assertEquals(1, items.size)
+        assertEquals("Therapy Sessions", items[0].name)
+        assertEquals("$307.01", items[0].fields["amount_dollars"])
+        assertEquals("Health Care", items[0].fields["category_name"])
+        assertEquals("I may repeat this", items[0].fields["note"])
+    }
+
+    @Test
+    fun `single-item expense goal parses from the quoted mid-line shape`() {
+        val goal = "Add this expense in the Pro Expense app: Expense \"Therapy Sessions\", " +
+            "amount $307.01, category \"Health Care\", note \"I may repeat this\""
+        val items = skill.parseGoalItems(goal)
+        assertEquals(1, items.size)
+        assertEquals("Therapy Sessions", items[0].name)
+        assertEquals("$307.01", items[0].fields["amount"])
+        assertEquals("Health Care", items[0].fields["category"])
+        assertEquals("I may repeat this", items[0].fields["note"])
+    }
+
+    @Test
     fun `parses a small batch of actions`() {
         val batch = skill.parseActions(
             """{"action":"tap","x":100,"y":200,"element":"A"}

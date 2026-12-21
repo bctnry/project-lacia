@@ -1369,6 +1369,9 @@ class PhoneUseSkill(
             // action of the batch does not matter — the verifier ran for exactly this save.
             if (planSavedNow && planItems.isNotEmpty() && planIndex < planItems.size) {
                 planIndex += 1
+                // A fresh item gets a fresh refusal budget: after the >3 fail-open save the
+                // old count would otherwise let the NEXT item's first refusal through.
+                planVerifiedRejects = 0
                 val savedName = planItems[planIndex - 1].name.take(40)
                 savedTitles.add(planItems[planIndex - 1].name.trim().lowercase())
                 // Post-save receipt: is the record actually visible now? The model re-filled
@@ -2272,7 +2275,7 @@ class PhoneUseSkill(
      */
     private fun planGoalHint(goal: String): Boolean =
         Regex(
-            "(?i)(add (the|these|these following|the following)|the following|recipes from|" +
+            "(?i)(add (the|these|this|these following|the following)|the following|recipes from|" +
                 "expenses from|delete all but|exact duplicates" +
                 // Questions get the decomposition too (the record's planning turn fired every
                 // episode). It is one cheap classification call per run; its reply is usually
@@ -2398,8 +2401,10 @@ class PhoneUseSkill(
         // Put each numbered item on its own line first; the line loop below then handles
         // both shapes.
         val numbered = Regex("(?i)\\s+(?=\\d+\\)\\s*(?:recipe|expense):)")
-        val lines = goal.replace(numbered, "\n").lineSequence()
-        val recipe = Regex("(?i)^(?:recipe|expense):\\s*(.+?)\\s*\\|?\\s*$")
+        val afterColon = Regex("(?i)(?<=:)\\s+(?=(?:recipe|expense)\\s*[:\"])")
+        val lines = goal.replace(numbered, "\n").replace(afterColon, "\n").lineSequence()
+        // Header forms: "Recipe: Name", "Expense: Name", and "Expense \"Name\"" (no colon).
+        val recipe = Regex("(?i)^(?:recipe|expense)\\b\\s*:?\\s*(.+?)\\s*\\|?\\s*$")
         val fieldLine = Regex("(?i)^([a-zA-Z][a-zA-Z_ ]{2,22}[a-zA-Z]):\\s*(.+?)\\s*$")
         // Two inline field spellings in the wild: "amount: $67.41" (colon) and
         // "category Social" (space). Try the colon form first so a multi-word key
@@ -2414,7 +2419,7 @@ class PhoneUseSkill(
                 name?.let { n -> fields?.let { f -> out.add(PlanItem(n, f)) } }
                 val body = head.groupValues[1].trim()
                 val parts = splitTopLevelCommas(body)
-                name = parts.first().trim()
+                name = parts.first().trim().trim('"')
                 fields = mutableMapOf()
                 for (part in parts.drop(1)) {
                     val trimmed = part.trim()
