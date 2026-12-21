@@ -1584,7 +1584,15 @@ class PhoneUseSkill(
         val thinParse = planItems.isEmpty() ||
             planItems.sumOf { it.fields.size } < planItems.size * 2
         if (thinParse && planGoalHint(goal)) {
-            planItems = requestPlan(client, goal, episodeId, today)
+            val modelItems = requestPlan(client, goal, episodeId, today)
+            // The goal's own parsed blocks are ground truth where they exist; the model's
+            // decomposition fills in the rest, as the on-device planning merge does.
+            val gold = parseGoalItems(goal)
+            planItems = if (modelItems.isNotEmpty()) {
+                if (gold.isNotEmpty()) mergeGoalGold(modelItems, gold) else modelItems
+            } else {
+                emptyList()
+            }
             if (planItems.isNotEmpty()) {
                 android.util.Log.i(
                     "Lacia.PhoneAgent",
