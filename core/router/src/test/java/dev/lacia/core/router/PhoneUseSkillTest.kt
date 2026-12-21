@@ -226,6 +226,33 @@ class PhoneUseSkillTest {
     }
 
     @Test
+    fun `single-line numbered goal parses items and inline fields`() {
+        val goal = "Add the following expenses into the Pro Expense app: " +
+            "1) Expense: Social Club Dues, amount: $67.41, category: Social, note: Monthly recurring. " +
+            "2) Expense: Legal Fees, amount: $10.14, category: Others, note: Monthly recurring. " +
+            "3) Expense: Stationery, amount: $118.93, category: Others, note: Remember to transfer funds."
+        val items = skill.parseGoalItems(goal)
+        assertEquals(listOf("Social Club Dues", "Legal Fees", "Stationery"), items.map { it.name })
+        assertEquals("$67.41", items[0].fields["amount"])
+        assertEquals("Social", items[0].fields["category"])
+        assertEquals("Monthly recurring", items[0].fields["note"])
+        assertEquals("Remember to transfer funds", items[2].fields["note"])
+    }
+
+    @Test
+    fun `space-separated inline fields and quoted values parse`() {
+        val goal = "Add these expenses into Pro Expense:\n" +
+            "1) Expense: Social Club Dues, amount $67.41, category Social, note \"Monthly recurring\"\n" +
+            "2) Expense: Legal Fees, amount $10.14, category Others, note \"One time\""
+        val items = skill.parseGoalItems(goal)
+        assertEquals(listOf("Social Club Dues", "Legal Fees"), items.map { it.name })
+        assertEquals("$67.41", items[0].fields["amount"])
+        assertEquals("Social", items[0].fields["category"])
+        assertEquals("Monthly recurring", items[0].fields["note"])
+        assertEquals("One time", items[1].fields["note"])
+    }
+
+    @Test
     fun `parses a small batch of actions`() {
         val batch = skill.parseActions(
             """{"action":"tap","x":100,"y":200,"element":"A"}

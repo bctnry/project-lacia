@@ -70,5 +70,6 @@ class FormVerifierEngineTest {
         val decided = ModelDecideEngine(client).decide(request(editableScreen))
         assertEquals(2, client.calls)
         assertEquals("tap", decided.actions.single().kind)
+        assertEquals(true, decided.actions.single().fields["planVerified"])
     }
 }

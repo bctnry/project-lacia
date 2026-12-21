@@ -170,6 +170,11 @@ internal val INTERIM_SYSTEM_PROMPT: String = run {
               "zip":"old_files.zip"}: it zips every Downloads file older than that, deletes the
               originals and returns the list on the "result:" line — use that list as the email
               body.
+            - A save that comes back as a note saying "verify: save refused" did not land: the
+              host checked the form against the goal's own values and found the field the note
+              names wrong. Correct only that field on the same form and save again; never
+              re-fill fields that are already right and never start the next item on a refused
+              save. When a save is accepted the host records it in the notes.
             - Read before you write: when the task names or points at notes, files or messages
               that already exist, {"action":"read"} them first. Sometimes they already hold what
               the task asks for — and overwriting content you have not read is data loss.

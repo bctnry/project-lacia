@@ -99,6 +99,7 @@ kind without breaking an older client.
 | `alarm_set` | `hour`, `minute`, `days` (optional), `vibrate`, `ringtone` (optional) |
 | `wait` | `ms` |
 | `note` | `text` |
+| any action, verified | optional `planVerified: true` — the server's form verifier passed this save against the current `planItem` (or the item's refusal cap was reached); the client uses it to advance its plan item. Optional response member; clients that ignore it lose only plan tracking |
 | `ask` | `reply`, `text` (the fallback when the model answered with an empty `reply`) |
 | `done` | `reply`, `proof` (optional, on-screen evidence text) |
 | `blocked` | `reply` |

@@ -40,22 +40,63 @@ class FormVerifierTest {
     }
 
     @Test
-    fun saveTapPassesThroughWhenVerifierAgrees() {
+    fun saveTapPassesThroughWhenVerifierAgreesAndIsMarkedVerified() {
         val actions = listOf(tap("Save"))
         val result = FormVerifier.apply(
             actions, "goal", "", editableScreen, plan,
         ) { """{"ok": true}""" }
-        assertEquals(actions, result)
+        assertEquals("tap", result.single().kind)
+        assertEquals("Save", result.single().fields["element"])
+        assertEquals(true, result.single().fields["planVerified"])
     }
 
     @Test
-    fun thirdRefusalFailsOpen() {
-        val notes = "verify: save refused — one\nverify: save refused — two\nverify: save refused — three"
+    fun thirdRefusalFailsOpenForThatItemAndClosesItOut() {
+        val notes = "verify: save refused — one (only item 1 of 3's values)\n" +
+            "verify: save refused — two (only item 1 of 3's values)\n" +
+            "verify: save refused — three (only item 1 of 3's values)"
         val actions = listOf(tap("Save"))
         val result = FormVerifier.apply(
             actions, "goal", notes, editableScreen, plan,
         ) { """{"ok": false, "what": "still wrong"}""" }
-        assertEquals(actions, result)
+        assertEquals("tap", result.single().kind)
+        assertEquals(true, result.single().fields["planVerified"])
+    }
+
+    @Test
+    fun anotherItemsRefusalsDoNotExemptTheNextItem() {
+        val notes = "verify: save refused — one (only item 1 of 3's values)\n" +
+            "verify: save refused — two (only item 1 of 3's values)\n" +
+            "verify: save refused — three (only item 1 of 3's values)"
+        val secondItem = plan.copy(index = 1)
+        val result = FormVerifier.apply(
+            listOf(tap("Save")), "goal", notes, editableScreen, secondItem,
+        ) { """{"ok": false, "what": "servings says 5, goal says 2"}""" }
+        assertEquals("note", result.single().kind)
+    }
+
+    @Test
+    fun evaluateReportsEngagementAndRefusal() {
+        val refused = FormVerifier.evaluate(
+            listOf(tap("Save")), "goal", "", editableScreen, plan,
+        ) { """{"ok": false, "what": "wrong amount"}""" }
+        assertTrue(refused.engaged)
+        assertTrue(refused.refused)
+        assertTrue(refused.what.contains("wrong amount"))
+
+        val ok = FormVerifier.evaluate(
+            listOf(tap("Save")), "goal", "", editableScreen, plan,
+        ) { """{"ok": true}""" }
+        assertTrue(ok.engaged)
+        assertTrue(!ok.refused)
+        assertEquals("tap", ok.actions.single().kind)
+        assertEquals(true, ok.actions.single().fields["planVerified"])
+
+        val idle = FormVerifier.evaluate(
+            listOf(tap("Cancel")), "goal", "", editableScreen, plan,
+        ) { throw AssertionError("must not be consulted") }
+        assertTrue(!idle.engaged)
+        assertTrue(!idle.refused)
     }
 
     @Test

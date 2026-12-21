@@ -28,8 +28,22 @@ internal object FormVerifier {
     /** Marker the refusal note carries; the client records it verbatim into notes. */
     const val MARKER = "verify: save refused"
 
+    /** Finds the item number a refusal note names ("only item K of N's values"). */
+    private val ITEM_TAG = Regex("only item (\\d+) of \\d+'s values")
+
     private val enabledByEnv: Boolean
         get() = System.getenv("LACIA_VERIFY_FORMS")?.trim()?.lowercase() !in setOf("0", "false", "off")
+
+    /** What one pass of the verifier did, for the caller's logging and tests. */
+    data class Outcome(
+        val actions: List<WireAction>,
+        /** The verifier model was actually consulted about a save in this batch. */
+        val engaged: Boolean,
+        /** The save was refused and the batch rewritten. */
+        val refused: Boolean,
+        /** The verifier's reason, when it refused. */
+        val what: String = "",
+    )
 
     fun system(): String =
         "You verify one completed step of a phone automation. Be strict about the VALUES " +
@@ -37,8 +51,18 @@ internal object FormVerifier {
             "that list content that is not part of the expected item is noise. Reply with " +
             "exactly one JSON object and nothing else."
 
-    fun refusalCount(notes: String): Int =
-        notes.lineSequence().count { it.contains(MARKER) }
+    /**
+     * Refusals recorded in notes. With [itemNumber] (1-based) only that item's refusals
+     * count, so three refusals spent on item 2 do not exempt item 3 from verification.
+     */
+    fun refusalCount(notes: String, itemNumber: Int = -1): Int {
+        var count = 0
+        for (line in notes.lineSequence()) {
+            if (!line.contains(MARKER)) continue
+            if (itemNumber <= 0 || ITEM_TAG.find(line)?.groupValues?.get(1)?.toIntOrNull() == itemNumber) count++
+        }
+        return count
+    }
 
     fun prompt(goal: String, item: PlanItem, screen: String, notes: String): String = buildString {
         append("Expected item name: \"").append(item.name.take(200)).append("\"\n")
@@ -59,6 +83,17 @@ internal object FormVerifier {
     }
 
     /**
+     * The client advances its plan item only on a save the server marked verified, so a tap
+     * on some unrelated "OK" or "Add" control cannot silently skip an item. The marker is an
+     * optional response field (contract-compatible): old clients ignore it.
+     */
+    private fun markVerified(actions: List<WireAction>, saveIndex: Int): List<WireAction> =
+        actions.mapIndexed { i, action ->
+            if (i != saveIndex) action
+            else WireAction(action.kind, LinkedHashMap(action.fields).apply { put("planVerified", true) })
+        }
+
+    /**
      * Rewrites the batch around a refused save: the save and everything after it collapse
      * into one corrective note. [ask] runs one verification completion and returns its reply
      * text; null on any failure, which fails open.
@@ -71,11 +106,20 @@ internal object FormVerifier {
         plan: PlanItem?,
         enabled: Boolean = enabledByEnv,
         ask: (String) -> String?,
-    ): List<WireAction> {
-        if (!enabled) return actions
-        if (plan == null || plan.index >= plan.total) return actions
-        if (!screen.contains("editable")) return actions
-        if (refusalCount(notes) >= 3) return actions
+    ): List<WireAction> = evaluate(actions, goal, notes, screen, plan, enabled, ask).actions
+
+    fun evaluate(
+        actions: List<WireAction>,
+        goal: String,
+        notes: String,
+        screen: String,
+        plan: PlanItem?,
+        enabled: Boolean = enabledByEnv,
+        ask: (String) -> String?,
+    ): Outcome {
+        if (!enabled) return Outcome(actions, engaged = false, refused = false)
+        if (plan == null || plan.index >= plan.total) return Outcome(actions, engaged = false, refused = false)
+        if (!screen.contains("editable")) return Outcome(actions, engaged = false, refused = false)
         val saveIndex = actions.indexOfFirst { action ->
             if (action.kind != "tap" && action.kind != "click") return@indexOfFirst false
             val target = buildString {
@@ -83,10 +127,18 @@ internal object FormVerifier {
             }
             SAVEISH.containsMatchIn(target.trim())
         }
-        if (saveIndex < 0) return actions
-        val reply = runCatching { ask(prompt(goal, plan, screen, notes)) }.getOrNull() ?: return actions
-        val verdict = reply.let { DoneVerifier.parseVerdict(it) } ?: return actions
-        if (verdict.ok) return actions
+        if (saveIndex < 0) return Outcome(actions, engaged = false, refused = false)
+        // Per-item budget: an item that was already refused three times is allowed through.
+        // The save still closes the item out (planVerified) so the plan can advance, mirroring
+        // the on-device loop's fail-open-and-move-on.
+        if (refusalCount(notes, plan.index + 1) >= 3) {
+            return Outcome(markVerified(actions, saveIndex), engaged = false, refused = false)
+        }
+        val reply = runCatching { ask(prompt(goal, plan, screen, notes)) }.getOrNull()
+            ?: return Outcome(actions, engaged = true, refused = false)
+        val verdict = reply.let { DoneVerifier.parseVerdict(it) }
+            ?: return Outcome(actions, engaged = true, refused = false)
+        if (verdict.ok) return Outcome(markVerified(actions, saveIndex), engaged = true, refused = false)
         val what = verdict.what.ifBlank { "a value does not match the plan" }.take(200)
         val text =
             "$MARKER — $what. Correct that field on this screen (only item ${plan.index + 1} " +
@@ -95,8 +147,11 @@ internal object FormVerifier {
         fields["kind"] = "note"
         fields["text"] = text
         fields["raw"] = org.json.JSONObject().put("action", "note").put("text", text).toString()
-        return actions.subList(0, saveIndex) +
-            listOf(WireAction("note", fields))
+        return Outcome(
+            actions.subList(0, saveIndex) + listOf(WireAction("note", fields)),
+            engaged = true,
+            refused = true,
+            what = what,
+        )
     }
-
 }

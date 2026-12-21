@@ -1582,7 +1582,7 @@ class PhoneUseSkill(
             planItems.sumOf { it.fields.size } < planItems.size * 2
         if (thinParse && planGoalHint(goal)) {
             planItems = requestPlan(client, goal, episodeId, today)
-            if (planItems.size >= 2) {
+            if (planItems.isNotEmpty()) {
                 android.util.Log.i(
                     "Lacia.PhoneAgent",
                     "hosted plan: model decomposition yielded " + planItems.size + " items",
@@ -1590,7 +1590,7 @@ class PhoneUseSkill(
             }
         }
         var planIndex = 0
-        if (planItems.size >= 2) {
+        if (planItems.isNotEmpty()) {
             notes.append(
                 "plan: " + planItems.size + " items in goal order: " +
                     planItems.joinToString(" | ") { it.name } +
@@ -1836,22 +1836,23 @@ class PhoneUseSkill(
                                     false
                                 }
                                 history.append("step ${step + 1}: ${parsed.kind} ${if (ok) "ok" else "FAILED"}\n")
-                                // Plan advancement: a save-shaped action that landed closes out
-                                // the item the server just verified. A refused save comes back
-                                // as a note, never reaches here, and the index stays put.
-                                if (ok && (parsed.kind == "tap" || parsed.kind == "click") &&
-                                    SAVEISH.containsMatchIn(parsed.element + " " + parsed.text) &&
+                                // Plan advancement is gated on the server's planVerified marker:
+                                // only a save the form verifier passed (or let through after the
+                                // refusal cap) closes the item out. A refused save comes back as
+                                // a note, and an unrelated "OK"/"Add" tap carries no marker, so
+                                // neither can advance the plan by accident.
+                                if (ok && obj.optBoolean("planVerified", false) &&
                                     planIndex < planItems.size
                                 ) {
                                     planIndex += 1
                                     if (planIndex < planItems.size) {
-                                        history.append(
-                                            "note: item $planIndex of ${planItems.size} saved ✓ — next: \"${planItems[planIndex].name.take(80)}\".\n",
-                                        )
+                                        val line = "note: item $planIndex of ${planItems.size} saved ✓ — next: \"${planItems[planIndex].name.take(80)}\".\n"
+                                        history.append(line)
+                                        notes.append("plan: ").append(line.removePrefix("note: "))
                                     } else {
-                                        history.append(
-                                            "note: all ${planItems.size} plan items saved ✓ — the task is done; report it.\n",
-                                        )
+                                        val line = "note: all ${planItems.size} plan items saved ✓ — the task is done; report it.\n"
+                                        history.append(line)
+                                        notes.append("plan: ").append(line.removePrefix("note: "))
                                     }
                                 }
                                 if (parsed.kind in PROVIDER_RESULT_ACTIONS) {
@@ -1926,8 +1927,8 @@ class PhoneUseSkill(
     ): List<PlanItem> {
         val planningGoal = "Decompose this task into the separate records it requires.\n" +
             "Task:\n" + goal + "\n\n" +
-            "If and only if the task requires creating, editing or deleting SEVERAL records, " +
-            "reply with exactly one JSON object:\n" +
+            "If the task requires creating, editing or deleting one or more records with data " +
+            "stated in the goal, reply with exactly one JSON object:\n" +
             "{\"action\":\"plan\",\"intro\":\"what the items cover\",\"items\":[" +
             "{\"name\":\"the item\",\"fields\":{\"field\":\"value copied exactly from the goal\"}}, ...]}\n" +
             "one item per record, every field verbatim from the goal. " +
@@ -1954,7 +1955,7 @@ class PhoneUseSkill(
             if (obj.optString("kind") != "plan") continue
             val items = obj.optJSONArray("items") ?: continue
             val parsed = parsePlan(items.toString())
-            if (parsed.size >= 2 && parsed.all { it.fields.isNotEmpty() }) return parsed
+            if (parsed.isNotEmpty() && parsed.all { it.fields.isNotEmpty() }) return parsed
         }
         android.util.Log.i("Lacia.PhoneAgent", "hosted plan: model declined or returned nothing usable")
         return emptyList()
@@ -2392,24 +2393,62 @@ class PhoneUseSkill(
         val out = ArrayList<PlanItem>()
         var name: String? = null
         var fields: MutableMap<String, String>? = null
+        // Single-line goals pack the items with "1) ", "2) " boundaries and the fields with
+        // commas: "1) Expense: X, amount: $67.41, category: Social, note: Y. 2) Expense: …".
+        // Put each numbered item on its own line first; the line loop below then handles
+        // both shapes.
+        val numbered = Regex("(?i)\\s+(?=\\d+\\)\\s*(?:recipe|expense):)")
+        val lines = goal.replace(numbered, "\n").lineSequence()
         val recipe = Regex("(?i)^(?:recipe|expense):\\s*(.+?)\\s*\\|?\\s*$")
-        val fieldLine = Regex("(?i)^([a-zA-Z][a-zA-Z ]{2,22}[a-zA-Z]):\\s*(.+?)\\s*$")
-        for (raw in goal.lineSequence()) {
-            val line = raw.trim()
+        val fieldLine = Regex("(?i)^([a-zA-Z][a-zA-Z_ ]{2,22}[a-zA-Z]):\\s*(.+?)\\s*$")
+        // Two inline field spellings in the wild: "amount: $67.41" (colon) and
+        // "category Social" (space). Try the colon form first so a multi-word key
+        // ("prep time: 10 mins") is not split at its first space.
+        val inlineColon = Regex("^([A-Za-z][A-Za-z_ ]*?)\\s*:\\s*(.+)$")
+        val inlineSpace = Regex("^([A-Za-z][A-Za-z_]*)\\s+(.+)$")
+        val enum = Regex("^\\s*\\d+[).]\\s*")
+        for (raw in lines) {
+            val line = raw.trim().replaceFirst(enum, "")
             val head = recipe.find(line)
             if (head != null) {
                 name?.let { n -> fields?.let { f -> out.add(PlanItem(n, f)) } }
-                name = head.groupValues[1].trim()
+                val body = head.groupValues[1].trim()
+                val parts = splitTopLevelCommas(body)
+                name = parts.first().trim()
                 fields = mutableMapOf()
+                for (part in parts.drop(1)) {
+                    val trimmed = part.trim()
+                    val m = inlineColon.find(trimmed) ?: inlineSpace.find(trimmed) ?: continue
+                    val key = m.groupValues[1].trim().lowercase()
+                    // A trailing sentence period ends the item, not the value.
+                    val value = m.groupValues[2].trim().trim('"').trimEnd('.')
+                    if (key.isNotEmpty() && value.isNotEmpty()) fields[key] = value
+                }
                 continue
             }
             if (fields == null || name == null) continue
             val field = fieldLine.find(line) ?: continue
             val key = field.groupValues[1].trim().lowercase()
-            if (key == "recipe") continue
+            if (key == "recipe" || key == "expense") continue
             fields[key] = field.groupValues[2].trim()
         }
         name?.let { n -> fields?.let { f -> out.add(PlanItem(n, f)) } }
+        return out
+    }
+
+    /** Splits on commas that are not inside double quotes (goal text quotes multi-word values). */
+    private fun splitTopLevelCommas(text: String): List<String> {
+        val out = ArrayList<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        for (c in text) {
+            when {
+                c == '"' -> { inQuotes = !inQuotes; current.append(c) }
+                c == ',' && !inQuotes -> { out.add(current.toString()); current.clear() }
+                else -> current.append(c)
+            }
+        }
+        out.add(current.toString())
         return out
     }
 

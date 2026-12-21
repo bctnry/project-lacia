@@ -91,17 +91,7 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
             completionTokens = settled.completionTokens
             outcome = EngineTrace.Outcome.OK
             val parsed = ActionsInterim().parseModelReply(reply)
-            request.plan?.takeIf { plan ->
-                request.screen.contains("editable") && parsed.actions.any { action ->
-                    (action.kind == "tap" || action.kind == "click") &&
-                        FormVerifier.SAVEISH.containsMatchIn(
-                            ((action.fields["element"] as? String) ?: "") + " " + ((action.fields["text"] as? String) ?: ""),
-                        )
-                }
-            }?.let { plan ->
-                log("form verifier engaged: plan item ${plan.index + 1}/${plan.total} (${plan.name})")
-            }
-            val afterFormCheck = FormVerifier.apply(
+            val formOutcome = FormVerifier.evaluate(
                 parsed.actions,
                 request.goal,
                 request.notes,
@@ -114,6 +104,13 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
                     null // verifier unreachable: fail open, the save goes through
                 }
             }
+            request.plan?.let { plan ->
+                if (formOutcome.engaged) {
+                    log("form verifier engaged: item ${plan.index + 1}/${plan.total} (${plan.name}) -> "
+                        + if (formOutcome.refused) "REFUSED: ${formOutcome.what.take(160)}" else "ok")
+                }
+            }
+            val afterFormCheck = formOutcome.actions
             val actions = DoneVerifier.apply(
                 afterFormCheck,
                 request.goal,
