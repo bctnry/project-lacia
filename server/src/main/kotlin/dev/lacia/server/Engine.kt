@@ -65,6 +65,23 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
             .joinToString(", ")
             .take(1_500)
         val browsers = request.browsers.orEmpty().joinToString(", ").take(300)
+        // The plan block the on-device loop prepends when a plan is active: the hosted
+        // request only carries the current item, which is enough for the working half.
+        val planBlock = request.plan?.let { plan ->
+            buildString {
+                append("Working plan — item ${plan.index + 1} of ${plan.total}:\n")
+                append("→ CURRENT: ").append(plan.name)
+                if (plan.fields.isNotEmpty()) {
+                    append(" — fill EXACTLY: ")
+                    append(
+                        plan.fields.entries.joinToString("; ") { (k, v) -> "$k = \"$v\"" },
+                    )
+                }
+                append('\n')
+                append("  Fill this item's fields with only these values, save, then\n")
+                append("  continue to the next item. Never use another item's values.\n")
+            }
+        } ?: ""
         val prompt = buildPrompt(
             goal = request.goal,
             original = request.originalUtterance.takeIf { it.isNotBlank() && it != request.goal },
@@ -76,6 +93,7 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
             notes = request.notes,
             unchanged = request.unchanged,
             screenshotAttached = request.screenshotJpeg != null,
+            planBlock = planBlock,
         )
 
         var reply: String? = null

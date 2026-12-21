@@ -17,8 +17,10 @@ internal fun buildPrompt(
     notes: String,
     unchanged: Boolean,
     screenshotAttached: Boolean,
+    planBlock: String = "",
 ): String = buildString {
     append("Goal: ").append(goal).append('\n')
+    if (planBlock.isNotEmpty()) append(planBlock).append('\n')
     append("Today is ").append(today)
         .append(" (this device's clock; list entries saying Today, Yesterday or a weekday name are relative to it).\n")
     if (original != null && original != goal) {

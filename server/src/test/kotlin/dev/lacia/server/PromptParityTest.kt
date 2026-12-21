@@ -39,7 +39,7 @@ class PromptParityTest {
             .substringBefore("\n    /**")
         val fromPerform = Regex("\"([a-z_]+)\" ->").findAll(perform).map { it.groupValues[1] }.toSet()
         // handled by both loops themselves, not perform()
-        return fromPerform + setOf("done", "blocked", "note", "ask", "wait")
+        return fromPerform + setOf("done", "blocked", "note", "ask", "wait", "say", "plan")
     }
 
     @Test
@@ -52,11 +52,10 @@ class PromptParityTest {
             File(root, "server/src/main/kotlin/dev/lacia/server/InterimSystemPrompt.kt").readText(),
         )
 
-        // Loop-only mechanics with no meaning for the server's decide calls: the form
-        // verifier, the decomposition planner, and the spoken-cadence channel. The hosted
-        // loop has none of these; teaching them to the hosted model would invite calls
-        // nothing executes.
-        val localOnly = setOf("form_fill", "plan", "say")
+        // Nothing is local-only any more: the hosted loop executes form_fill, accepts a
+        // plan action and speaks say lines, and the server prompt is extracted verbatim
+        // from the on-device SYSTEM text. Keep the set for future deliberate exceptions.
+        val localOnly = emptySet<String>()
 
         val missingFromHosted = (local - localOnly) - hosted
         assertEquals(

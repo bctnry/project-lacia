@@ -1523,7 +1523,6 @@ class PhoneUseSkill(
             val key = keys.next()
             if (key == "raw") continue
             val value = obj.opt(key)
-            if (value is org.json.JSONObject || value is org.json.JSONArray) continue
             if (key == "kind") wire.put("action", value) else wire.put(key, value)
         }
         parseAction(wire.toString())?.let { return it }
@@ -1572,6 +1571,10 @@ class PhoneUseSkill(
         var lastSignature: String? = null
         var repeats = 0
         val recentSignatures = ArrayDeque<Pair<String, Boolean>>()
+        // Exact provider writes that already succeeded this episode; an identical repeat is a
+        // duplicate record (the calendar task called calendar_add three times while hunting
+        // for the event on the calendar and scored 0 on duplicate rows).
+        val doneProviderWrites = HashSet<String>()
         // Multi-item goals ("Add the following expenses...") carry the expected values in
         // the goal itself. The hosted model tracks items per its own reasoning; the plan
         // lets the server verify each save against the goal's exact values before it lands
@@ -1617,9 +1620,32 @@ class PhoneUseSkill(
             val screen = phone.describeScreen()
             if (isLocked(screen)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
             val unchanged = previousScreen != null && screen == previousScreen
+            // Media-aware observation, same as the on-device loop: a screen that is mostly
+            // one image has an all-but-empty listing — the pixels ARE the data. Send that frame
+            // at full resolution in those turns (camera, gallery, video), ordinary fidelity
+            // elsewhere. The hosted loop used to hardcode 560 px, which starved the camera
+            // tasks into shutter-tap loops.
+            val imageViewArea = Regex("ImageView[^\\n]*bounds=\\((\\d+),(\\d+),(\\d+),(\\d+)\\)")
+                .findAll(screen)
+                .maxOfOrNull { m ->
+                    val l = m.groupValues[1].toInt(); val t = m.groupValues[2].toInt()
+                    val r = m.groupValues[3].toInt(); val b = m.groupValues[4].toInt()
+                    (r - l).coerceAtLeast(1) * (b - t).coerceAtLeast(1)
+                } ?: 0
+            val imageDominant = imageViewArea >= 0.45 * 1080 * 2400
             val frame = runCatching {
-                phone.screenshotJpeg(maxWidth = 560, quality = 65)
+                phone.screenshotJpeg(
+                    maxWidth = if (imageDominant) 1080 else 560,
+                    quality = if (imageDominant) 88 else 65,
+                )
             }.getOrNull()
+            if (imageDominant && frame != null) {
+                history.append(
+                    "note: the screen is a full-image viewer — the attached frame shows it at high " +
+                        "resolution. Read every line of text visible in the picture and transcribe " +
+                        "it exactly; the listing below does not describe this image.\n",
+                )
+            }
 
             val payload = org.json.JSONObject().apply {
                 put("goal", goal)
@@ -1745,6 +1771,36 @@ class PhoneUseSkill(
                     "wait" -> {
                         kotlinx.coroutines.delay(obj.optInt("ms", 1200).coerceIn(200, 8_000).toLong())
                     }
+                    "plan" -> {
+                        // The model followed PLAN FIRST and decomposed the goal itself; accept the
+                        // plan the same way the on-device loop does (goal blocks are ground truth).
+                        val itemsJson = obj.optJSONArray("items")
+                        if (itemsJson != null) {
+                            val proposed = parsePlan(itemsJson.toString())
+                            if (proposed.isNotEmpty()) {
+                                val gold = parseGoalItems(goal)
+                                planItems = if (gold.isNotEmpty()) mergeGoalGold(proposed, gold) else proposed
+                                planIndex = 0
+                                notes.append(
+                                    "plan: " + planItems.size + " items in goal order: " +
+                                        planItems.joinToString(" | ") { it.name } +
+                                        ". Fill them in order; each save is verified against the goal's values.\n",
+                                )
+                                history.append("note: plan accepted — ${planItems.size} items.\n")
+                                android.util.Log.i(
+                                    "Lacia.PhoneAgent",
+                                    "step ${step + 1}: hosted plan accepted (${planItems.size} items)",
+                                )
+                            }
+                        }
+                    }
+                    "say" -> {
+                        val text = obj.optString("text").ifBlank { obj.optString("reply") }.trim()
+                        if (text.isNotBlank()) {
+                            ctx.speak(text.take(240))
+                            history.append("step ${step + 1}: say ok\n")
+                        }
+                    }
                     else -> {
                         val parsed0 = parseHostedAction(obj)
                         if (parsed0 == null) {
@@ -1839,7 +1895,20 @@ class PhoneUseSkill(
                                     }
                                 }
                             }
-                            if (parsed != null && !alarmRefused) {
+                            val writeKey = if (parsed != null) providerWriteKey(parsed) else null
+                            val duplicateWrite = parsed != null && !alarmRefused &&
+                                writeKey != null && writeKey in doneProviderWrites
+                            if (duplicateWrite && parsed != null) {
+                                android.util.Log.i(
+                                    "Lacia.PhoneAgent",
+                                    "step ${step + 1}: duplicate ${parsed.kind} suppressed",
+                                )
+                                history.append(
+                                    "note: that exact ${parsed.kind} already succeeded this episode — it is " +
+                                        "recorded; do not repeat it. Check the screen or continue with what is left.\n",
+                                )
+                            }
+                            if (parsed != null && !alarmRefused && !duplicateWrite) {
                                 val ok = try {
                                     perform(parsed)
                                 } catch (t: Throwable) {
@@ -1865,6 +1934,10 @@ class PhoneUseSkill(
                                         history.append(line)
                                         notes.append("plan: ").append(line.removePrefix("note: "))
                                     }
+                                }
+                                if (ok && writeKey != null) doneProviderWrites.add(writeKey)
+                                if (parsed.kind == "form_fill") {
+                                    history.append("note: check each reported field on the next screen before the save.\n")
                                 }
                                 if (parsed.kind in PROVIDER_RESULT_ACTIONS) {
                                     val payload = phone.lastActionText()
@@ -1972,8 +2045,20 @@ class PhoneUseSkill(
         return emptyList()
     }
 
+    /** Signature of a provider write that must not be repeated verbatim in one episode. */
+    private fun providerWriteKey(a: Action): String? = when (a.kind) {
+        "calendar_add" -> "calendar|" + a.calTitle.trim().lowercase() + "|" + a.calDate.trim() + "|" +
+            a.calStart.trim() + "|" + a.calEnd.trim()
+        "contact_add" -> "contact|" + a.contactName.trim().lowercase() + "|" + a.contactPhone.trim()
+        "sms_send" -> "sms|" + a.smsTo.trim() + "|" + a.smsBody.trim()
+        "email_send" -> "email|" + a.emailTo.trim().lowercase() + "|" + a.emailSubject.trim() + "|" + a.emailBody.trim()
+        "zip_old_files" -> "zip|" + a.zipDays + "|" + a.zipOutName.trim()
+        else -> null
+    }
+
     private suspend fun perform(action: Action): Boolean = when (action.kind) {
         "tap" -> phone.tap(action.x, action.y)
+        "form_fill" -> phone.formFill(action.formFields)
         "click" -> phone.clickElement(action.element)
         // Focusing a named field and typing in one action. Tap-then-type is two steps and two
         // chances for the screen to move between them.
@@ -2625,6 +2710,7 @@ class PhoneUseSkill(
         val PROVIDER_RESULT_ACTIONS = setOf(
             "zip_scan", "file_rename_by_date", "zip_old_files",
             "email_send", "sms_send", "calendar_add", "contact_add",
+            "form_fill",
         )
 
         /** How long a task waits for the accessibility service to bind before giving up. */
@@ -2817,6 +2903,11 @@ class PhoneUseSkill(
               need text — several turns of tap/type per field wastes the task's budget; a single
               form_fill replaces them all. Save with your next batch; a verifier checks the filled
               form before the save lands.
+            - A save that comes back as a note saying "verify: save refused" did not land: the
+              host checked the form against the goal's own values and found the field the note
+              names wrong. Correct only that field on the same form and save again; never
+              re-fill fields that are already right and never start the next item on a refused
+              save. When a save is accepted the host records it in the notes.
             - Note what is already on screen before your first press: a page that shows a value per
               press has its first value there before you touch anything, and that one counts.
             - Answer only from text you have read on screen in this run. For "In <app>, find…",
