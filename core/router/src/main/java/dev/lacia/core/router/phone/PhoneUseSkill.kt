@@ -1764,6 +1764,36 @@ class PhoneUseSkill(
                         if (text.isNotEmpty()) notes.append("- ").append(text.take(240)).append('\n')
                         if (notes.length > 6_000) notes = StringBuilder(notes.takeLast(5_500))
                     }
+                    "read" -> {
+                        // Same reading tool as the on-device loop: the document is longer than the
+                        // listing shows, so the text lands in notes where the next step sees it.
+                        // The hosted loop used to call readText only for its truthiness and drop
+                        // the text, leaving the model to read the same editor over and over.
+                        val element = obj.optString("element").ifBlank { obj.optString("text") }
+                        val text = runCatching { phone.readText(element) }.getOrNull().orEmpty()
+                        if (text.isBlank()) {
+                            history.append("note: nothing readable is named \"$element\" on this screen.\n")
+                        } else {
+                            notes.append("— read out of \"$element\":\n")
+                                .append(text.take(4_000)).append('\n')
+                            if (notes.length > 6_000) notes = StringBuilder(notes.takeLast(5_500))
+                            android.util.Log.i(
+                                "Lacia.PhoneAgent",
+                                "step ${step + 1}: read ${text.length} chars from \"$element\"",
+                            )
+                            if (text.length >= 200) {
+                                history.append(
+                                    "note: you just read a structured document. If the task asks you to " +
+                                        "add or edit EVERY item it contains, your next reply must be ONE " +
+                                        "plan action: {\"action\":\"plan\",\"intro\":\"…\",\"items\":[" +
+                                        "{\"name\":\"<item name>\",\"fields\":{<every field: value exactly " +
+                                        "as this text gives it>}}]} — one item per entry, values copied " +
+                                        "exactly. The loop then tracks them item by item, which is what " +
+                                        "keeps their values from getting mixed.\n",
+                                )
+                            }
+                        }
+                    }
                     "ask" -> {
                         val question = obj.optString("reply").ifBlank { obj.optString("text") }
                         if (question.isNotBlank()) {
@@ -1812,6 +1842,29 @@ class PhoneUseSkill(
                             history.append("step ${step + 1}: could not parse the action the hosted agent sent.\n")
                         } else {
                             var parsed = parsed0
+                            // The model's scratchpad note rides along with an action (the on-device
+                            // loop records it the same way). Dropping it lost the running numbers
+                            // the counting tasks keep between turns and forced a reload loop.
+                            if (parsed.note.isNotBlank()) {
+                                notes.append("- ").append(parsed.note.trim().take(240)).append('\n')
+                                if (notes.length > 6_000) notes = StringBuilder(notes.takeLast(5_500))
+                                android.util.Log.d(
+                                    "Lacia.PhoneAgent",
+                                    "step ${step + 1}: noted \"${parsed.note.trim().take(80)}\"",
+                                )
+                            }
+                            // A value whose punctuation carries meaning (a file name, a phone
+                            // number) is restored from the user's own sentence before typing.
+                            if ((parsed.kind == "type" || parsed.kind == "type_into") && parsed.text.isNotBlank()) {
+                                val exact = verbatimValue(parsed.text, original ?: goal)
+                                if (exact != parsed.text) {
+                                    android.util.Log.i(
+                                        "Lacia.PhoneAgent",
+                                        "step ${step + 1}: typing \"$exact\" rather than \"${parsed.text}\"",
+                                    )
+                                    parsed = parsed.copy(text = exact)
+                                }
+                            }
                             // Same contract the on-device loop enforces: a tap that names its
                             // target is resolved against the CURRENT listing before it executes.
                             // The hosted model names targets from the screenshot path too, so a
@@ -1920,6 +1973,21 @@ class PhoneUseSkill(
                                     false
                                 }
                                 history.append("step ${step + 1}: ${parsed.kind} ${if (ok) "ok" else "FAILED"}\n")
+                                // Typing into a rich editor can silently do nothing. Look at the
+                                // screen afterwards so the model learns before claiming success
+                                // (the on-device loop does the same check).
+                                if ((parsed.kind == "type" || parsed.kind == "paste") &&
+                                    parsed.text.isNotBlank() && screen.contains("editable")
+                                ) {
+                                    kotlinx.coroutines.delay(300)
+                                    val afterTyping = phone.describeScreen()
+                                    val probe = parsed.text.trim().take(10)
+                                    if (!afterTyping.contains(probe, ignoreCase = true)) {
+                                        history.append("note: the text you typed is not visible on screen. Open the editor and try again.\n")
+                                        android.util.Log.w("Lacia.PhoneAgent", "typed text not visible after step ${step + 1}")
+                                    }
+                                }
+                                if (parsed.say.isNotBlank()) ctx.speak(parsed.say.take(240))
                                 // Re-observe the screen between the actions of a batch. The on-device loop
                                 // settles after every action; firing a whole batch back-to-back against
                                 // one stale observation lets later taps race the UI (the file-manager and
