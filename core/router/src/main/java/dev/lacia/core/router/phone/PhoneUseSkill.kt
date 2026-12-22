@@ -1575,6 +1575,9 @@ class PhoneUseSkill(
         // duplicate record (the calendar task called calendar_add three times while hunting
         // for the event on the calendar and scored 0 on duplicate rows).
         val doneProviderWrites = HashSet<String>()
+        val questionGoal = QUESTION_GOAL.containsMatchIn(goal)
+        var entryStreak = 0
+        var formNudgeSaid = false
         // Multi-item goals ("Add the following expenses...") carry the expected values in
         // the goal itself. The hosted model tracks items per its own reasoning; the plan
         // lets the server verify each save against the goal's exact values before it lands
@@ -1740,6 +1743,7 @@ class PhoneUseSkill(
             }
 
             var terminal: SkillResult? = null
+            var midScreen = screen
             for (i in 0 until actions.length()) {
                 val obj = actions.optJSONObject(i) ?: continue
                 when (obj.optString("kind").lowercase()) {
@@ -1916,6 +1920,69 @@ class PhoneUseSkill(
                                     false
                                 }
                                 history.append("step ${step + 1}: ${parsed.kind} ${if (ok) "ok" else "FAILED"}\n")
+                                // Re-observe the screen between the actions of a batch. The on-device loop
+                                // settles after every action; firing a whole batch back-to-back against
+                                // one stale observation lets later taps race the UI (the file-manager and
+                                // markor-edit loops in the hosted sweep were full of those misfires).
+                                if (ok && parsed.kind != "wait") {
+                                    if (parsed.kind == "open" || parsed.kind == "open_url" || parsed.kind == "open_file") {
+                                        var afterOpen = settle(midScreen, 6_000)
+                                        var opens = 1
+                                        while (opens < 4 && afterOpen.startsWith("app=dev.lacia.app") &&
+                                            parsed.app.isNotBlank() && parsed.kind == "open"
+                                        ) {
+                                            opens++
+                                            perform(parsed)
+                                            afterOpen = settle(midScreen, 6_000)
+                                        }
+                                        midScreen = afterOpen
+                                    } else {
+                                        val beforeAction = midScreen
+                                        midScreen = settle(beforeAction, 900)
+                                        if (parsed.kind == "tap" && midScreen == beforeAction &&
+                                            !phone.editableAt(parsed.x, parsed.y)
+                                        ) {
+                                            // Some windows only react to their own click action — the
+                                            // date picker's day cells, the Files app's rows.
+                                            if (phone.clickAt(parsed.x, parsed.y)) {
+                                                midScreen = settle(beforeAction, 900)
+                                            }
+                                        }
+                                        // Question goals read rows: fold a row open + read + back into
+                                        // the turn the tap happened in (peek), as the on-device loop does.
+                                        if (questionGoal && midScreen != beforeAction &&
+                                            (parsed.kind == "tap" || parsed.kind == "click") &&
+                                            midScreen.lineSequence().firstOrNull() ==
+                                            beforeAction.lineSequence().firstOrNull()
+                                        ) {
+                                            val detailNodes = Regex("(?m)^\\s*\\[\\d+\\]").findAll(midScreen).count()
+                                            val beforeNodes = Regex("(?m)^\\s*\\[\\d+\\]").findAll(beforeAction).count()
+                                            if (detailNodes >= beforeNodes && detailNodes >= 4) {
+                                                val peeked = midScreen.lines().filter { it.isNotBlank() }
+                                                    .take(24).joinToString("\n").take(1_600)
+                                                history.append(
+                                                    "peek — \"${parsed.element.ifBlank { "row" }}\" opened and read, then returned:\n" +
+                                                        peeked + "\n",
+                                                )
+                                                phone.back()
+                                                delay(SETTLE_MS)
+                                                midScreen = phone.describeScreen()
+                                            }
+                                        }
+                                    }
+                                }
+                                // Turn-economy nudge: after three one-field turns, point at form_fill.
+                                if (parsed.kind == "type_into" || parsed.kind == "type") entryStreak++ else entryStreak = 0
+                                if (entryStreak >= 3 && !formNudgeSaid) {
+                                    formNudgeSaid = true
+                                    history.append(
+                                        "note: you have filled fields one turn at a time for $entryStreak turns. When a " +
+                                            "form is open, declare all its remaining fields in ONE turn instead: " +
+                                            "{\"action\":\"form_fill\",\"fields\":{\"<visible field label>\":\"<value>\", …}} — " +
+                                            "the loop matches each key to the field and types it in order. Keep single " +
+                                            "type_into for one isolated field only.\n",
+                                    )
+                                }
                                 // Plan advancement is gated on the server's planVerified marker:
                                 // only a save the form verifier passed (or let through after the
                                 // refusal cap) closes the item out. A refused save comes back as
