@@ -2124,7 +2124,10 @@ class PhoneUseSkill(
                 repeats = 0
             }
             lastSignature = repeatSignature
-            settle(screen, 1_500)
+            // No extra settle here: the per-action settle above already waited for this
+            // turn's effect, and the next iteration reads the screen fresh. The extra
+            // settle(screen, 1_500) paid one describeScreen every step for nothing — a
+            // third describe on top of the loop-start read and the post-action settle.
             previousScreen = screen
             step += 1
         }
