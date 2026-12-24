@@ -79,6 +79,8 @@ def handle(client):
                 rewritten.append(HOST_HEADER.rstrip(b"\r\n"))
             elif low.startswith(b"proxy-connection:"):
                 continue
+            elif low.startswith(b"connection:") or low.startswith(b"keep-alive:"):
+                continue
             else:
                 rewritten.append(line)
             if low.startswith(b"content-length:"):
@@ -104,13 +106,68 @@ def handle(client):
             upstream = ctx.wrap_socket(raw, server_hostname="lacia.canton.graphics")
         upstream.sendall(request)
 
+        # Frame the response ourselves instead of waiting for the upstream to close:
+        # prod's plain listener keeps the connection alive even after our Connection: close,
+        # so the old recv-until-EOF loop held the client socket open for ~33 s after the
+        # body was complete. Android's HttpURLConnection pooled that socket and its next
+        # request sat unserved on the relay's busy connection, adding ~33 s to every step.
+        # Read the head, send it with Connection: close (so the client never pools), then
+        # stop as soon as Content-Length / the chunked terminator ends the body.
+        head_buf = b""
+        body_remaining = None
+        chunked = False
+        chunk_tail = b""
         while True:
             chunk = upstream.recv(65536)
             if not chunk:
                 break
+            if not started:
+                head_buf += chunk
+                if b"\r\n\r\n" not in head_buf:
+                    if len(head_buf) > 262144:
+                        break
+                    continue
+                header, _, body = head_buf.partition(b"\r\n\r\n")
+                lines = header.split(b"\r\n")
+                content_length = None
+                for line in lines[1:]:
+                    low = line.lower()
+                    if low.startswith(b"content-length:"):
+                        try:
+                            content_length = int(line.split(b":", 1)[1].strip())
+                        except ValueError:
+                            content_length = None
+                    elif low.startswith(b"transfer-encoding:") and b"chunked" in low:
+                        chunked = True
+                out_lines = [lines[0]]
+                for line in lines[1:]:
+                    if not line.lower().startswith(b"connection:"):
+                        out_lines.append(line)
+                out_lines.append(b"Connection: close")
+                started = True
+                client.sendall(b"\r\n".join(out_lines) + b"\r\n\r\n")
+                if body:
+                    client.sendall(body)
+                if content_length is not None and not chunked:
+                    body_remaining = content_length - len(body)
+                    if body_remaining <= 0:
+                        break
+                elif chunked:
+                    chunk_tail = (chunk_tail + body)[-8:]
+                    if b"0\r\n\r\n" in chunk_tail:
+                        break
+                continue
             started = True
             client.sendall(chunk)
-        # The server closed the response: signal the end to the device cleanly.
+            if body_remaining is not None:
+                body_remaining -= len(chunk)
+                if body_remaining <= 0:
+                    break
+            elif chunked:
+                chunk_tail = (chunk_tail + chunk)[-8:]
+                if b"0\r\n\r\n" in chunk_tail:
+                    break
+        # Signal the end to the device cleanly.
         try:
             client.shutdown(socket.SHUT_WR)
         except OSError:
