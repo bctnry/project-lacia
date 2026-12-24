@@ -1596,8 +1596,12 @@ class PhoneUseSkill(
         if (isLocked(opening)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
         ctx.speak(ctx.phrases.workingOnIt())
 
+        // The post-action settle already described the screen this turn produced; carry it
+        // into the next iteration instead of dumping the screen a second time.
+        var carriedScreen: String? = null
         while (step < maxSteps) {
-            val screen = phone.describeScreen()
+            val screen = carriedScreen ?: phone.describeScreen()
+            carriedScreen = null
             if (isLocked(screen)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
             val unchanged = previousScreen != null && screen == previousScreen
             // Media-aware observation, same as the on-device loop: a screen that is mostly
@@ -2046,6 +2050,9 @@ class PhoneUseSkill(
                 }
             }
             terminal?.let { return it }
+            // Carry the settled post-action screen to the next iteration (see carriedScreen).
+            // An unchanged turn has no settled screen to reuse, so the next step reads fresh.
+            carriedScreen = if (midScreen != screen) midScreen else null
             if (recentSignatures.size >= 4) recentSignatures.removeFirst()
             recentSignatures.addLast(repeatSignature to unchanged)
             val loopish = recentSignatures.size == 4 && recentSignatures.all { it.second } &&
@@ -2057,6 +2064,7 @@ class PhoneUseSkill(
                     4 -> {
                         history.append("note: you already did that and the screen did not change. Try something else.\n")
                         phone.back()
+                        carriedScreen = null
                         android.util.Log.w(
                             "Lacia.PhoneAgent",
                             "step ${step + 1}: $repeats repeats on an unchanged screen; pressed Back to unstick",
@@ -2065,6 +2073,7 @@ class PhoneUseSkill(
                     6 -> {
                         history.append("note: the screen still has not changed. Re-read it before touching anything.\n")
                         phone.back()
+                        carriedScreen = null
                         android.util.Log.w(
                             "Lacia.PhoneAgent",
                             "step ${step + 1}: $repeats repeats on an unchanged screen; pressed Back again",
