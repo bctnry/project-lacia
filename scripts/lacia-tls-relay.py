@@ -31,6 +31,19 @@ LISTEN = (os.environ.get("LACIA_RELAY_BIND", "0.0.0.0"), 8081)
 TARGET = ("lacia.canton.graphics", 443)
 HOST_HEADER = b"Host: lacia.canton.graphics\r\n"
 
+# Optional plain-HTTP upstream over an SSH tunnel:
+#   LACIA_RELAY_TARGET=127.0.0.1:8088  LACIA_RELAY_PLAIN=1
+# The bench host's Wi-Fi link to the prod box shows ~12% packet loss and ~340 ms
+# RTT; fresh TLS handshakes per request stalled or reset often enough that 11 of 22
+# G1 tasks died on relay 502s before the request ever reached the server. A local
+# port forward through an SSH connection (one persistent TCP stream) to the
+# server's plain listener cuts TTFB from 2-3 s to ~0.6 s and rides out packet loss.
+_TARGET_ENV = os.environ.get("LACIA_RELAY_TARGET", "").strip()
+if _TARGET_ENV:
+    host, _, port = _TARGET_ENV.rpartition(":")
+    TARGET = (host, int(port))
+RELAY_PLAIN = os.environ.get("LACIA_RELAY_PLAIN", "").strip() in ("1", "true", "yes")
+
 # How long to wait for the request head/body from the device. This is a buggy
 # client guard, not a stream limit.
 REQUEST_TIMEOUT = 60
@@ -82,10 +95,13 @@ def handle(client):
             body += chunk
         request = b"\r\n".join(rewritten) + b"\r\n\r\n" + body
 
-        ctx = ssl.create_default_context()
         raw = socket.create_connection(TARGET, timeout=30)
         raw.settimeout(UPSTREAM_TIMEOUT)
-        upstream = ctx.wrap_socket(raw, server_hostname=TARGET[0])
+        if RELAY_PLAIN:
+            upstream = raw
+        else:
+            ctx = ssl.create_default_context()
+            upstream = ctx.wrap_socket(raw, server_hostname="lacia.canton.graphics")
         upstream.sendall(request)
 
         while True:
