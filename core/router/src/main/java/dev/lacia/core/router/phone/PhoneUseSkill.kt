@@ -1600,7 +1600,9 @@ class PhoneUseSkill(
         // into the next iteration instead of dumping the screen a second time.
         var carriedScreen: String? = null
         while (step < maxSteps) {
+            val tScreen = System.nanoTime()
             val screen = carriedScreen ?: phone.describeScreen()
+            val screenMs = (System.nanoTime() - tScreen) / 1_000_000
             carriedScreen = null
             if (isLocked(screen)) return SkillResult.Failed("the phone is locked. Unlock it and ask again.")
             val unchanged = previousScreen != null && screen == previousScreen
@@ -1617,12 +1619,14 @@ class PhoneUseSkill(
                     (r - l).coerceAtLeast(1) * (b - t).coerceAtLeast(1)
                 } ?: 0
             val imageDominant = imageViewArea >= 0.45 * 1080 * 2400
+            val tFrame = System.nanoTime()
             val frame = runCatching {
                 phone.screenshotJpeg(
                     maxWidth = if (imageDominant) 1080 else 560,
                     quality = if (imageDominant) 88 else 65,
                 )
             }.getOrNull()
+            val frameMs = (System.nanoTime() - tFrame) / 1_000_000
             if (imageDominant && frame != null) {
                 history.append(
                     "note: the screen is a full-image viewer — the attached frame shows it at high " +
@@ -1658,6 +1662,7 @@ class PhoneUseSkill(
                 }
             }
 
+            val tDecide = System.nanoTime()
             val decision = try {
                 client.decide(java.util.UUID.randomUUID().toString(), episodeId, payload)
             } catch (failure: dev.lacia.core.router.AgentDecideClient.Decision.Failure) {
@@ -1691,6 +1696,14 @@ class PhoneUseSkill(
                 continue
             }
             transportFailures = 0
+            val decideMs = (System.nanoTime() - tDecide) / 1_000_000
+            // One line per step with the three costs that decide the 650 s benchmark budget:
+            // screen dump, frame capture, and the hosted decide round trip. It found the 33 s
+            // relay keep-alive stall (screen/Frame fast, decide huge), so keep it.
+            android.util.Log.i(
+                "Lacia.PhoneAgent",
+                "hosted timing step ${step + 1}: screen=${screenMs}ms frame=${frameMs}ms (${frame?.size ?: 0}b) decide=${decideMs}ms carried=${screenMs == 0L}",
+            )
 
             val actions = decision.actions
             for (i in 0 until actions.length()) {
