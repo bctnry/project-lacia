@@ -382,7 +382,6 @@ class PhoneUseSkill(
         // Titles already recorded as saved this episode (verified saves only). The duplicate
         // guard checks a form_fill's title against this before writing.
         val savedTitles = ArrayList<String>()
-        // Question goals get the peek behaviour: a row-open/read/back folded into one turn.
         val questionGoal = QUESTION_GOAL.containsMatchIn(goal)
         // The goal verifier is for work that leaves an artifact (forms, deletes, toggles). It
         // must only judge goals that name such work: IR/information goals ("In OpenTracks,
@@ -1318,31 +1317,10 @@ class PhoneUseSkill(
             // leave that screen up — which a model reliably misreports as "the app isn't
             // installed". Launch again; the fourth try is only reached on a genuinely wedged
             // window manager.
-            // Question goals read rows for their content: tapping a row, reading the detail and
-            // coming back is the whole job, and one model turn per row is what put the list
-            // scans over the clock (45–60 turns for a class budgeted 10–34). Peek folds the
-            // detail text and the return into the turn the tap happened in.
-            if (questionGoal && lastActionChanged && (tap.kind == "tap" || tap.kind == "click") &&
-                afterAction.lineSequence().firstOrNull() == screen.lineSequence().firstOrNull()
-            ) {
-                val detailNodes = Regex("(?m)^\\s*\\[\\d+\\]").findAll(afterAction).count()
-                val beforeNodes = Regex("(?m)^\\s*\\[\\d+\\]").findAll(screen).count()
-                if (detailNodes >= beforeNodes && detailNodes >= 4) {
-                    val peeked = afterAction.lines().filter { it.isNotBlank() }.take(24)
-                        .joinToString("\n").take(1_600)
-                    history.append(
-                        "peek — \"${tap.element.ifBlank { "row" }}\" opened and read, then returned:\n" +
-                            peeked + "\n",
-                    )
-                    android.util.Log.i(
-                        "Lacia.PhoneAgent",
-                        "step ${step + 1}: peeked a row and returned ($detailNodes nodes)",
-                    )
-                    perform(Action(kind = "back"))
-                    delay(SETTLE_MS)
-                    afterAction = phone.describeScreen()
-                }
-            }
+            // No automatic "peek" (read the opened row and press Back in the same turn): the
+            // heuristic could not tell a detail page from a drawer or menu. In sweep 15 it fired
+            // 58 times, all in the Joplin sidebar loop, where opening the drawer was undone by
+            // our own Back before the next step could see the folders.
             if (tap.kind == "open") {
                 var opens = 0
                 while (opens < 4) {
@@ -1575,7 +1553,6 @@ class PhoneUseSkill(
         // duplicate record (the calendar task called calendar_add three times while hunting
         // for the event on the calendar and scored 0 on duplicate rows).
         val doneProviderWrites = HashSet<String>()
-        val questionGoal = QUESTION_GOAL.containsMatchIn(goal)
         var entryStreak = 0
         var formNudgeSaid = false
         // Multi-item goals ("Add the following expenses...") carry the expected values in
@@ -2016,27 +1993,9 @@ class PhoneUseSkill(
                                                 midScreen = settle(beforeAction, 900)
                                             }
                                         }
-                                        // Question goals read rows: fold a row open + read + back into
-                                        // the turn the tap happened in (peek), as the on-device loop does.
-                                        if (questionGoal && midScreen != beforeAction &&
-                                            (parsed.kind == "tap" || parsed.kind == "click") &&
-                                            midScreen.lineSequence().firstOrNull() ==
-                                            beforeAction.lineSequence().firstOrNull()
-                                        ) {
-                                            val detailNodes = Regex("(?m)^\\s*\\[\\d+\\]").findAll(midScreen).count()
-                                            val beforeNodes = Regex("(?m)^\\s*\\[\\d+\\]").findAll(beforeAction).count()
-                                            if (detailNodes >= beforeNodes && detailNodes >= 4) {
-                                                val peeked = midScreen.lines().filter { it.isNotBlank() }
-                                                    .take(24).joinToString("\n").take(1_600)
-                                                history.append(
-                                                    "peek — \"${parsed.element.ifBlank { "row" }}\" opened and read, then returned:\n" +
-                                                        peeked + "\n",
-                                                )
-                                                phone.back()
-                                                delay(SETTLE_MS)
-                                                midScreen = phone.describeScreen()
-                                            }
-                                        }
+                                        // No automatic peek/Back here either: the same heuristic in the
+                                        // on-device loop undid drawer/menu opens (58 Back taps in the
+                                        // Joplin sidebar loop in sweep 15) and never helped a row read.
                                     }
                                 }
                                 // Turn-economy nudge: after three one-field turns, point at form_fill.
