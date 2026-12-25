@@ -1585,6 +1585,7 @@ class PhoneUseSkill(
             }
         }
         var planIndex = 0
+        val savedTitles = ArrayList<String>()
         if (planItems.isNotEmpty()) {
             notes.append(
                 "plan: " + planItems.size + " items in goal order: " +
@@ -2021,6 +2022,26 @@ class PhoneUseSkill(
                                 )
                             }
                             if (parsed != null && !alarmRefused && !duplicateWrite) {
+                                // Duplicate guard from the on-device loop: a title already recorded
+                                // as saved should not be re-filled (the model's duplicate saves
+                                // came from believing a landed save had not).
+                                if (parsed.kind == "form_fill") {
+                                    val fieldsJson = runCatching { org.json.JSONObject(parsed.formFields) }.getOrNull()
+                                    val declaredTitle = fieldsJson?.keys()?.asSequence()
+                                        ?.firstOrNull { it.equals("title", ignoreCase = true) }
+                                        ?.let { fieldsJson.optString(it) }?.trim()
+                                    val alreadySaved = declaredTitle?.let { t ->
+                                        savedTitles.firstOrNull { saved -> saved in t.lowercase() || t.lowercase() in saved }
+                                    }
+                                    if (alreadySaved != null) {
+                                        history.append(
+                                            "note: \"$declaredTitle\" is already recorded as saved this episode. If this " +
+                                                "is an edit to that record, proceed; otherwise you are about to add an " +
+                                                "exact duplicate — check the recipe list once instead.\n",
+                                        )
+                                        android.util.Log.i("Lacia.PhoneAgent", "hosted dup guard fired for \"$declaredTitle\"")
+                                    }
+                                }
                                 val ok = try {
                                     perform(parsed)
                                 } catch (t: Throwable) {
@@ -2106,15 +2127,38 @@ class PhoneUseSkill(
                                     planIndex < planItems.size
                                 ) {
                                     planIndex += 1
+                                    val savedName = planItems[planIndex - 1].name
+                                    savedTitles.add(savedName.trim().lowercase())
+                                    // Post-save receipt (on-device parity): is the record actually
+                                    // visible now? The detail screen can take a beat to render.
+                                    kotlinx.coroutines.delay(1_200)
+                                    var afterSave = phone.describeScreen()
+                                    var visible = afterSave.contains(savedName, ignoreCase = true)
+                                    if (!visible) {
+                                        kotlinx.coroutines.delay(1_200)
+                                        afterSave = phone.describeScreen()
+                                        visible = afterSave.contains(savedName, ignoreCase = true)
+                                    }
+                                    val receipt = if (visible) {
+                                        "receipt: \"$savedName\" is visible on the record's own screen — it is " +
+                                            "recorded; move on without filling it again.\n"
+                                    } else {
+                                        "receipt: \"$savedName\" is not visible on this screen — if its entry is " +
+                                            "missing from the list, check the list once before re-filling anything.\n"
+                                    }
                                     if (planIndex < planItems.size) {
                                         val line = "note: item $planIndex of ${planItems.size} saved ✓ — next: \"${planItems[planIndex].name.take(80)}\".\n"
                                         history.append(line)
+                                        history.append(receipt)
                                         notes.append("plan: ").append(line.removePrefix("note: "))
                                     } else {
                                         val line = "note: all ${planItems.size} plan items saved ✓ — the task is done; report it.\n"
                                         history.append(line)
+                                        history.append(receipt)
                                         notes.append("plan: ").append(line.removePrefix("note: "))
                                     }
+                                    android.util.Log.i("Lacia.PhoneAgent", "hosted item $planIndex saved; receipt visible=$visible")
+                                    midScreen = afterSave
                                 }
                                 if (ok && writeKey != null) doneProviderWrites.add(writeKey)
                                 if (parsed.kind == "form_fill") {
