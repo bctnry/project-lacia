@@ -2005,14 +2005,18 @@ class PhoneUseSkill(
                                         midScreen = afterOpen
                                     } else {
                                         val beforeAction = midScreen
-                                        midScreen = settle(beforeAction, 900)
+                                        // Same 1500 ms grace as the on-device loop. At 900 ms a slow
+                                        // save (Pro Expense takes ~1 s) still looked unchanged and
+                                        // the click fallback below activated SAVE a second time,
+                                        // creating a duplicate row.
+                                        midScreen = settle(beforeAction, 1_500)
                                         if (parsed.kind == "tap" && midScreen == beforeAction &&
                                             !phone.editableAt(parsed.x, parsed.y)
                                         ) {
                                             // Some windows only react to their own click action — the
                                             // date picker's day cells, the Files app's rows.
                                             if (phone.clickAt(parsed.x, parsed.y)) {
-                                                midScreen = settle(beforeAction, 900)
+                                                midScreen = settle(beforeAction, 1_500)
                                             }
                                         }
                                         // No automatic peek/Back here either: the same heuristic in the
