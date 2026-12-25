@@ -1541,6 +1541,7 @@ class PhoneUseSkill(
         var step = 0
         var emptyReplies = 0
         var transportFailures = 0
+        var doneRefusals = 0
         // Tap-refusal memory, mirroring the on-device loop: the second refusal at the same
         // point is executed, because the refusal is advice and the screen may have moved on.
         var refusedPoint: Pair<Int, Int>? = null
@@ -1743,9 +1744,69 @@ class PhoneUseSkill(
                 when (obj.optString("kind").lowercase()) {
                     "done" -> {
                         val reply = obj.optString("reply").ifBlank { "Done." }
-                        android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: hosted agent is done: $reply")
-                        terminal = SkillResult.Spoken(reply)
-                        break
+                        // Same done gate as the on-device loop: a deletion's evidence is absence,
+                        // so destructive goals pass; otherwise the quote ("proof") must be on the
+                        // screen, and two refusals accept an unverified finish (fail-open). The
+                        // server's DoneVerifier still judges the goal itself for action goals.
+                        if (DESTRUCTIVE_GOAL.containsMatchIn(goal)) {
+                            android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: hosted agent is done: $reply")
+                            terminal = SkillResult.Spoken(reply)
+                            break
+                        }
+                        val proof = obj.optString("proof").trim()
+                        val proofOnScreen = proof.isNotEmpty() && (screen.contains(proof, ignoreCase = true) ||
+                            phone.describeScreen().contains(proof, ignoreCase = true))
+                        if (proof.isEmpty()) {
+                            val note = if (!unchanged) {
+                                "done refused: your previous action changed nothing on screen"
+                            } else {
+                                "done refused: no proof on screen"
+                            }
+                            if (!unchanged) doneRefusals = 0
+                            doneRefusals++
+                            if (doneRefusals >= 2) {
+                                android.util.Log.w(
+                                    "Lacia.PhoneAgent",
+                                    "step ${step + 1}: accepting an unverified hosted done after $doneRefusals refusals",
+                                )
+                                terminal = SkillResult.Spoken(reply)
+                                break
+                            }
+                            history.append(
+                                "note: $note. Quote a piece of text visible on the current screen as " +
+                                    "proof, in {\"proof\":\"...\"}, or keep working.\n",
+                            )
+                            android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: hosted done refused (no proof)")
+                        } else if (proofOnScreen) {
+                            android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: hosted agent is done: $reply")
+                            terminal = SkillResult.Spoken(reply)
+                            break
+                        } else {
+                            // The effect may still be settling; one more read before judging.
+                            kotlinx.coroutines.delay(SETTLE_MS)
+                            val fresh = phone.describeScreen()
+                            if (fresh.contains(proof, ignoreCase = true)) {
+                                android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: hosted agent is done: $reply")
+                                terminal = SkillResult.Spoken(reply)
+                                break
+                            }
+                            if (!unchanged) doneRefusals = 0
+                            doneRefusals++
+                            if (doneRefusals >= 2) {
+                                android.util.Log.w(
+                                    "Lacia.PhoneAgent",
+                                    "step ${step + 1}: accepting a hosted done whose proof \"$proof\" was not " +
+                                        "on screen, after $doneRefusals refusals",
+                                )
+                                terminal = SkillResult.Spoken(reply)
+                                break
+                            }
+                            history.append(
+                                "note: done refused — \"$proof\" is not on this screen. The task is not " +
+                                    "finished; keep going or quote proof that is.\n",
+                            )
+                            android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: hosted done refused (proof not on screen)")
+                        }
                     }
                     "blocked" -> {
                         val reply = obj.optString("reply").ifBlank { "I could not do that on this screen." }
