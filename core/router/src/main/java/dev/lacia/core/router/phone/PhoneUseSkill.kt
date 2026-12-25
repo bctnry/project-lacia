@@ -1966,7 +1966,12 @@ class PhoneUseSkill(
                                     android.util.Log.w("Lacia.PhoneAgent", "action ${parsed.kind} threw: ${t.message}")
                                     false
                                 }
-                                history.append("step ${step + 1}: ${parsed.kind} ${if (ok) "ok" else "FAILED"}\n")
+                                // Same history shape as the on-device loop: the full action the
+                                // model chose, not just its kind. The terse "tap ok" left the model
+                                // unable to see what it had already searched, typed or tapped.
+                                val rawAction = obj.optString("raw").ifBlank { obj.toString() }
+                                    .replace('\n', ' ').take(160)
+                                history.append("step ${step + 1}: $rawAction -> ${if (ok) "ok" else "failed"}\n")
                                 // Typing into a rich editor can silently do nothing. Look at the
                                 // screen afterwards so the model learns before claiming success
                                 // (the on-device loop does the same check).
@@ -2053,7 +2058,12 @@ class PhoneUseSkill(
                                 if (parsed.kind in PROVIDER_RESULT_ACTIONS) {
                                     val payload = phone.lastActionText()
                                     if (payload.isNotBlank()) {
-                                        history.append("result: ${payload.take(600)}\n")
+                                        val resultLine = "result: ${payload.take(600)}"
+                                        history.append("$resultLine\n")
+                                        // Keep it in notes too, like the on-device loop: history
+                                        // only carries the last ten lines and these results outlive it.
+                                        notes.append(resultLine).append('\n')
+                                        if (notes.length > 6_000) notes = StringBuilder(notes.takeLast(5_500))
                                     }
                                 }
                                 if (history.length > 8_000) history = StringBuilder(history.takeLast(8_000))
