@@ -37,11 +37,17 @@ internal object DoneVerifier {
             "complete|undo|modify|adjust|configure|fill|enter|input|paste|export|close|navigate|" +
             "select|deselect|check|uncheck|mute|unmute|block|forward|repeat|restart|replay|skip|" +
             "shuffle|pin|unpin|cancel|decline|accept|confirm|approve|deny|apply|submit|publish|" +
-            "archive|flag|tag|assign)\\b",
+            "post|take|make|snap|empty)\\b",
     )
 
+    // Goals whose success is the ABSENCE of an artifact: the on-device loop skips both the
+    // proof gate and the goal verifier for these, because a deletion's only screen evidence
+    // is absence — gating a correct delete loops the model into wandering or over-deleting.
+    private val DESTRUCTIVE_GOAL = Regex("(?i)^\\s*(delete|remove|clear|empty)\\b")
+
     fun shouldVerify(goal: String): Boolean =
-        !QUESTION_GOAL.containsMatchIn(goal) && ACTION_GOAL.containsMatchIn(goal)
+        !QUESTION_GOAL.containsMatchIn(goal) && ACTION_GOAL.containsMatchIn(goal) &&
+            !DESTRUCTIVE_GOAL.containsMatchIn(goal)
 
     /** How many times the verifier already refused this episode, per the client's notes. */
     fun refusalCount(notes: String): Int =

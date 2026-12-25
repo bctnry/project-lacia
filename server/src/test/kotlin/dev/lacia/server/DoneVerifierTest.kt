@@ -22,7 +22,24 @@ class DoneVerifierTest {
         assertFalse(DoneVerifier.shouldVerify("What is on my calendar tomorrow?"))
         assertFalse(DoneVerifier.shouldVerify("List the notes in Markor"))
         assertTrue(DoneVerifier.shouldVerify("Create a calendar event on 2023-10-29"))
-        assertTrue(DoneVerifier.shouldVerify("Delete all tasks that are done"))
+        // Destructive goals are never verified: a deletion's evidence is absence. Same gate
+        // as the on-device loop (DESTRUCTIVE_GOAL), so hosted and on-device agree.
+        assertFalse(DoneVerifier.shouldVerify("Delete all tasks that are done"))
+        assertFalse(DoneVerifier.shouldVerify("Remove the duplicate recipe"))
+        assertTrue(DoneVerifier.shouldVerify("Take one photo."))
+    }
+
+    @Test
+    fun destructiveDoneIsNeverSentToTheVerifier() {
+        var asked = 0
+        val result = DoneVerifier.apply(
+            listOf(done()),
+            goal = "Delete all notes in Markor",
+            notes = "",
+            screen = "app=markor",
+        ) { asked++; """{"ok": true}""" }
+        assertEquals(0, asked)
+        assertEquals("done", result.single().kind)
     }
 
     @Test

@@ -117,7 +117,7 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
                 request.plan,
             ) { verifyPrompt ->
                 try {
-                    completeWithRetry(FormVerifier.system(), verifyPrompt, null) {}.content
+                    completeVerifyWithRetry(FormVerifier.system(), verifyPrompt, think = true).content
                 } catch (e: Exception) {
                     null // verifier unreachable: fail open, the save goes through
                 }
@@ -136,7 +136,7 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
                 request.screen,
             ) { verifyPrompt ->
                 try {
-                    completeWithRetry(DoneVerifier.system(), verifyPrompt, null) {}.content
+                    completeVerifyWithRetry(DoneVerifier.system(), verifyPrompt).content
                 } catch (e: Exception) {
                     null // verifier unreachable: fail open, the done stands
                 }
@@ -172,6 +172,21 @@ class ModelDecideEngine(private val client: ModelClient) : DecideEngine {
      */
     private fun completeWithRetry(prompt: String, screenshot: String?, onSettled: (Long) -> Unit): ModelReply =
         completeWithRetry(INTERIM_SYSTEM_PROMPT, prompt, screenshot, onSettled)
+
+    /** Verifier call: temperature 0.0 (and optional thinking), same retry policy. */
+    private fun completeVerifyWithRetry(system: String, prompt: String, think: Boolean? = null): ModelReply {
+        for (tryIndex in 1..3) {
+            try {
+                return client.completeForVerify(system, prompt, think)
+            } catch (http: ModelHttpError) {
+                throw http
+            } catch (transport: ModelTransportError) {
+                if (tryIndex == 3) throw transport
+                Thread.sleep(if (tryIndex == 1) 600L else 1_500L)
+            }
+        }
+        error("verify retry loop exited without a reply or an error")
+    }
 
     private fun completeWithRetry(system: String, prompt: String, screenshot: String?, onSettled: (Long) -> Unit): ModelReply {
         var reply: ModelReply? = null

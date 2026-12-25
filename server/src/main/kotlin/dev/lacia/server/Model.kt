@@ -30,6 +30,13 @@ interface ModelClient {
     fun complete(system: String, prompt: String, imageBase64: String?): ModelReply
 
     /**
+     * A verifier call with the sampling the on-device verifiers pin: temperature 0.0, and
+     * thinking on for the form verifier. Tests that fake [complete] inherit this default.
+     */
+    fun completeForVerify(system: String, prompt: String, think: Boolean? = null): ModelReply =
+        complete(system, prompt, null)
+
+    /**
      * The gateway's richer call: conversation turns, tool schemas, and the per-call
      * sampling knobs. The decide engine keeps using [complete]; implementations that do
      * not care about tools inherit this text-only fallback.
@@ -79,6 +86,9 @@ class OpenAiCompatibleModelClient(
 
     override fun complete(system: String, prompt: String, imageBase64: String?): ModelReply =
         completeWithTools(system, prompt, imageBase64, messages = null, tools = null, temperature = null, think = null)
+
+    override fun completeForVerify(system: String, prompt: String, think: Boolean?): ModelReply =
+        completeWithTools(system, prompt, imageBase64 = null, messages = null, tools = null, temperature = 0.0, think = think)
 
     override fun completeWithTools(
         system: String,
