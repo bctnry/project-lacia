@@ -1591,13 +1591,28 @@ class PhoneUseService : AccessibilityService() {
 
         var saved = false
         for (attempt in 1..3) {
-            (findLabel("Save") ?: save)?.let { tapNode(it) }
-            kotlinx.coroutines.delay(2_000)
+            // Only tap a Save that is STILL on screen. The old `?: save` fallback tapped the
+            // stale node's coordinates after the disclaimer closed the editor, and the
+            // continue after OK tapped Save a second time while the first write was landing:
+            // one calendar_add then created two identical events (P3 SimpleCalendar tasks).
+            val current = findLabel("Save")
+            if (current == null) {
+                saved = attempt > 1
+                break
+            }
+            tapNode(current)
+            kotlinx.coroutines.delay(2_500)
             val ok = findLabel("OK")
             if (ok != null) {
                 // The app's one-time disclaimer sits between the first Save and the write.
                 tapNode(ok)
-                kotlinx.coroutines.delay(1_200)
+                kotlinx.coroutines.delay(2_500)
+                // After OK the save proceeds and the editor closes; loop back to re-check
+                // rather than tapping Save again.
+                if (findLabel("Save") == null) {
+                    saved = true
+                    break
+                }
                 continue
             }
             if (findLabel("Save") == null) {
