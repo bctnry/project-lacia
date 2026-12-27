@@ -169,7 +169,7 @@ class PhoneUseService : AccessibilityService() {
             )
         }
 
-    fun describeScreen(maxNodes: Int = 70): String {
+    fun describeScreen(maxNodes: Int = 140): String {
         val root = rootInActiveWindow ?: return "screen unavailable"
         val builder = StringBuilder()
         builder.append("app=").append(root.packageName).append('\n')
@@ -206,10 +206,12 @@ class PhoneUseService : AccessibilityService() {
             node.viewIdResourceName?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }?.let {
                 builder.append('#').append(it).append(' ')
             }
-            // A note's whole body lives in one editable TextView, and everything past 60
-            // characters was invisible to the agent — it read half a transaction list and
-            // answered from it. Fields that hold content carry more of it.
-            val labelLimit = if (node.isEditable) 400 else 60
+            // A note's whole body lives in one editable TextView, and a 60-character cut here
+            // made everything past it invisible — the agent read half a transaction list and
+            // answered from it. Every node carries its content now: the model reads full values,
+            // and the transcription tasks stop failing on invisible tail text. Cost is prompt
+            // size, and the successful open-source agents pay exactly this for the same reason.
+            val labelLimit = 400
             label?.let { builder.append('"').append(it.replace('\n', ' ').take(labelLimit)).append("\" ") }
             // A seek bar with no label is otherwise indistinguishable from a plain view, and a
             // tap on it sets an arbitrary value. Publishing min/now/max lets the model aim.
@@ -2937,26 +2939,126 @@ class PhoneUseService : AccessibilityService() {
      * itself. Typing then went to whatever was focused last, which is how "hugo" ended up in the
      * last-name box. This resolves the label to the editable node that belongs to it.
      */
-    suspend fun typeInto(label: String, text: String): Boolean {
-        val target = editableNear(label)
-        if (target == null) {
-            android.util.Log.w("Lacia.Phone", "type_into \"$label\": no editable field found")
+    /**
+     * Batched form entry on whatever form is currently open (agent-qa's fill-the-fields move).
+     * Each key is matched to an editable field by label containment via [typeInto]; every value
+     * is typed in order and failures are reported per field so the model can correct exactly
+     * the ones that missed. No knowledge of any app: the form is whatever is on screen.
+     */
+    suspend fun formFill(fields: String): Boolean {
+        lastActionText = ""
+        val obj = runCatching { org.json.JSONObject(fields) }.getOrNull() ?: return false
+        val entries = ArrayList<Pair<String, String>>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key == "note" || key == "intro" || key == "app") continue
+            val value = obj.optString(key)
+            if (value.isNotBlank()) entries.add(key to value)
+        }
+        if (entries.isEmpty()) {
+            lastActionText = "form_fill: no fields given"
             return false
         }
+        val report = ArrayList<String>()
+        var failed = 0
+        for ((key, value) in entries) {
+            val (done, actual) = writeField(key, value)
+            // Verification matters more than the attempt: the report tells the model what the
+            // field holds when the write did not stick, so its next turn corrects that exact
+            // field instead of re-filling everything.
+            report.add(if (done) "$key ✓" else "$key ✗${actual?.let { " (field shows \"$it\")" } ?: ""}")
+            if (!done) failed++
+            kotlinx.coroutines.delay(300)
+        }
+        lastActionText = "form_fill: ${report.joinToString(", ")}" +
+            if (failed > 0) " — $failed of ${entries.size} field(s) need attention" else ""
+        android.util.Log.i("Lacia.Phone", lastActionText)
+        return failed == 0
+    }
+
+    suspend fun typeInto(label: String, text: String): Boolean = writeField(label, text).first
+
+    /**
+     * Writes [text] into the editable field labelled [label] and verifies the field's own
+     * content afterwards. Direct SET_TEXT first — no focus race, no IME, and nothing that
+     * can cross-wire values between neighbouring fields; if the widget refuses a direct set
+     * (custom editors do), the field is cleared and the focus + touch + type path runs, with
+     * focus ownership checked before typing so a wayward touch cannot write into a stranger.
+     * Returns whether the field ended holding the text, plus what it holds when it does not.
+     */
+    private suspend fun writeField(label: String, text: String): Pair<Boolean, String?> {
+        val target = editableNear(label)
+        if (target == null) {
+            android.util.Log.w("Lacia.Phone", "set_field \"$label\": no editable field found")
+            return false to null
+        }
         val bounds = Rect().also { target.getBoundsInScreen(it) }
-        if (bounds.isEmpty) return false
+        if (bounds.isEmpty) return false to "field has no visible bounds"
+        val setArgs = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val direct = runCatching {
+            target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
+        }.getOrDefault(false)
+        kotlinx.coroutines.delay(250)
+        editableAt(bounds)?.let { fresh ->
+            if (fresh.text?.toString() == text) {
+                android.util.Log.i("Lacia.Phone", "set_field \"$label\": ok (direct set)")
+                return true to null
+            }
+        }
+        // The widget refused the direct set: clear whatever is there so the typed text neither
+        // appends to stale content nor doubles the direct write, then focus + touch + type,
+        // but only after the focus actually sits on THIS field.
+        runCatching {
+            target.performAction(
+                AccessibilityNodeInfo.ACTION_SET_TEXT,
+                android.os.Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                },
+            )
+        }
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        // Some fields only open the keyboard (and take text) after a touch, even with focus.
-        val touched = dispatch(
+        dispatch(
             Path().apply { moveTo(bounds.centerX().toFloat(), bounds.centerY().toFloat()) },
             50L,
         )
-        android.util.Log.i(
-            "Lacia.Phone",
-            "type_into \"$label\": field at ${bounds.centerX()},${bounds.centerY()} (touch=$touched)",
-        )
         kotlinx.coroutines.delay(250)
-        return type(text)
+        val focused = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val focusOk = focused != null && Rect().also { focused.getBoundsInScreen(it) }
+            .contains(bounds.centerX(), bounds.centerY())
+        if (!focusOk) {
+            android.util.Log.w("Lacia.Phone", "set_field \"$label\": focus moved off the field; refusing to type")
+            return false to "focus left the field"
+        }
+        val typed = type(text)
+        kotlinx.coroutines.delay(250)
+        val found = editableAt(bounds)?.text?.toString()
+        return if (found == text) {
+            android.util.Log.i("Lacia.Phone", "set_field \"$label\": ok (typed, direct=$direct)")
+            true to null
+        } else {
+            android.util.Log.w(
+                "Lacia.Phone", "set_field \"$label\": verified mismatch — field shows ${found ?: "<none>"} (typed=$typed)",
+            )
+            false to (found ?: "field unreadable")
+        }
+    }
+
+    /** The editable node whose bounds contain [target]'s centre — the same field after its
+     *  content changed and its hint-based label went away. */
+    private fun editableAt(target: Rect): AccessibilityNodeInfo? {
+        fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.isEditable) {
+                val b = Rect().also { node.getBoundsInScreen(it) }
+                if (b.contains(target.centerX(), target.centerY())) return node
+            }
+            for (index in 0 until node.childCount) walk(node.getChild(index))?.let { return it }
+            return null
+        }
+        return walk(rootInActiveWindow)
     }
 
     /** The editable node belonging to [label]: the label itself, its field, or its container's. */

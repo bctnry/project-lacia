@@ -93,6 +93,10 @@ object Phone {
     suspend fun calendarAdd(title: String, date: String, start: String, end: String, description: String = ""): Boolean =
         service?.calendarAdd(title, date, start, end, description) ?: false
 
+    /** Batched form entry on the currently open form (see [PhoneUseService.formFill]). */
+    suspend fun formFill(fields: String): Boolean =
+        service?.formFill(fields) ?: false
+
     /** Contact add (see [PhoneUseService.contactAdd]). */
     suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean =
         service?.contactAdd(name, phone, star) ?: false
