@@ -92,12 +92,13 @@ def prepare_device() -> None:
     # chunk then fails instantly with "I need a language model configured".
     adb("shell", "settings", "put", "secure", "accessibility_enabled", "0")
     adb("install", "-r", _APK.value)
-    with open(_PREFS.value, "rb") as handle:
-        subprocess.run(
-            [_ADB, "-s", _SERIAL.value, "push", "/dev/stdin",
-             "/data/local/tmp/lacia.llm.xml"],
-            stdin=handle, check=True, capture_output=True,
-        )
+    # Push a real file, not /dev/stdin: adb >= 35 skips special files ("skipping special
+    # file '/dev/stdin'") and exits 0, silently leaving the previous prefs in place.
+    subprocess.run(
+        [_ADB, "-s", _SERIAL.value, "push", _PREFS.value,
+         "/data/local/tmp/lacia.llm.xml"],
+        check=True, capture_output=True,
+    )
     # A fresh install has no preferences directory until the app writes one.
     adb("shell", "run-as", _PACKAGE.value, "mkdir", "-p", "shared_prefs", "files")
     adb("shell", "run-as", _PACKAGE.value, "cp",
@@ -129,9 +130,9 @@ def prepare_device() -> None:
     with open("/tmp/opencode/lacia.onboarding.xml", "wb") as handle:
         handle.write(onboarding_prefs)
     subprocess.run(
-        [_ADB, "-s", _SERIAL.value, "push", "/dev/stdin",
+        [_ADB, "-s", _SERIAL.value, "push", "/tmp/opencode/lacia.onboarding.xml",
          "/data/local/tmp/lacia.onboarding.xml"],
-        input=onboarding_prefs, check=True, capture_output=True,
+        check=True, capture_output=True,
     )
     adb("shell", "run-as", _PACKAGE.value, "cp",
         "/data/local/tmp/lacia.onboarding.xml", "shared_prefs/lacia.onboarding.xml")
