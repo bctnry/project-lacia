@@ -110,7 +110,7 @@ file_contains() {
     local content word
     content=$(adb shell cat "$1" 2>/dev/null | tr -d '\r' | tr '[:upper:]' '[:lower:]')
     for word in $2; do
-        word=$(printf '%s' "$word" | tr -cd '[:alnum:]')
+        word=$(printf '%s' "$word" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')
         [ -z "$word" ] && continue
         printf '%s' "$content" | grep -qF "$word" || return 1
     done

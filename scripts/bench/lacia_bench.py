@@ -105,6 +105,16 @@ def prepare_device() -> None:
         "/data/local/tmp/lacia.llm.xml", "shared_prefs/lacia.llm.xml")
     adb("shell", "run-as", _PACKAGE.value, "chmod", "660",
         "shared_prefs/lacia.llm.xml")
+    # Drop any host-pushed frame left by another benchmark harness. The app only trusts
+    # frame.png when its mtime is in the current clock's recent past, but stale frames from
+    # another frozen clock are a trap; AndroidWorld uses the a11y screenshot path.
+    adb("shell", "rm", "-f", "/data/local/tmp/lacia-frame.png", check=False)
+    adb("shell", "run-as", _PACKAGE.value, "rm", "-f", "files/frame.png", check=False)
+    # MobileWorld's Fossify Calendar also carries the launcher label "Calendar"; with both
+    # installed, open("Calendar") can resolve to Fossify and the AndroidWorld calendar tasks
+    # see an empty calendar. Keep only AndroidWorld's Simple Calendar Pro enabled here.
+    adb("shell", "pm", "disable-user", "--user", "0", "org.fossify.calendar", check=False)
+    adb("shell", "pm", "enable", "com.simplemobiletools.calendar.pro", check=False)
     # The model client is chosen by the onboarding provider mode, not by the llm prefs file.
     # The hosted gateway baked into release builds (AGENT_GATEWAY_URL) is not always
     # reachable; the recorded benchmark numbers were all produced with the phone pointed at

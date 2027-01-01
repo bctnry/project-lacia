@@ -2810,3 +2810,82 @@ Run-to-run churn (P vs S: 14 tasks swapped; Q1 vs S: 5 of 8 held) is as large as
 remaining 5-task gap, so single sweeps cannot resolve a difference of this size.
 Hosted improved from 67/116 (first sweep) to 97/116 (final build), +30 tasks, but has not
 been demonstrated equal-or-better than on-device llm-only (102/116) on a single build.
+
+## 68. Clean hosted sweep U on the current build (2026-12-31) — 86/116 (74.1%)
+
+Single-build, single-path full sweep after the 2026-12-31 cross-benchmark fixes:
+`--provider_mode=official`, 4 fresh-boot chunks (29/29/29/29, same lists, seed 30, timeout 650),
+APK `~/AndroidWorldRuns/apks/20261231-bdc0e4aa.apk` (SHA-256
+`bdc0e4aab7bdf43ca4d2a25c37f3d810c9a15f5f11eeef09e71dd2dafe6fe258`; working tree includes
+uncommitted MobileWorld fixes + frame/calendar state fixes).
+
+| Chunk | Result | Run directory |
+|---|---|---|
+| U1 | 19/29 | `run_20261231T150322154453` |
+| U2 | 20/29 | `run_20261231T181248054527` |
+| U3 | 26/29 | `run_20261231T212536220335` |
+| U4 | 21/29 | `run_20261231T232006068373` |
+| **Total** | **86/116 = 74.1%** | |
+
+All four chunks exited 0 and passed the boot/UI gate (U4 passed on attempt 2; U4 also logged
+SystemUI ANRs and a `dev.lacia.app` ANR mid-run). No `nan`/exceptions/partials; all 116 rows have
+verdicts.
+
+Failures: **30 total — 23 timeout failures, 7 non-timeout failures.** (Four further tasks had a
+650 s agent-side timeout outcome but the task validator still scored them successful:
+`ExpenseAddSingle`, `RecipeAddMultipleRecipes`, `RecipeAddMultipleRecipesFromMarkor`,
+`SystemCopyToClipboard`.) By chunk: U1 19/29 (8 timeout + 2 non-timeout), U2 20/29 (6 + 3),
+U3 26/29 (3 + 0), U4 21/29 (6 + 2). Of the 7 non-timeout failures, one was a network/hosted
+failure (`SportsTrackerTotalDistanceForCategoryOverInterval`, `Failed to connect to
+/10.0.2.2:8081`, hosted agent unreachable) and six were claimed-but-wrong/verifier failures
+(`ClockTimerEntry`, `ExpenseAddMultipleFromMarkor`, `MarkorEditNote`,
+`RecipeAddMultipleRecipesFromImage`, `RecipeDeleteDuplicateRecipes`,
+`SportsTrackerActivitiesOnDate`). ANR windows were logged for `com.android.camera2`,
+`net.osmand`, `com.flauschcode.broccoli`, `dev.lacia.app`, `com.android.systemui`.
+
+Why this is lower than S (97/116 on `b58926c`): the current build includes later prompt/primitive
+changes, and this host session had substantial emulator/app ANR load across U1/U2/U4 (Camera,
+OsmAnd, Broccoli, SystemUI, Lacia app). Failures cluster on the same long-horizon timeout tasks as
+before plus additional Clock/Camera/Expense timeouts, so the decline cannot be attributed to one
+agent code change from a single sweep. This is an unbiased single clean sweep for the current
+build; do not merge it with targeted reruns. The earlier 97/116 (S) and 102/116 (llm-only on
+`fb93abb`) remain historical comparisons on older builds.
+
+State/environment fixes applied before this sweep (not agent-score changes):
+- `PhoneUseService.screenshotJpeg` now rejects a `frame.png` whose mtime is in the future relative
+  to the frozen episode clock; `lacia_bench.prepare_device` removes stale host frames.
+- `lacia_bench.prepare_device` disables MobileWorld's Fossify Calendar (`org.fossify.calendar`)
+  and enables Simple Calendar Pro, because both carry the label `Calendar` and `open("Calendar")`
+  otherwise resolved to the empty Fossify app.
+
+## 69. Targeted rerun of the U-sweep timeouts (2027-01-01)
+
+The 27 tasks that logged a `[lacia] finished: timeout` in sweep U were rerun alone in one hosted
+official chunk on the same APK (`bdc0e4aa`), seed 30, timeout 650. V1 aborted before running any
+task because the emulator failed the boot/UI stability gate twice (SystemUI ANR loop); its log is
+kept under `hosted-sweep-logs/avd-V1.log` and the chunk log. V2 booted on attempt 1 and exited 0
+(`run_20270101T030241050514`).
+
+**V2 result: 19/27 passed = 70.4%.** Four of those 19 (`ExpenseAddSingle`,
+`RecipeAddMultipleRecipes`, `RecipeAddMultipleRecipesFromMarkor`, `SystemCopyToClipboard`) were
+already scored pass in the clean U sweep despite their timeout outcome, so V2 adds **15 new
+passes**. The 8 V2 failures:
+- timeouts at 650 s: `OsmAndMarker`, `RetroPlayingQueue`, `TasksDueNextWeek`,
+  `VlcCreateTwoPlaylists`;
+- hosted network/server failures: `ExpenseDeleteMultiple2` (`Failed to connect to
+  /10.0.2.2:8081`, hosted agent unreachable) and `OsmAndTrack` (`hosted decide rejected:
+  serverError`, hosted agent having trouble);
+- claimed-but-wrong: `ExpenseAddMultipleFromGallery`, `RecipeDeleteDuplicateRecipes3`.
+
+Reporting these separately because the rerun set was selected after observing timeouts
+(selection-biased):
+
+- clean full sweep U: **86/116 = 74.1%** (unbiased single run);
+- post-rerun merged latest-valid view: 86 + 15 = **101/116 = 87.1%** (selection-biased; do not
+  quote as the clean score);
+- network-adjusted view: of the 15 remaining failures, **3 are verified hosted network/server
+  failures unrelated to agent behaviour** (`ExpenseDeleteMultiple2`, `OsmAndTrack`,
+  `SportsTrackerTotalDistanceForCategoryOverInterval`); treating those 3 as neutral/pass gives
+  **104/116 = 89.7%** (selection-biased merged view + network credit). The other 12 failures show
+  no network error in their logs (650 s timeouts or claimed-but-wrong/verifier failures), so they
+  are not credited here.
