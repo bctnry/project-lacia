@@ -21,7 +21,7 @@
             android:layout_marginTop="48dp"
             android:text="@string/onb_language_title"
             android:textColor="@color/onb_text_primary"
-            android:textSize="22sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
         <!-- The prototype draws the search row with a magnifier at its right end. -->
@@ -30,12 +30,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
+            android:background="@drawable/onb_field"
             android:contentDescription="@string/onb_cd_search"
             android:drawableEnd="@drawable/onb_ic_search"
             android:drawablePadding="12dp"
             android:hint="@string/onb_language_search_hint"
             android:imeOptions="actionSearch"
             android:inputType="text"
+            android:minHeight="52dp"
+            android:paddingHorizontal="16dp"
             android:singleLine="true"
             android:textColor="@color/onb_text_primary"
             android:textColorHint="@color/onb_text_secondary" />

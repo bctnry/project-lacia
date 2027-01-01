@@ -42,36 +42,46 @@ class ClockSkill(private val kind: Kind) : Skill {
     }
 
     override val patterns: List<UtterancePattern> = when (kind) {
-        Kind.DATETIME, Kind.TIME -> listOf(
+        Kind.DATETIME -> TIME_PATTERNS + DATE_PATTERNS
+        Kind.TIME -> TIME_PATTERNS
+        Kind.DATE -> DATE_PATTERNS
+    }
+
+    private companion object {
+        /** One list per question, shared by the merged and the single-question tool. */
+        val TIME_PATTERNS = listOf(
             UtterancePattern("what time is it"),
+            UtterancePattern("what time is it now"),
             UtterancePattern("what s the time"),
             UtterancePattern("what is the time"),
+            UtterancePattern("what is the time now"),
+            UtterancePattern("what is the current time"),
+            UtterancePattern("what s the current time"),
             UtterancePattern("tell me the time"),
+            UtterancePattern("can you tell me the time"),
+            UtterancePattern("tell me what time it is"),
             UtterancePattern("现在几点"),
             UtterancePattern("现在几点了"),
+            UtterancePattern("现在是几点"),
+            UtterancePattern("现在是几点钟"),
+            UtterancePattern("现在几点钟"),
             UtterancePattern("几点了"),
+            UtterancePattern("几点钟了"),
             UtterancePattern("现在时间"),
             UtterancePattern("现在是什么时间"),
-            UtterancePattern("what day is it"),
-            UtterancePattern("what day is today"),
-            UtterancePattern("what s the day today"),
-            UtterancePattern("what day of the week is it"),
-            UtterancePattern("what s today s date"),
-            UtterancePattern("what is today s date"),
-            UtterancePattern("what is the date"),
-            UtterancePattern("what s the date"),
-            UtterancePattern("what s the date today"),
-            UtterancePattern("what is the date today"),
-            UtterancePattern("what date is it"),
-            UtterancePattern("what date is it today"),
-            UtterancePattern("today s date"),
-            UtterancePattern("今天几号"),
-            UtterancePattern("今天日期"),
-            UtterancePattern("今天几月几号"),
-            UtterancePattern("今天星期几"),
+            UtterancePattern("现在是什么时间了"),
+            UtterancePattern("现在什么时间"),
+            UtterancePattern("现在是什么时候"),
+            UtterancePattern("现在是什么时候了"),
+            UtterancePattern("现在几点几分"),
+            UtterancePattern("现在多少点"),
+            UtterancePattern("请问现在几点"),
+            UtterancePattern("告诉我现在的时间"),
+            UtterancePattern("现在的时间"),
         )
-        Kind.DATE -> listOf(
+        val DATE_PATTERNS = listOf(
             UtterancePattern("what day is it"),
+            UtterancePattern("what day is it today"),
             UtterancePattern("what day is today"),
             UtterancePattern("what s the day today"),
             UtterancePattern("what day of the week is it"),
@@ -84,10 +94,21 @@ class ClockSkill(private val kind: Kind) : Skill {
             UtterancePattern("what date is it"),
             UtterancePattern("what date is it today"),
             UtterancePattern("today s date"),
+            UtterancePattern("tell me today s date"),
             UtterancePattern("今天几号"),
+            UtterancePattern("今天几号了"),
+            UtterancePattern("今天是几号"),
+            UtterancePattern("今天是几号了"),
             UtterancePattern("今天日期"),
+            UtterancePattern("今天是什么日期"),
             UtterancePattern("今天几月几号"),
+            UtterancePattern("今天几月几日"),
+            UtterancePattern("今天是几月几号"),
             UtterancePattern("今天星期几"),
+            UtterancePattern("今天星期几了"),
+            UtterancePattern("今天是星期几"),
+            UtterancePattern("今天周几"),
+            UtterancePattern("今天是周几"),
         )
     }
 

@@ -91,8 +91,14 @@ class AccessibilityPhoneController(private val context: Context) : PhoneControll
     override suspend fun pickDate(month: Int, day: Int, label: String?): Boolean =
         Phone.pickDate(month, day, label)
 
-    override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean =
-        Phone.alarmSet(hour, minute, days, vibrate, ringtone)
+    override suspend fun alarmSet(
+        hour: Int,
+        minute: Int,
+        days: String,
+        vibrate: Boolean,
+        ringtone: String,
+        date: String,
+    ): Boolean = Phone.alarmSet(hour, minute, days, vibrate, ringtone, date)
 
     override suspend fun zipScan(fileName: String, mode: String): Boolean =
         Phone.zipScan(fileName, mode)
@@ -108,16 +114,47 @@ class AccessibilityPhoneController(private val context: Context) : PhoneControll
     override suspend fun smsSend(to: String, text: String): Boolean =
         Phone.smsSend(to, text)
 
+    override suspend fun smsDelete(sendersCsv: String, contains: String): Boolean =
+        Phone.smsDelete(sendersCsv, contains)
+
     override suspend fun calendarAdd(title: String, date: String, start: String, end: String, description: String): Boolean =
         Phone.calendarAdd(title, date, start, end, description)
 
     override suspend fun formFill(fields: String): Boolean = Phone.formFill(fields)
 
-    override suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean =
-        Phone.contactAdd(name, phone, star)
+    override suspend fun contactAdd(
+        name: String,
+        phone: String,
+        star: Boolean,
+        email: String,
+        company: String,
+    ): Boolean = Phone.contactAdd(name, phone, star, email, company)
 
     override suspend fun zipOldFiles(days: Int, zipName: String): Boolean =
         Phone.zipOldFiles(days, zipName)
+
+    override suspend fun deleteFiles(filesNewline: String): Boolean =
+        Phone.deleteFiles(filesNewline)
+
+    override suspend fun fileList(path: String): Boolean = Phone.fileList(path)
+
+    override suspend fun fileTransfer(
+        from: String,
+        to: String,
+        filesNewline: String,
+        matchCsv: String,
+        ext: String,
+        month: String,
+        copy: Boolean,
+    ): Boolean = Phone.fileTransfer(from, to, filesNewline, matchCsv, ext, month, copy)
+
+    override suspend fun zipFiles(
+        zipName: String,
+        filesNewline: String,
+        oldestCount: Int,
+        withinDays: Int,
+        deleteOriginals: Boolean,
+    ): Boolean = Phone.zipFiles(zipName, filesNewline, oldestCount, withinDays, deleteOriginals)
 
     override suspend fun vlcAddToPlaylist(file: String, playlist: String): Boolean =
         Phone.vlcAddToPlaylist(file, playlist)

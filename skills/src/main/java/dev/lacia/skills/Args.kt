@@ -64,7 +64,7 @@ sealed interface SkillResult {
     /**
      * Needs a free-form answer before it can act: "which app did you mean?", "which of these two?".
      *
-     * [onAnswer] receives the next utterance, already normalised. It may return another [Ask] —
+     * [onAnswer] receives the next utterance (trimmed, punctuation preserved). It may return another [Ask] —
      * that is how a conversation asks twice — or act on the answer. Distinct from [Confirm],
      * which is a yes/no gate.
      */

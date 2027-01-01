@@ -90,4 +90,23 @@
     <string name="calibration_timed_out">기기가 응답하지 않습니다. 연결을 확인하고 다시 시도하세요.</string>
     <string name="device_capability_unsupported">%1$s(이 앱에서 미지원)</string>
     <string name="device_gain_unknown">게인 값을 아직 받지 못함</string>
+    <string name="recordings_denoise">녹음 잡음 줄이기</string>
+    <string name="recordings_model_gtcrn">GTCRN</string>
+    <string name="recordings_model_dpdfnet">DPDFNet</string>
+    <string name="recordings_denoise_unavailable">모델이 설치되지 않았습니다. scripts/fetch-enhancement-models.sh를 실행해 다시 빌드하세요. 그때까지 녹음은 그대로 저장됩니다.</string>
+    <string name="recordings_local_delete">삭제</string>
+    <string name="recordings_delete_title">이 녹음을 삭제할까요?</string>
+    <string name="recordings_delete_message">%1$s을(를) 이 휴대폰에서 삭제하며 원본 사본도 함께 지웁니다. 주변 기기의 사본은 공간이 필요할 때까지 남습니다.</string>
+    <string name="recordings_delete_confirm">삭제</string>
+    <string name="recordings_delete_cancel">취소</string>
+    <string name="recordings_select_all">모두 선택</string>
+    <string name="recordings_select_none">선택 해제</string>
+    <string name="recordings_selection_count">%1$d개 선택됨</string>
+    <string name="recordings_selection_delete">삭제</string>
+    <string name="recordings_selection_cancel">취소</string>
+    <string name="recordings_delete_multi_title">녹음을 삭제할까요?</string>
+    <string name="recordings_delete_multi_message">이 휴대폰에서 녹음 %1$d개를 삭제할까요? 파일과 원본 사본이 함께 지워집니다. 외부 기기의 사본은 용량이 필요해질 때까지 남습니다.</string>
+    <string name="recordings_delete_device_title">외부 기기에서 삭제할까요?</string>
+    <string name="recordings_delete_device_message">%2$s에서 세션 %1$d개를 삭제할까요? 기기 카드에서 지워지며 되돌릴 수 없습니다\u2014남길 것은 먼저 동기화하세요.</string>
+    <string name="recordings_capture">자동 녹음</string>
 </resources>

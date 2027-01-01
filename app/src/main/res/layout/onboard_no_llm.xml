@@ -26,7 +26,7 @@
         android:layout_marginTop="40dp"
         android:text="@string/onb_provider_title"
         android:textColor="@color/onb_text_primary"
-        android:textSize="22sp"
+        android:textSize="26sp"
         android:textStyle="bold" />
 
     <RadioButton
@@ -39,7 +39,7 @@
         android:minHeight="48dp"
         android:text="@string/onb_provider_no_llm"
         android:textColor="@color/onb_text_primary"
-        android:textSize="18sp" />
+        android:textSize="16sp" />
 
     <TextView
         android:layout_width="match_parent"

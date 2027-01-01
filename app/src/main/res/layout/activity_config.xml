@@ -41,7 +41,7 @@
             android:labelFor="@id/config_status"
             android:text="@string/config_status_heading"
             android:textColor="@color/onb_text_primary"
-            android:textSize="22sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
         <TextView
@@ -49,12 +49,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/config_card"
-            android:fontFamily="monospace"
-            android:padding="14dp"
-            android:textColor="@color/onb_text_primary"
+            android:background="@drawable/unit_card"
+            android:lineSpacingExtra="5dp"
+            android:padding="20dp"
+            android:textColor="@color/onb_cream"
             android:textIsSelectable="true"
-            android:textSize="13sp" />
+            android:textSize="13sp" 
+            android:fontFamily="@font/plex_mono" />
 
         <!-- Wake word -->
         <TextView
@@ -62,9 +63,12 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
             android:text="@string/config_section_wake"
-            android:textColor="@color/onb_text_secondary"
+            android:textColor="@color/onb_signal_light"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.08"
+            android:textAllCaps="true" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -73,7 +77,7 @@
             android:background="@drawable/config_card"
             android:orientation="horizontal"
             android:minHeight="56dp"
-            android:paddingHorizontal="16dp">
+            android:paddingHorizontal="20dp">
 
             <TextView
                 android:layout_width="0dp"
@@ -92,7 +96,7 @@
                 android:contentDescription="@string/config_wake_listen"
                 android:minHeight="48dp"
                 android:thumbTint="@color/onb_primary"
-                android:trackTint="#4D000093" />
+                android:trackTint="@color/onb_switch_track" />
         </LinearLayout>
 
         <TextView
@@ -113,7 +117,7 @@
             android:minHeight="64dp"
             android:orientation="horizontal"
             android:paddingVertical="10dp"
-            android:paddingHorizontal="16dp">
+            android:paddingHorizontal="20dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -138,15 +142,12 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_gravity="center_vertical"
-                android:paddingStart="8dp"
                 android:contentDescription="@string/config_cd_open"
-                android:text="›"
-                android:textColor="@color/onb_text_secondary"
-                android:textSize="22sp" />
+                android:src="@drawable/onb_ic_chevron_right" />
         </LinearLayout>
 
         <!-- Mid-task report cadence -->
@@ -155,9 +156,12 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
             android:text="@string/config_section_cadence"
-            android:textColor="@color/onb_text_secondary"
+            android:textColor="@color/onb_signal_light"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.08"
+            android:textAllCaps="true" />
 
         <TextView
             android:layout_width="match_parent"
@@ -174,7 +178,8 @@
             android:layout_marginTop="8dp"
             android:background="@drawable/config_card"
             android:orientation="vertical"
-            android:paddingVertical="6dp" />
+            android:paddingVertical="6dp"
+        android:paddingHorizontal="14dp" />
 
         <!-- Persona -->
         <TextView
@@ -182,9 +187,12 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
             android:text="@string/persona_section"
-            android:textColor="@color/onb_text_secondary"
+            android:textColor="@color/onb_signal_light"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.08"
+            android:textAllCaps="true" />
 
         <LinearLayout
             android:id="@+id/config_persona_row"
@@ -195,7 +203,7 @@
             android:minHeight="64dp"
             android:orientation="horizontal"
             android:paddingVertical="10dp"
-            android:paddingHorizontal="16dp">
+            android:paddingHorizontal="20dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -221,15 +229,12 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_gravity="center_vertical"
-                android:paddingStart="8dp"
                 android:contentDescription="@string/config_cd_open"
-                android:text="›"
-                android:textColor="@color/onb_text_secondary"
-                android:textSize="22sp" />
+                android:src="@drawable/onb_ic_chevron_right" />
         </LinearLayout>
 
         <!-- Language model -->
@@ -238,9 +243,12 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
             android:text="@string/config_section_provider"
-            android:textColor="@color/onb_text_secondary"
+            android:textColor="@color/onb_signal_light"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.08"
+            android:textAllCaps="true" />
 
         <LinearLayout
             android:id="@+id/config_llm_row"
@@ -251,7 +259,7 @@
             android:minHeight="64dp"
             android:orientation="horizontal"
             android:paddingVertical="10dp"
-            android:paddingHorizontal="16dp">
+            android:paddingHorizontal="20dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -277,15 +285,69 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_gravity="center_vertical"
-                android:paddingStart="8dp"
                 android:contentDescription="@string/config_cd_open"
-                android:text="›"
-                android:textColor="@color/onb_text_secondary"
-                android:textSize="22sp" />
+                android:src="@drawable/onb_ic_chevron_right" />
+        </LinearLayout>
+
+        <!-- Devices -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/config_section_devices"
+            android:textColor="@color/onb_signal_light"
+            android:textSize="13sp"
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.08"
+            android:textAllCaps="true" />
+
+        <LinearLayout
+            android:id="@+id/config_devices_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/config_card"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:paddingVertical="10dp"
+            android:paddingHorizontal="20dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/config_devices_row_text"
+                    android:textColor="@color/onb_text_primary"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/config_devices_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/config_devices_summary_none"
+                    android:textColor="@color/onb_text_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center_vertical"
+                android:contentDescription="@string/config_cd_open"
+                android:src="@drawable/onb_ic_chevron_right" />
         </LinearLayout>
 
         <!-- System -->
@@ -294,9 +356,12 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
             android:text="@string/config_section_system"
-            android:textColor="@color/onb_text_secondary"
+            android:textColor="@color/onb_signal_light"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.08"
+            android:textAllCaps="true" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -312,7 +377,7 @@
                 android:minHeight="64dp"
                 android:orientation="vertical"
                 android:paddingVertical="10dp"
-                android:paddingHorizontal="16dp">
+                android:paddingHorizontal="20dp">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -350,7 +415,7 @@
                 android:minHeight="52dp"
                 android:orientation="horizontal"
                 android:paddingVertical="8dp"
-                android:paddingHorizontal="16dp">
+                android:paddingHorizontal="20dp">
 
                 <TextView
                     android:layout_width="0dp"
@@ -378,7 +443,7 @@
                 android:minHeight="52dp"
                 android:orientation="horizontal"
                 android:paddingVertical="8dp"
-                android:paddingHorizontal="16dp">
+                android:paddingHorizontal="20dp">
 
                 <TextView
                     android:layout_width="0dp"
@@ -408,7 +473,7 @@
                 android:minHeight="52dp"
                 android:orientation="horizontal"
                 android:paddingVertical="8dp"
-                android:paddingHorizontal="16dp">
+                android:paddingHorizontal="20dp">
 
                 <TextView
                     android:layout_width="0dp"
@@ -417,6 +482,34 @@
                     android:text="@string/config_diagnostics"
                     android:textColor="@color/onb_text_primary"
                     android:textSize="16sp" />
+            </LinearLayout>
+
+            <View style="@style/ConfigDivider" />
+
+            <LinearLayout
+                android:id="@+id/config_about_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?android:attr/selectableItemBackground"
+                android:gravity="center_vertical"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:paddingVertical="8dp"
+                android:paddingHorizontal="20dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/config_about"
+                    android:textColor="@color/onb_text_primary"
+                    android:textSize="16sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@string/config_cd_open"
+                    android:src="@drawable/onb_ic_chevron_right" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

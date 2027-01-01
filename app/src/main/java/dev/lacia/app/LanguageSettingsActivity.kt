@@ -46,7 +46,7 @@ class LanguageSettingsActivity : ComponentActivity() {
                 text = language.label
                 textSize = 16f
                 minHeight = dp(48)
-                setPadding(paddingLeft, dp(12), paddingRight, dp(12))
+                setPadding(0, dp(12), 0, dp(12))
                 buttonTintList = ColorStateList.valueOf(getColor(R.color.onb_primary))
                 setTextColor(getColor(R.color.onb_text_primary))
                 tag = language.tag
@@ -91,7 +91,7 @@ class LanguageSettingsActivity : ComponentActivity() {
                 text = label
                 textSize = 16f
                 minHeight = dp(48)
-                setPadding(paddingLeft, dp(12), paddingRight, dp(12))
+                setPadding(0, dp(12), 0, dp(12))
                 buttonTintList = ColorStateList.valueOf(getColor(R.color.onb_primary))
                 setTextColor(getColor(R.color.onb_text_primary))
                 this.tag = tag

@@ -101,6 +101,26 @@ class PeripheralStore(context: Context) {
         preferences.edit().putInt(KEY_GAIN + address, db).apply()
     }
 
+    /**
+     * Whether a finished recording is denoised before it is published. On by
+     * default: the device's gate only decides *when* to record, so its files
+     * always carry the room. The raw copy is archived either way, so this is
+     * reversible for anything already stored.
+     */
+    var denoiseRecordings: Boolean
+        get() = preferences.getBoolean(KEY_DENOISE, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_DENOISE, value).apply()
+        }
+
+    /** "gtcrn" or "dpdfnet"; see SpeechEnhancer.Model. */
+    var enhancementModel: String
+        get() = preferences.getString(KEY_ENHANCE_MODEL, SpeechEnhancer.Model.GTCRN.wire)
+            ?: SpeechEnhancer.Model.GTCRN.wire
+        set(value) {
+            preferences.edit().putString(KEY_ENHANCE_MODEL, value).apply()
+        }
+
     /** Sessions this phone decided not to publish, so a reconnect does not refetch them. */
     fun skippedSessionIds(address: String): Set<Long> =
         preferences.getString(KEY_SKIPPED + address, null)
@@ -124,6 +144,8 @@ class PeripheralStore(context: Context) {
         const val KEY_SKIP_WEAK = "recordings.skip_weak"
         const val KEY_SKIPPED = "recordings.skipped:"
         const val KEY_GAIN = "recordings.gain:"
+        const val KEY_DENOISE = "recordings.denoise"
+        const val KEY_ENHANCE_MODEL = "recordings.enhance_model"
         const val SKIPPED_LIMIT = 200
     }
 }

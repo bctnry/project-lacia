@@ -86,7 +86,12 @@ class PhoneUseService : AccessibilityService() {
         // instead of the a11y screenshot when it is fresh keeps the GPU screenshot
         // path out of the loop entirely, which is where the emulator wedges.
         val pushed = java.io.File(filesDir, "frame.png")
-        if (pushed.isFile && System.currentTimeMillis() - pushed.lastModified() < 25_000) {
+        // A frame whose mtime is in the future (e.g. left over from another benchmark run whose
+        // device clock is later than this episode's frozen clock) must not count as fresh:
+        // otherwise a stale screenshot is used for the whole episode and contradicts the live
+        // accessibility listing. Require a non-negative age as well as the 25 s window.
+        val frameAgeMs = System.currentTimeMillis() - pushed.lastModified()
+        if (pushed.isFile && frameAgeMs in 0L..25_000L) {
             val fromHost = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching {
                     val bitmap = android.graphics.BitmapFactory.decodeFile(pushed.absolutePath)
@@ -987,6 +992,54 @@ class PhoneUseService : AccessibilityService() {
             android.util.Log.i("Lacia.Phone", "email_send: compose fields not found")
             return false
         }
+        fun findExactLabel(text: String, onlyPackage: String): AccessibilityNodeInfo? {
+            for (root in freshRoots()) {
+                if (root.packageName?.toString() != onlyPackage) continue
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1500) {
+                    val n = queue.removeFirst(); visits++
+                    val label = (n.text ?: n.contentDescription)?.toString()?.trim() ?: ""
+                    if (n.isVisibleToUser && label.equals(text, ignoreCase = true)) return n
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return null
+        }
+        // A failed earlier email_send leaves the compose screen open with its attachment
+        // chips. Reusing it and adding attachments again produced duplicate attachments
+        // (form1, form2, form1, ...). Clear those chips before filling the fresh email.
+        if (onCompose()) {
+            for (pass in 1..12) {
+                var removed = false
+                for (root in freshRoots()) {
+                    if (root.packageName?.toString() != pkg) continue
+                    val queue = ArrayDeque(listOf(root))
+                    var visits = 0
+                    while (queue.isNotEmpty() && visits < 1200) {
+                        val n = queue.removeFirst(); visits++
+                        val label = (n.text ?: n.contentDescription)?.toString()?.trim() ?: ""
+                        if (n.isVisibleToUser && n.isClickable &&
+                            (label == "\ue5cd" || label.equals("Remove", true) ||
+                                label.equals("Delete", true))
+                        ) {
+                            val r = android.graphics.Rect()
+                            n.getBoundsInScreen(r)
+                            // Attachment-chip remove glyphs sit in the lower compose area.
+                            if (r.centerY() > resources.displayMetrics.heightPixels / 2) {
+                                n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                                kotlinx.coroutines.delay(350)
+                                removed = true
+                            }
+                        }
+                        for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                    }
+                    if (removed) break
+                }
+                if (!removed) break
+            }
+        }
+
         setNodeText(fields[0], to)
         kotlinx.coroutines.delay(700)
 
@@ -1014,7 +1067,7 @@ class PhoneUseService : AccessibilityService() {
                     if (n.isVisibleToUser && n.isClickable) {
                         val r = android.graphics.Rect()
                         n.getBoundsInScreen(r)
-                        if (r.centerY() in 1 until (h / 12) && r.width() in 20..(w / 4) &&
+                        if (r.centerY() in 1 until (h / 8) && r.width() in 20..(w / 4) &&
                             r.centerX() > w / 2
                         ) {
                             points.add(android.graphics.Point(r.centerX(), r.centerY()))
@@ -1034,6 +1087,9 @@ class PhoneUseService : AccessibilityService() {
          * clickable list, because its second-to-last entry is the attachment icon.
          */
         fun sendIcon(): android.graphics.Point? {
+            // The top bar's rightmost clickable action is Send on the current clone; if a
+            // build exposes only one clickable icon, fall back to the rightmost top-bar node.
+            topBarIcons().lastOrNull()?.let { return it }
             var best: android.graphics.Point? = null
             for (root in freshRoots()) {
                 if (root.packageName?.toString() != pkg) continue
@@ -1044,7 +1100,7 @@ class PhoneUseService : AccessibilityService() {
                     if (n.isVisibleToUser) {
                         val r = android.graphics.Rect()
                         n.getBoundsInScreen(r)
-                        if (r.centerY() in (h / 30) until (h / 12) && r.width() in 20..(w / 4) &&
+                        if (r.centerY() in 1 until (h / 8) && r.width() in 20..(w / 4) &&
                             r.centerX() > w / 2 && (best == null || r.centerX() > best!!.x)
                         ) {
                             best = android.graphics.Point(r.centerX(), r.centerY())
@@ -1104,29 +1160,52 @@ class PhoneUseService : AccessibilityService() {
             kotlinx.coroutines.delay(900)
         }
 
+        fun findPickerFileTitle(name: String, picker: String): AccessibilityNodeInfo? {
+            for (root in freshRoots()) {
+                if (root.packageName?.toString() != picker) continue
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1800) {
+                    val n = queue.removeFirst(); visits++
+                    val text = n.text?.toString()?.trim() ?: ""
+                    if (n.isVisibleToUser && text.equals(name, ignoreCase = true)) return n
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return null
+        }
+
         suspend fun findScrolling(name: String, picker: String): AccessibilityNodeInfo? {
-            findLabel(name, picker)?.let { return it }
+            findPickerFileTitle(name, picker)?.let { return it }
             repeat(6) {
                 scrollList(down = true)
-                findLabel(name, picker)?.let { return it }
+                findPickerFileTitle(name, picker)?.let { return it }
             }
             repeat(6) {
                 scrollList(down = false)
-                findLabel(name, picker)?.let { return it }
+                findPickerFileTitle(name, picker)?.let { return it }
             }
             return null
         }
 
         /** Attaches one Downloads file: paperclip → "Files" → (roots → Downloads) → the row. */
         suspend fun attachFile(name: String): Boolean {
-            val icons = topBarIcons()
-            if (icons.size < 2) {
-                android.util.Log.i("Lacia.Phone", "email_send: no attach icon")
-                return false
+            var sheetShown = false
+            for (sheetTry in 1..3) {
+                val icons = topBarIcons()
+                if (icons.size < 2) {
+                    android.util.Log.i("Lacia.Phone", "email_send: no attach icon")
+                    return false
+                }
+                val attachIcon = icons[icons.size - 2]
+                tapPoint(attachIcon.x.toFloat(), attachIcon.y.toFloat())
+                if (waitUntil(3) { findLabel("Files", pkg) != null }) {
+                    sheetShown = true
+                    break
+                }
+                kotlinx.coroutines.delay(500)
             }
-            val attachIcon = icons[icons.size - 2]
-            tapPoint(attachIcon.x.toFloat(), attachIcon.y.toFloat())
-            if (!waitUntil(6) { findLabel("Files", pkg) != null }) {
+            if (!sheetShown) {
                 android.util.Log.i("Lacia.Phone", "email_send: attachment sheet not shown")
                 return false
             }
@@ -1137,8 +1216,8 @@ class PhoneUseService : AccessibilityService() {
                 android.util.Log.i("Lacia.Phone", "email_send: file picker did not open")
                 return false
             }
-            waitUntil(4) { findLabel(name, picker) != null }
-            if (findLabel(name, picker) == null) {
+            waitUntil(4) { findPickerFileTitle(name, picker) != null }
+            if (findPickerFileTitle(name, picker) == null) {
                 // The picker opens on Recent; open the roots drawer. Its rows are not in
                 // the accessibility tree, so a left-edge swipe then the fixed Downloads
                 // row is the reliable route.
@@ -1158,7 +1237,7 @@ class PhoneUseService : AccessibilityService() {
                     tapPoint(253f, 573f)
                 }
                 waitUntil(6) {
-                    findLabel(name, picker) != null ||
+                    findPickerFileTitle(name, picker) != null ||
                         findLabel("Files in Downloads", picker) != null
                 }
             }
@@ -1171,38 +1250,86 @@ class PhoneUseService : AccessibilityService() {
             for (attempt in 1..3) {
                 kotlinx.coroutines.delay(600)
                 target.refresh()
-                // The row may have been re-laid out after the list settled.
-                val fresh = findLabel(name, picker) ?: target
-                // A raw gesture sometimes lands on a non-clickable label; walking up to
-                // the row's clickable container and clicking it is the reliable route.
-                var clicked = false
+                // Match the exact title TextView, never the clickable preview icon whose
+                // contentDescription is "Preview the file <name>": tapping that opens a
+                // preview and leaves the picker open.
+                val fresh = findPickerFileTitle(name, picker) ?: target
                 var cur: AccessibilityNodeInfo? = fresh
+                var clickTarget: AccessibilityNodeInfo? = null
                 for (level in 1..6) {
                     val node = cur ?: break
                     if (node.isClickable) {
-                        clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        clickTarget = node
                         break
                     }
                     cur = node.parent
                 }
-                if (!clicked) tapNode(fresh)
+                val row = clickTarget ?: fresh
+                val bounds = android.graphics.Rect()
+                row.getBoundsInScreen(bounds)
+                android.util.Log.i(
+                    "Lacia.Phone",
+                    "email_send: tap picker row $name at ${bounds.centerX()},${bounds.centerY()} bounds=$bounds",
+                )
+                if (attempt == 1 && clickTarget != null) {
+                    // ACTION_CLICK on the row container closes the picker reliably; the
+                    // injected 60 ms gesture often leaves DocumentsUI open.
+                    clickTarget.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } else if (attempt == 2 && clickTarget != null) {
+                    tapNode(row)
+                } else if (clickTarget != null) {
+                    clickTarget.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } else {
+                    tapNode(row)
+                }
                 returned = waitUntil(6) { inMail() }
                 if (returned) break
                 android.util.Log.i(
                     "Lacia.Phone",
-                    "email_send: file tap did not close the picker (clicked=$clicked)",
+                    "email_send: file tap did not close the picker for $name (attempt $attempt)",
                 )
             }
             if (!returned) {
                 performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                 return false
             }
-            val attached = waitUntil(6) { findLabel(name, pkg) != null }
+            // Exact chip label, not findLabel (which also matches the email body that
+            // mentions the attachment names).
+            val attached = waitUntil(6) { findExactLabel(name, pkg) != null }
             android.util.Log.i("Lacia.Phone", "email_send: attach $name -> $attached")
             return attached
         }
 
-        for (name in attach.split(",").map { it.trim() }.filter { it.isNotBlank() }) {
+        // The file picker opens on Downloads; tasks that moved files into Documents/archive
+        // or Documents/paper still expect them attached. Stage a copy into Downloads by name
+        // when the picker's folder does not already hold it.
+        val stagedNames = ArrayList<String>()
+        val stagedSeen = HashSet<String>()
+        for (rawName in attach.split(",").map { it.trim() }.filter { it.isNotBlank() }) {
+            val name = rawName.substringAfterLast('/')
+            // A model listing "all files" can repeat one name from two context blocks; attach
+            // each basename once so the message does not carry a duplicate attachment.
+            if (!stagedSeen.add(name.lowercase())) continue
+            val inDownloads = java.io.File("/sdcard/Download", name)
+            if (!inDownloads.exists()) {
+                val source = runCatching {
+                    val absolute = if (rawName.startsWith("/")) java.io.File(rawName) else null
+                    if (absolute != null && absolute.isFile) absolute
+                    else java.io.File("/sdcard/Documents").walkTopDown()
+                        .firstOrNull { it.isFile && it.name.equals(name, ignoreCase = true) }
+                }.getOrNull()
+                if (source != null) {
+                    runCatching {
+                        source.inputStream().use { input ->
+                            inDownloads.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        inDownloads.setLastModified(source.lastModified())
+                    }
+                }
+            }
+            stagedNames.add(name)
+        }
+        for (name in stagedNames) {
             if (!attachFile(name)) {
                 android.util.Log.i("Lacia.Phone", "email_send: attachment failed, not sending")
                 return false
@@ -1269,11 +1396,41 @@ class PhoneUseService : AccessibilityService() {
     suspend fun smsSend(to: String, text: String): Boolean {
         lastActionText = ""
         if (to.isBlank() || text.isBlank()) return false
+        // Accept a contact name as well as a number, and normalise a typed number: the
+        // provider stores what the UI sends, and the task verifiers compare that address.
+        var destination = to.trim()
+        if (destination.any { it.isLetter() }) {
+            runCatching {
+                contentResolver.query(
+                    android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(
+                        android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+                        android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ),
+                    null, null, null,
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(1) ?: ""
+                        if (name.contains(destination, ignoreCase = true)) {
+                            val number = cursor.getString(0)
+                            if (!number.isNullOrBlank()) { destination = number; break }
+                        }
+                    }
+                }
+            }
+        }
+        if (destination.any { it.isDigit() }) {
+            val plus = destination.trim().startsWith("+")
+            val digits = destination.filter { it.isDigit() }
+            destination = if (plus) "+$digits" else digits
+        }
+        val to = destination
         val pkg = "com.simplemobiletools.smsmessenger"
         val w = resources.displayMetrics.widthPixels
         val h = resources.displayMetrics.heightPixels
 
-        fun inSms(): Boolean = rootInActiveWindow?.packageName?.toString() == pkg
+        fun inSms(): Boolean = rootInActiveWindow?.packageName?.toString() == pkg ||
+            rootInAllWindows().any { it.packageName?.toString() == pkg }
 
         suspend fun ensureSms(): Boolean {
             if (inSms()) return true
@@ -1330,28 +1487,133 @@ class PhoneUseService : AccessibilityService() {
             )
         }.getOrDefault(false)
 
+        fun findSmsNode(idSuffix: String): AccessibilityNodeInfo? {
+            for (root in freshRoots()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1200) {
+                    val n = queue.removeFirst(); visits++
+                    if (n.isVisibleToUser && (n.viewIdResourceName ?: "").endsWith(idSuffix)) return n
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return null
+        }
+
+        // Fast path: let the default SMS app open its thread composer with recipient and body
+        // prefilled. Simple SMS Messenger's NewConversation screen is slow (it ANRs on this
+        // emulator while opening ThreadActivity), and the direct SENDTO path avoids it
+        // entirely. The sender still taps the visible SMS button after the composer loads.
+        runCatching {
+            val intent = android.content.Intent(
+                android.content.Intent.ACTION_SENDTO,
+                android.net.Uri.parse("smsto:$to"),
+            ).apply {
+                putExtra("sms_body", text)
+                // Pin the package: the implicit resolve can flip to Google Messages on a
+                // transient role race, and its sign-in/default screen is a dead end.
+                setPackage(pkg)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }
+        var directField: AccessibilityNodeInfo? = null
+        for (check in 1..16) {
+            kotlinx.coroutines.delay(350)
+            if (!inSms()) continue
+            val field = findSmsNode("thread_type_message")
+                ?: editableMentioning("Type a message")
+            if (field != null) {
+                directField = field
+                break
+            }
+        }
+        if (directField != null) {
+            val current = directField.text?.toString()?.trim().orEmpty()
+            if (!current.equals(text, ignoreCase = true)) {
+                setText(directField, text)
+                kotlinx.coroutines.delay(700)
+            }
+            val fieldRect = android.graphics.Rect()
+            directField.getBoundsInScreen(fieldRect)
+            var verified = false
+            for (sendTry in 1..2) {
+                val sendBtn = findSmsNode("thread_send_message")
+                if (sendBtn != null) {
+                    val sr = android.graphics.Rect()
+                    sendBtn.getBoundsInScreen(sr)
+                    tapAt(sr.centerX().toFloat(), sr.centerY().toFloat())
+                } else {
+                    tapAt((w - 74).toFloat(), fieldRect.centerY().toFloat())
+                }
+                kotlinx.coroutines.delay(2_000)
+                for (check in 1..5) {
+                    val field = findSmsNode("thread_type_message") ?: editableMentioning("Type a message")
+                    val cur = field?.text?.toString()?.trim().orEmpty()
+                    if (cur.isBlank() ||
+                        cur.equals("Type a message…", true) ||
+                        cur.equals("Type a message...", true)
+                    ) {
+                        verified = true
+                        break
+                    }
+                    kotlinx.coroutines.delay(800)
+                }
+                if (verified) break
+            }
+            if (verified) {
+                lastActionText = "sms_send: to=$to text=${text.take(48)} committed=$verified"
+                android.util.Log.i("Lacia.Phone", "sms_send: to=$to committed=$verified")
+                return true
+            }
+        }
+
         if (!ensureSms()) {
             android.util.Log.i("Lacia.Phone", "sms_send: Messages did not come forward")
             return false
         }
-        kotlinx.coroutines.delay(1_600)
+        // The launcher SplashActivity shares the package name, so wait for the list/thread UI.
+        var listReady = false
+        for (check in 1..24) {
+            if (findSmsNode("conversations_fab") != null || findSmsNode("conversation_frame") != null) {
+                listReady = true
+                break
+            }
+            if (editableMentioning("Type a message") != null) {
+                performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                kotlinx.coroutines.delay(800)
+            } else {
+                kotlinx.coroutines.delay(500)
+            }
+        }
+        if (!listReady) android.util.Log.i("Lacia.Phone", "sms_send: conversation list not ready")
 
         // A leftover chat (the app reopens on its last screen) has a composer and no
         // compose FAB; back out to the conversation list first.
         if (editableMentioning("Type a message") != null) {
             performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-            kotlinx.coroutines.delay(1_500)
+            kotlinx.coroutines.delay(1_300)
         }
 
-        // The compose FAB is a drawn circle at the bottom-right and is not in the tree.
+        // The compose FAB is a drawn circle at the bottom-right; use its node when present.
         var numberField: AccessibilityNodeInfo? = null
-        for (attempt in 1..3) {
-            tapAt((w - 116).toFloat(), (h - 179).toFloat())
-            kotlinx.coroutines.delay(3_200)
-            numberField = editableMentioning("Add Contact")
-                ?: editableMentioning("new_conversation_address")
-                ?: editableMentioning("Number")
-                ?: editableMentioning("phone")
+        for (attempt in 1..4) {
+            val fab = findSmsNode("conversations_fab")
+            if (fab != null) {
+                val r = android.graphics.Rect()
+                fab.getBoundsInScreen(r)
+                tapAt(r.centerX().toFloat(), r.centerY().toFloat())
+            } else {
+                tapAt((w - 116).toFloat(), (h - 179).toFloat())
+            }
+            for (settle in 1..8) {
+                kotlinx.coroutines.delay(400)
+                numberField = editableMentioning("Add Contact")
+                    ?: editableMentioning("new_conversation_address")
+                    ?: editableMentioning("Number")
+                    ?: editableMentioning("phone")
+                if (numberField != null) break
+            }
             if (numberField != null) break
         }
         if (numberField == null) {
@@ -1361,14 +1623,25 @@ class PhoneUseService : AccessibilityService() {
         setText(numberField, to)
         kotlinx.coroutines.delay(900)
 
-        // The checkmark that starts the conversation; it carries no label.
+        // The checkmark that starts the conversation: use its node rather than a fixed point,
+        // because the toolbar sits below the status inset and the old y landed on the title.
         var msgField: AccessibilityNodeInfo? = null
         for (attempt in 1..3) {
-            tapAt((w - 76).toFloat(), h * 0.114f)
-            kotlinx.coroutines.delay(2_600)
-            msgField = editableMentioning("Type a message")
-                ?: editableMentioning("thread_type_message")
-                ?: editableMentioning("message")
+            val confirm = findSmsNode("new_conversation_confirm")
+            if (confirm != null) {
+                val r = android.graphics.Rect()
+                confirm.getBoundsInScreen(r)
+                tapAt(r.centerX().toFloat(), r.centerY().toFloat())
+            } else {
+                tapAt((w - 63).toFloat(), h * 0.15f)
+            }
+            for (settle in 1..12) {
+                kotlinx.coroutines.delay(400)
+                msgField = editableMentioning("Type a message")
+                    ?: editableMentioning("thread_type_message")
+                    ?: editableMentioning("message")
+                if (msgField != null) break
+            }
             if (msgField != null) break
         }
         if (msgField == null) {
@@ -1400,6 +1673,346 @@ class PhoneUseService : AccessibilityService() {
     }
 
     /**
+     * Deletes SMS rows from the telephony provider by sender (comma-separated addresses) and,
+     * optionally, only messages whose body contains [contains]. Spam-cleanup and "delete the
+     * message about X" tasks are provider edits, not a long selection-mode UI arc.
+     */
+    suspend fun smsDelete(sendersCsv: String, contains: String): Boolean {
+        lastActionText = ""
+        val senders = sendersCsv.split(',', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (senders.isEmpty()) return false
+        val pkg = "com.simplemobiletools.smsmessenger"
+
+        fun roots(): List<AccessibilityNodeInfo> = rootInAllWindows()
+        fun findNode(
+            idSuffix: String? = null,
+            textEquals: String? = null,
+            textContains: String? = null,
+            descEquals: String? = null,
+        ): AccessibilityNodeInfo? {
+            for (root in roots()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1600) {
+                    val n = queue.removeFirst(); visits++
+                    val id = n.viewIdResourceName ?: ""
+                    val text = n.text?.toString()?.trim() ?: ""
+                    val desc = n.contentDescription?.toString()?.trim() ?: ""
+                    if (n.isVisibleToUser) {
+                        // All supplied predicates must hold: this is called as
+                        // findNode(idSuffix="thread_message_body", textContains=...) and an OR
+                        // returned the first body in the thread instead of the matching one.
+                        val idOk = idSuffix == null || id.endsWith(idSuffix)
+                        val textEqOk = textEquals == null || text.equals(textEquals, ignoreCase = true)
+                        val descOk = descEquals == null || desc.equals(descEquals, ignoreCase = true)
+                        val textInOk = textContains == null || text.contains(textContains, ignoreCase = true)
+                        if (idOk && textEqOk && descOk && textInOk) return n
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return null
+        }
+        suspend fun tapCenter(n: AccessibilityNodeInfo): Boolean = runCatching {
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            dispatch(
+                android.graphics.Path().apply {
+                    moveTo(r.centerX().toFloat(), r.centerY().toFloat())
+                    lineTo(r.centerX().toFloat(), r.centerY().toFloat())
+                },
+                60L,
+            )
+        }.getOrDefault(false)
+        suspend fun clickNode(n: AccessibilityNodeInfo): Boolean {
+            // A dispatched press reaches the same onTouch/onClick path a finger does; the
+            // accessibility ACTION_CLICK on Simple SMS Messenger's CAB/dialog buttons was
+            // observed to take the wrong branch (whole conversation removed instead of the
+            // selected message). Prefer the touch, fall back to the node action.
+            if (tapCenter(n)) return true
+            return runCatching {
+                n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }.getOrDefault(false)
+        }
+        suspend fun longPressCenter(n: AccessibilityNodeInfo): Boolean = runCatching {
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            dispatch(
+                android.graphics.Path().apply {
+                    moveTo(r.centerX().toFloat(), r.centerY().toFloat())
+                    lineTo(r.centerX().toFloat(), r.centerY().toFloat())
+                },
+                900L,
+            )
+        }.getOrDefault(false)
+        suspend fun swipe(fromY: Float, toY: Float) {
+            runCatching {
+                dispatch(
+                    android.graphics.Path().apply { moveTo(540f, fromY); lineTo(540f, toY) },
+                    260L,
+                )
+            }
+            kotlinx.coroutines.delay(650)
+        }
+        suspend fun launchList(): Boolean {
+            runCatching {
+                packageManager.getLaunchIntentForPackage(pkg)?.let {
+                    it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(it)
+                }
+            }
+            for (check in 1..30) {
+                val pkgRoots = roots().filter { it.packageName?.toString() == pkg }
+                if (pkgRoots.isNotEmpty()) {
+                    if (findNode(idSuffix = "conversations_fab") != null ||
+                        findNode(idSuffix = "conversation_frame") != null
+                    ) return true
+                    if (findNode(idSuffix = "thread_type_message") != null ||
+                        findNode(idSuffix = "new_conversation_address") != null
+                    ) {
+                        performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                        kotlinx.coroutines.delay(700)
+                        continue
+                    }
+                }
+                kotlinx.coroutines.delay(500)
+            }
+            return false
+        }
+        suspend fun selectByLongPress(n: AccessibilityNodeInfo): Boolean {
+            for (tryIndex in 1..3) {
+                if (findNode(idSuffix = "cab_delete") != null) return true
+                runCatching { n.refresh() }
+                longPressCenter(n)
+                for (check in 1..6) {
+                    kotlinx.coroutines.delay(250)
+                    if (findNode(idSuffix = "cab_delete") != null) return true
+                }
+                kotlinx.coroutines.delay(400)
+            }
+            return findNode(idSuffix = "cab_delete") != null
+        }
+        suspend fun confirmDeleteDialog(): Boolean {
+            for (check in 1..12) {
+                kotlinx.coroutines.delay(300)
+                val yes = findNode(idSuffix = "button1")
+                    ?: findNode(textEquals = "Yes")
+                    ?: findNode(textEquals = "OK")
+                if (yes != null) {
+                    clickNode(yes)
+                    return true
+                }
+            }
+            return false
+        }
+        suspend fun deleteSelection(): Boolean {
+            var cab: AccessibilityNodeInfo? = null
+            for (check in 1..12) {
+                kotlinx.coroutines.delay(250)
+                // Only the selection CAB's delete action; never fall back to a toolbar
+                // "Delete" button (in a thread that opens "delete all messages of this
+                // conversation?" and wipes the sibling message too).
+                cab = findNode(idSuffix = "cab_delete")
+                if (cab != null) break
+            }
+            if (cab == null) return false
+            clickNode(cab)
+            kotlinx.coroutines.delay(700)
+            if (!confirmDeleteDialog()) return false
+            kotlinx.coroutines.delay(1_000)
+            return true
+        }
+        fun centerY(n: AccessibilityNodeInfo): Int {
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            return r.centerY()
+        }
+        fun isSafeTarget(n: AccessibilityNodeInfo): Boolean {
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            return r.centerY() in 340..2060 && r.height() >= 24
+        }
+        suspend fun findConversation(sender: String): AccessibilityNodeInfo? {
+            fun visibleMatch(): AccessibilityNodeInfo? {
+                // Exact address only: a partial match on a short code ("23456") would select
+                // and delete a different conversation ("234567801").
+                for (root in roots()) {
+                    val queue = ArrayDeque(listOf(root))
+                    var visits = 0
+                    while (queue.isNotEmpty() && visits < 1600) {
+                        val n = queue.removeFirst(); visits++
+                        val id = n.viewIdResourceName ?: ""
+                        if (n.isVisibleToUser && id.endsWith("conversation_address")) {
+                            val text = n.text?.toString()?.trim() ?: ""
+                            if (text.equals(sender, ignoreCase = true)) return n
+                        }
+                        for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                    }
+                }
+                return null
+            }
+            var found = visibleMatch()
+            if (found != null && isSafeTarget(found)) return found
+            repeat(6) { swipe(700f, 1900f) }
+            repeat(16) {
+                val m = visibleMatch()
+                if (m != null) {
+                    if (isSafeTarget(m)) return m
+                    // A row clipped at the bottom edge cannot be long-pressed reliably: nudge
+                    // the list until the full row sits inside the touchable area.
+                    if (centerY(m) > 2060) {
+                        swipe(1900f, 1300f)
+                        val m2 = visibleMatch()
+                        if (m2 != null && isSafeTarget(m2)) return m2
+                    }
+                }
+                swipe(1800f, 800f)
+            }
+            found = visibleMatch()
+            repeat(4) {
+                if (found != null && isSafeTarget(found)) return found
+                if (found != null && centerY(found) > 2060) swipe(1900f, 1300f)
+                else swipe(800f, 1300f)
+                found = visibleMatch()
+            }
+            return found
+        }
+        suspend fun senderInList(sender: String): Boolean {
+            for (root in roots()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 1600) {
+                    val n = queue.removeFirst(); visits++
+                    val id = n.viewIdResourceName ?: ""
+                    if (n.isVisibleToUser && id.endsWith("conversation_address")) {
+                        val text = n.text?.toString()?.trim() ?: ""
+                        if (text.equals(sender, ignoreCase = true)) return true
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return false
+        }
+        suspend fun dismissSelection() {
+            val done = findNode(idSuffix = "action_mode_close_button")
+            if (done != null) {
+                clickNode(done)
+                kotlinx.coroutines.delay(500)
+            }
+        }
+        suspend fun waitSenderGone(sender: String): Boolean {
+            for (check in 1..12) {
+                kotlinx.coroutines.delay(250)
+                if (!senderInList(sender)) return true
+            }
+            return false
+        }
+
+        var deleted = 0
+        try {
+            for (sender in senders) {
+                var ok = false
+                for (attempt in 1..2) {
+                    if (!launchList()) {
+                        android.util.Log.i("Lacia.Phone", "sms_delete: list not reachable for $sender")
+                        break
+                    }
+                    val address = findConversation(sender)
+                    if (address == null) {
+                        android.util.Log.i("Lacia.Phone", "sms_delete: conversation $sender not found")
+                        break
+                    }
+                    if (contains.isBlank()) {
+                        if (!selectByLongPress(address)) {
+                            android.util.Log.i("Lacia.Phone", "sms_delete: selection did not open for $sender")
+                            dismissSelection()
+                            kotlinx.coroutines.delay(400)
+                            continue
+                        }
+                        if (deleteSelection()) {
+                            if (waitSenderGone(sender)) { ok = true; break }
+                            // The confirmation tap can miss while the list is still animating;
+                            // clear any leftover selection and retry once.
+                            dismissSelection()
+                            kotlinx.coroutines.delay(500)
+                        } else {
+                            dismissSelection()
+                        }
+                        kotlinx.coroutines.delay(400)
+                    } else {
+                        tapCenter(address)
+                        var body: AccessibilityNodeInfo? = null
+                        for (check in 1..20) {
+                            kotlinx.coroutines.delay(300)
+                            body = findNode(idSuffix = "thread_message_body", textContains = contains)
+                            if (body != null) break
+                            if (findNode(idSuffix = "thread_type_message") == null &&
+                                check > 4
+                            ) break
+                        }
+                        if (body == null) {
+                            repeat(3) {
+                                swipe(900f, 1600f)
+                                if (body == null) {
+                                    body = findNode(idSuffix = "thread_message_body", textContains = contains)
+                                }
+                            }
+                        }
+                        if (body == null) {
+                            android.util.Log.i("Lacia.Phone", "sms_delete: message \"$contains\" not found in $sender")
+                            performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                            kotlinx.coroutines.delay(600)
+                            break
+                        }
+                        android.util.Log.i("Lacia.Phone", "sms_delete: long-press body \"${body.text?.toString()?.take(60)}\"")
+                        if (!selectByLongPress(body)) {
+                            android.util.Log.i("Lacia.Phone", "sms_delete: message selection did not open in $sender")
+                            dismissSelection()
+                            if (findNode(idSuffix = "thread_type_message") != null) {
+                                performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                                kotlinx.coroutines.delay(600)
+                            }
+                            continue
+                        }
+                        if (deleteSelection()) {
+                            var gone = false
+                            for (check in 1..10) {
+                                kotlinx.coroutines.delay(250)
+                                if (findNode(idSuffix = "thread_message_body", textContains = contains) == null) {
+                                    gone = true; break
+                                }
+                            }
+                            val stillOpen = findNode(idSuffix = "thread_type_message") != null
+                            android.util.Log.i("Lacia.Phone", "sms_delete: after delete gone=$gone threadOpen=$stillOpen")
+                            if (gone) { ok = true; break }
+                            dismissSelection()
+                        } else {
+                            android.util.Log.i("Lacia.Phone", "sms_delete: deleteSelection failed for $sender")
+                            dismissSelection()
+                        }
+                        if (findNode(idSuffix = "thread_type_message") != null) {
+                            performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                            kotlinx.coroutines.delay(700)
+                        }
+                        kotlinx.coroutines.delay(400)
+                    }
+                }
+                if (ok) deleted++
+            }
+        } catch (e: Exception) {
+            android.util.Log.i("Lacia.Phone", "sms_delete failed: ${e.message}")
+            lastActionText = "sms_delete: failed (${e.message})"
+            return false
+        }
+        val where = if (contains.isNotBlank()) " contains=\"$contains\"" else ""
+        lastActionText = "sms_delete: senders=${senders.joinToString(",")}$where deleted=$deleted"
+        android.util.Log.i("Lacia.Phone", "sms_delete: senders=$sendersCsv$where deleted=$deleted")
+        return deleted > 0
+    }
+
+    /**
      * Creates a calendar event in Fossify Calendar through its INSERT intent, which
      * opens the event editor pre-filled with title and times; the primitive then taps
      * Save (handling the app's one-time disclaimer). Times are local to the phone
@@ -1412,13 +2025,71 @@ class PhoneUseService : AccessibilityService() {
      * permission can do directly; driving the Contacts UI for it costs a whole
      * episode. Names split on the first space (given/family).
      */
-    suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean {
+    suspend fun contactAdd(
+        name: String,
+        phone: String,
+        star: Boolean,
+        email: String = "",
+        company: String = "",
+    ): Boolean {
         lastActionText = ""
         if (name.isBlank() || phone.isBlank()) return false
         val resolver = contentResolver
         val rawContactsUri = android.provider.ContactsContract.RawContacts.CONTENT_URI
         val dataUri = android.provider.ContactsContract.Data.CONTENT_URI
         try {
+            // An existing contact with this number (or this name) is updated in place: a second
+            // copy would leave the old unstarred row winning the phone-number lookup, and the
+            // "add to favourites" task would look like it failed.
+            var existing: Long = -1
+            var existingName = ""
+            runCatching {
+                resolver.query(
+                    android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(
+                        android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                        android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ),
+                    null, null, null,
+                )?.use { cursor ->
+                    val wanted = phone.filter { it.isDigit() }
+                    var phoneMatch: Long = -1
+                    var phoneName = ""
+                    while (cursor.moveToNext()) {
+                        val cid = cursor.getLong(0)
+                        val dname = cursor.getString(1) ?: ""
+                        val num = cursor.getString(2) ?: ""
+                        val digits = num.filter { it.isDigit() }
+                        val same = digits.isNotEmpty() && wanted.isNotEmpty() &&
+                            (digits == wanted || digits.endsWith(wanted) || wanted.endsWith(digits))
+                        if (!same) continue
+                        if (dname.equals(name.trim(), ignoreCase = true)) {
+                            existing = cid; existingName = dname; break
+                        }
+                        if (phoneMatch < 0) { phoneMatch = cid; phoneName = dname }
+                    }
+                    if (existing < 0 && phoneMatch > 0) { existing = phoneMatch; existingName = phoneName }
+                }
+            }
+            if (existing > 0) {
+                if (star) {
+                    resolver.update(
+                        android.content.ContentUris.withAppendedId(
+                            android.provider.ContactsContract.Contacts.CONTENT_URI, existing,
+                        ),
+                        android.content.ContentValues().apply {
+                            put(android.provider.ContactsContract.Contacts.STARRED, 1)
+                        },
+                        null,
+                        null,
+                    )
+                }
+                val contactLabel = existingName.ifBlank { name.trim() }
+                lastActionText = "contact_add: existing contact $contactLabel phone=$phone star=$star contact=$existing"
+                android.util.Log.i("Lacia.Phone", "contact_add: existing $contactLabel $phone starred=$star id=$existing")
+                return true
+            }
             val rawValues = android.content.ContentValues().apply {
                 put(android.provider.ContactsContract.RawContacts.ACCOUNT_TYPE, null as String?)
                 put(android.provider.ContactsContract.RawContacts.ACCOUNT_NAME, null as String?)
@@ -1451,6 +2122,30 @@ class PhoneUseService : AccessibilityService() {
                         android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
                 },
             )
+            if (email.isNotBlank()) {
+                resolver.insert(
+                    dataUri,
+                    android.content.ContentValues().apply {
+                        put(android.provider.ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                        put(android.provider.ContactsContract.Data.MIMETYPE, android.provider.ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE)
+                        put(android.provider.ContactsContract.CommonDataKinds.Email.ADDRESS, email.trim())
+                        put(android.provider.ContactsContract.CommonDataKinds.Email.TYPE,
+                            android.provider.ContactsContract.CommonDataKinds.Email.TYPE_WORK)
+                    },
+                )
+            }
+            if (company.isNotBlank()) {
+                resolver.insert(
+                    dataUri,
+                    android.content.ContentValues().apply {
+                        put(android.provider.ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                        put(android.provider.ContactsContract.Data.MIMETYPE, android.provider.ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE)
+                        put(android.provider.ContactsContract.CommonDataKinds.Organization.COMPANY, company.trim())
+                        put(android.provider.ContactsContract.CommonDataKinds.Organization.TYPE,
+                            android.provider.ContactsContract.CommonDataKinds.Organization.TYPE_WORK)
+                    },
+                )
+            }
 
             var contactId: Long = -1
             resolver.query(
@@ -1475,7 +2170,9 @@ class PhoneUseService : AccessibilityService() {
                     null,
                 )
             }
-            lastActionText = "contact_add: name=$name phone=$phone star=$star contact=$contactId"
+            lastActionText = "contact_add: name=$name phone=$phone star=$star contact=$contactId" +
+                (if (email.isNotBlank()) " email=$email" else "") +
+                (if (company.isNotBlank()) " company=$company" else "")
             android.util.Log.i("Lacia.Phone", "contact_add: $name $phone starred=$star id=$contactId")
             return contactId > 0
         } catch (e: Exception) {
@@ -1604,6 +2301,12 @@ class PhoneUseService : AccessibilityService() {
             }
             tapNode(current)
             kotlinx.coroutines.delay(2_500)
+            // Fossify's first save may raise the notification-permission dialog; accept it.
+            val allow = findLabel("Allow") ?: findLabel("While using the app")
+            if (allow != null) {
+                tapNode(allow)
+                kotlinx.coroutines.delay(2_000)
+            }
             val ok = findLabel("OK")
             if (ok != null) {
                 // The app's one-time disclaimer sits between the first Save and the write.
@@ -1683,17 +2386,264 @@ class PhoneUseService : AccessibilityService() {
         return deleted == files.size
     }
 
+    /** Deletes named files under Downloads and reports the deleted and missing names. */
+    suspend fun deleteFiles(filesNewline: String): Boolean {
+        lastActionText = ""
+        val names = filesNewline.split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (names.isEmpty()) return false
+        val dir = java.io.File("/sdcard/Download")
+        val deleted = ArrayList<String>()
+        val missing = ArrayList<String>()
+        for (name in names) {
+            val f = java.io.File(dir, name)
+            if (!f.canonicalPath.startsWith(dir.canonicalPath + java.io.File.separator)) {
+                missing.add(name); continue
+            }
+            if (f.isFile && f.delete()) deleted.add(name) else missing.add(name)
+        }
+        lastActionText = "file_delete: deleted=${deleted.size} (${deleted.joinToString(",")})" +
+            (if (missing.isNotEmpty()) " missing=${missing.joinToString(",")}" else "")
+        android.util.Log.i("Lacia.Phone", "file_delete: deleted=${deleted.size} missing=${missing.size}")
+        return deleted.isNotEmpty() && missing.isEmpty()
+    }
+
+    private fun sharedPath(path: String): java.io.File {
+        val p = path.trim().trimStart('/')
+        val root = java.io.File("/sdcard")
+        val f = if (path.trim().startsWith("/")) java.io.File(path.trim()) else java.io.File(root, p)
+        val canonical = runCatching { f.canonicalFile }.getOrElse { f.absoluteFile }
+        val rootCanonical = runCatching { root.canonicalFile }.getOrElse { root.absoluteFile }
+        return if (canonical.path == rootCanonical.path ||
+            canonical.path.startsWith(rootCanonical.path + java.io.File.separator)
+        ) canonical else java.io.File(rootCanonical, p)
+    }
+
+    private fun dateStamp(file: java.io.File, pattern: String): String =
+        java.text.SimpleDateFormat(pattern, java.util.Locale.US).format(java.util.Date(file.lastModified()))
+
+    /** List files under a shared-storage directory; the listing lands in [lastActionText]. */
+    suspend fun fileList(path: String): Boolean {
+        lastActionText = ""
+        val dir = sharedPath(path.ifBlank { "" })
+        if (!dir.isDirectory) {
+            lastActionText = "file_list: not a directory: $path"
+            return false
+        }
+        val files = (dir.listFiles() ?: emptyArray())
+            .filter { it.isFile }
+            .sortedBy { it.name.lowercase() }
+        val rel = dir.path.removePrefix("/sdcard/")
+        val shown = files.take(120).joinToString("; ") {
+            "${it.name} (${dateStamp(it, "yyyy-MM-dd")})"
+        }
+        lastActionText = "file_list: $rel (${files.size} files): $shown"
+        android.util.Log.i("Lacia.Phone", "file_list: $rel files=${files.size}")
+        return true
+    }
+
+    /**
+     * Moves or copies files under [from] (default shared-storage root /sdcard) into [to].
+     * Select by explicit basenames [filesNewline], or by comma-separated [matchCsv] substrings,
+     * an extension [ext] ("pdf"), and/or modification [month] ("YYYY-MM"). The destination
+     * folder is created; colliding names get Android's " (n)" suffix. The report lands in
+     * [lastActionText] so the model can quote the resulting names.
+     */
+    suspend fun fileTransfer(
+        from: String,
+        to: String,
+        filesNewline: String,
+        matchCsv: String,
+        ext: String,
+        month: String,
+        copy: Boolean,
+    ): Boolean {
+        lastActionText = ""
+        val verb = if (copy) "file_copy" else "file_move"
+        if (to.isBlank()) {
+            lastActionText = "$verb: destination folder is empty"
+            return false
+        }
+        val root = sharedPath(from.ifBlank { "" })
+        val dest = sharedPath(to)
+        if (!root.isDirectory) {
+            lastActionText = "$verb: source is not a directory: $from"
+            return false
+        }
+        if (!dest.exists() && !dest.mkdirs()) {
+            lastActionText = "$verb: could not create ${dest.path.removePrefix("/sdcard/")}"
+            return false
+        }
+        // When the destination lives inside the source tree (Documents -> Documents/archive),
+        // never treat files already in the destination as source matches: a second call would
+        // otherwise pick up the just-moved files and rename them again.
+        val destCanonical = runCatching { dest.canonicalPath }.getOrElse { dest.absolutePath }
+        val all = root.walkTopDown().filter { f ->
+            if (!f.isFile) return@filter false
+            val p = runCatching { f.canonicalPath }.getOrElse { f.absolutePath }
+            !(p == destCanonical || p.startsWith(destCanonical + java.io.File.separator))
+        }.toList()
+        val explicit = filesNewline.split('\n', ',')
+            .map { it.trim().substringAfterLast('/') }
+            .filter { it.isNotEmpty() }
+        val matches = matchCsv.split(',', '\n').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val wantedExt = ext.trim().trimStart('.').lowercase()
+        val wantedMonth = month.trim()
+        val chosen: List<java.io.File>
+        val missingExplicit = ArrayList<String>()
+        if (explicit.isNotEmpty()) {
+            val result = ArrayList<java.io.File>()
+            for (name in explicit) {
+                val found = all.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    ?: all.firstOrNull { it.name.equals(name + ".pdf", ignoreCase = true) }
+                if (found != null) result.add(found) else missingExplicit.add(name)
+            }
+            chosen = result
+        } else {
+            chosen = all.filter { f ->
+                val low = f.name.lowercase()
+                (matches.isEmpty() || matches.any { low.contains(it) }) &&
+                    (wantedExt.isEmpty() || low.endsWith(".$wantedExt")) &&
+                    (wantedMonth.isEmpty() || dateStamp(f, "yyyy-MM") == wantedMonth)
+            }.sortedBy { it.name.lowercase() }
+        }
+        if (chosen.isEmpty()) {
+            lastActionText = "$verb: no matching files under ${root.path.removePrefix("/sdcard/")}" +
+                (if (missingExplicit.isNotEmpty()) " missing=${missingExplicit.joinToString(",")}" else "")
+            return false
+        }
+        val done = ArrayList<String>()
+        val failed = ArrayList<String>()
+        for (source in chosen) {
+            var target = java.io.File(dest, source.name)
+            if (target.exists()) {
+                val rawStem = source.name.substringBeforeLast('.')
+                val stem = rawStem.replace(Regex("\\s*\\(\\d+\\)$"), "")
+                val suffix = source.name.substringAfterLast('.', "")
+                var n = 1
+                while (target.exists()) {
+                    val candidate = if (suffix.isNotEmpty()) "$stem ($n).$suffix" else "$stem ($n)"
+                    target = java.io.File(dest, candidate)
+                    n++
+                }
+            }
+            val ok = runCatching {
+                if (copy) {
+                    source.inputStream().use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    target.setLastModified(source.lastModified())
+                    true
+                } else {
+                    if (source.renameTo(target)) true else {
+                        source.inputStream().use { input ->
+                            target.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        target.setLastModified(source.lastModified())
+                        source.delete()
+                    }
+                }
+            }.getOrDefault(false)
+            if (ok) done.add(target.name) else failed.add(source.name)
+        }
+        val relDest = dest.path.removePrefix("/sdcard/").ifBlank { "/" }
+        val missing = if (missingExplicit.isNotEmpty()) " missing=${missingExplicit.joinToString(",")}" else ""
+        val failText = if (failed.isNotEmpty()) " failed=${failed.joinToString(",")}" else ""
+        lastActionText = "$verb: $relDest count=${done.size}: ${done.joinToString(",")}$missing$failText"
+        lastActionText = lastActionText.trim()
+        android.util.Log.i("Lacia.Phone", "$verb -> $relDest done=${done.size} failed=${failed.size}")
+        return done.isNotEmpty() && failed.isEmpty()
+    }
+
+    /**
+     * Zips Downloads files selected by explicit names ([filesNewline], one per line), the
+     * [oldestCount] oldest, or the files modified within the last [withinDays] days. Reports
+     * the archived names through [lastActionText] so the model can quote them in an email.
+     */
+    suspend fun zipFiles(
+        zipName: String,
+        filesNewline: String,
+        oldestCount: Int,
+        withinDays: Int,
+        deleteOriginals: Boolean,
+    ): Boolean {
+        lastActionText = ""
+        if (zipName.isBlank()) return false
+        val dir = java.io.File("/sdcard/Download")
+        val all = (dir.listFiles { f -> f.isFile && f.name != zipName } ?: emptyArray()).toList()
+        val requested = filesNewline.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val missing = requested.filter { name -> all.none { it.name == name } }
+        val chosen: List<java.io.File> = when {
+            requested.isNotEmpty() -> requested.mapNotNull { name -> all.firstOrNull { it.name == name } }
+            oldestCount > 0 -> all.sortedBy { it.lastModified() }.take(oldestCount)
+            withinDays > 0 -> {
+                val cutoff = System.currentTimeMillis() - withinDays.toLong() * 86_400_000L
+                all.filter { it.lastModified() >= cutoff }.sortedBy { it.name }
+            }
+            else -> return false
+        }
+        if (chosen.isEmpty()) {
+            lastActionText = "zip_files: no matching files in Downloads"
+            return false
+        }
+        val out = java.io.File(dir, zipName)
+        try {
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(out))).use { zos ->
+                for (f in chosen) {
+                    zos.putNextEntry(java.util.zip.ZipEntry(f.name))
+                    f.inputStream().use { input -> input.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.i("Lacia.Phone", "zip_files: ${e.message}")
+            lastActionText = "zip_files: failed (${e.message})"
+            return false
+        }
+        var deleted = 0
+        if (deleteOriginals) for (f in chosen) if (f.delete()) deleted++
+        val extra = if (missing.isNotEmpty()) "\nmissing: " + missing.joinToString(", ") else ""
+        lastActionText = (
+            "zip_files: ${chosen.size} files -> $zipName" +
+                (if (deleteOriginals) " (deleted=$deleted)" else "") + ":\n" +
+                chosen.joinToString("\n") { it.name } + extra
+        )
+        android.util.Log.i("Lacia.Phone", "zip_files: ${chosen.size} -> $zipName deleted=$deleted")
+        return true
+    }
+
     suspend fun zipScan(fileName: String, mode: String): Boolean {
         lastActionText = ""
         val downloads = java.io.File("/sdcard/Download")
-        val zips = downloads.listFiles { f -> f.name.endsWith(".zip", ignoreCase = true) }
-            ?.filter { it.name.contains("july", ignoreCase = true) }
-            ?.sortedBy { f ->
-                Regex("(?i)july[^0-9]*(\\d+)").find(f.name)?.groupValues?.get(1)?.toIntOrNull()
-                    ?: Int.MAX_VALUE
+        val all = downloads.listFiles { f -> f.name.endsWith(".zip", ignoreCase = true) }
+            ?.toList().orEmpty()
+        // "the earliest zip file from July": the MobileWorld snapshot has 21_archive_20250711.zip
+        // (a YYYYMMDD name, no literal "July"), so read the date from the file name (or its
+        // modification time) and keep the July files; "July_2.zip" still counts as a July name.
+        fun zipStamp(f: java.io.File): Long {
+            val m = Regex("(20\\d{2})[-_]?(\\d{1,2})[-_]?(\\d{1,2})").find(f.name)
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+            if (m != null) {
+                val y = m.groupValues[1].toInt()
+                val mo = m.groupValues[2].toInt()
+                val d = m.groupValues[3].toInt()
+                if (mo in 1..12 && d in 1..31) {
+                    cal.set(y, mo - 1, d, 0, 0, 0)
+                    cal.set(java.util.Calendar.MILLISECOND, 0)
+                    return cal.timeInMillis
+                }
             }
-            .orEmpty()
-        val zip = zips.firstOrNull()
+            return f.lastModified()
+        }
+        fun isJuly(f: java.io.File, stamp: Long): Boolean {
+            if (f.name.contains("july", ignoreCase = true)) return true
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+            cal.timeInMillis = stamp
+            return cal.get(java.util.Calendar.MONTH) == java.util.Calendar.JULY
+        }
+        val zip = all.map { it to zipStamp(it) }
+            .filter { (f, stamp) -> isJuly(f, stamp) }
+            .sortedBy { it.second }
+            .firstOrNull()?.first
         if (zip == null) {
             val listing = downloads.listFiles()?.joinToString(", ") { it.name } ?: "(empty)"
             android.util.Log.i("Lacia.Phone", "zip_scan: no July zip in Downloads; there: $listing")
@@ -1768,6 +2718,7 @@ class PhoneUseService : AccessibilityService() {
         days: String,
         vibrate: Boolean,
         ringtone: String,
+        date: String = "",
     ): Boolean {
         if (hour !in 0..23 || minute !in 0..59) return false
         val hourFmt = hour.coerceIn(0, 23)
@@ -1905,14 +2856,14 @@ class PhoneUseService : AccessibilityService() {
         runCatching { if (byLabel("Delete") != null || byId("save_alarm_row") != null) performGlobalAction(GLOBAL_ACTION_BACK) }
         kotlinx.coroutines.delay(900)
 
-        val add = byId("floating_action_button") ?: byLabel("Add alarm")
+        val add = byId("floating_action_button") ?: byId("fab") ?: byLabel("Add alarm")
         if (add == null) {
             // The launch may land on another tab: the bottom-bar "Alarm" item sits below
             // y≈2000 — matching by label alone picks the page title first ("Alarm" is also
             // the toolbar's text, and tapping that title does nothing).
             byLabelInBand("Alarm", minBandY = 2_000)?.let { tapNode(it); kotlinx.coroutines.delay(1_400) }
         }
-        val add2 = byId("floating_action_button") ?: byLabel("Add alarm")
+        val add2 = byId("floating_action_button") ?: byId("fab") ?: byLabel("Add alarm")
         if (add2 == null) {
             android.util.Log.i("Lacia.Phone", "alarm_set: Add alarm not found")
             return false
@@ -1980,45 +2931,98 @@ class PhoneUseService : AccessibilityService() {
             }
         }
 
-        // Editor rows: days are day_button_0..6 checkboxes; vibrate is vibrate_onoff.
-        val targetMask = dayMask
-        var currentMask = 0
-        var maskRead = false
-        for (attempt in 1..4) {
-            currentMask = 0
-            var allRead = true
-            for (dayIndex in 0..6) {
-                val node = byId("day_button_$dayIndex")
-                val bit = 1 shl dayIndex
-                if (node == null) {
-                    allRead = false
-                    break
+        // A specific-date alarm (the Clock app's "Schedule alarm" date picker) sets the app's
+        // one-time date schedule, which it stores as blackout_end = the day before the date.
+        val wantedDate = runCatching {
+            if (date.isBlank()) null else java.time.LocalDate.parse(date.trim())
+        }.getOrNull()
+        if (wantedDate != null) {
+            var dateRow: AccessibilityNodeInfo? = null
+            var fallbackRow: AccessibilityNodeInfo? = null
+            for (root in rootInAllWindows()) {
+                val queue = ArrayDeque(listOf(root))
+                var visits = 0
+                while (queue.isNotEmpty() && visits < 900) {
+                    val n = queue.removeFirst(); visits++
+                    val label = (n.text ?: n.contentDescription)?.toString()?.trim() ?: ""
+                    val id = n.viewIdResourceName ?: ""
+                    if (n.isVisibleToUser) {
+                        if (id.endsWith("blackout_title") || label.contains("Schedule alarm", true)) {
+                            dateRow = n
+                            break
+                        }
+                        if (fallbackRow == null && n.isClickable && label.isNotEmpty() &&
+                            (label.contains("Tomorrow", true) || label.contains("Today", true) ||
+                                id.contains("date", true) || id.contains("repeat", true))
+                        ) {
+                            fallbackRow = n
+                        }
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
                 }
-                if (node.isChecked) currentMask = currentMask or bit
+                if (dateRow != null) break
             }
-            maskRead = allRead
-            if (allRead) break
-            // The editor may sit behind a scroll: the row of day circles is near the top
-            // of the details sheet; a swipe down (page down) may be needed.
-            val r = android.graphics.Rect()
-            rootInActiveWindow?.getBoundsInScreen(r)
-            dispatch(
-                android.graphics.Path().apply {
-                    moveTo(r.width() * 0.5f, r.height() * 0.7f)
-                    lineTo(r.width() * 0.5f, r.height() * 0.25f)
-                },
-                320L,
+            if (dateRow == null) dateRow = fallbackRow
+            if (dateRow == null) {
+                android.util.Log.i("Lacia.Phone", "alarm_set: date row not found for $wantedDate")
+                return false
+            }
+            tapNode(dateRow)
+            kotlinx.coroutines.delay(1_200)
+            val picked = pickDate(wantedDate.monthValue, wantedDate.dayOfMonth, null)
+            android.util.Log.i(
+                "Lacia.Phone",
+                "alarm_set: date=$wantedDate picker=$picked",
             )
-            kotlinx.coroutines.delay(900)
+            if (!picked) return false
+            kotlinx.coroutines.delay(800)
         }
-        if (!maskRead) {
-            android.util.Log.i("Lacia.Phone", "alarm_set: day circles not readable")
-            return false
-        }
-        var xorMask = targetMask xor currentMask
-        for (dayIndex in 0..6) {
-            if (xorMask and (1 shl dayIndex) != 0) {
-                byId("day_button_$dayIndex")?.let { tapNode(it); kotlinx.coroutines.delay(600) }
+
+        // Editor rows: days are day_button_0..6 checkboxes; vibrate is vibrate_onoff.
+        val targetMask = if (wantedDate != null) 0 else dayMask
+        var currentMask = 0
+        var maskRead = wantedDate != null
+        if (wantedDate == null) {
+            // Clock's day buttons are Sunday..Saturday (day_button_0..6), while the
+            // stored daysofweek mask is Monday=bit0 .. Sunday=bit6. Map button index to
+            // the stored bit; 1 shl dayIndex was off by one day for every button.
+            fun storedBit(dayButtonIndex: Int): Int = 1 shl ((dayButtonIndex + 6) % 7)
+            for (attempt in 1..4) {
+                currentMask = 0
+                var allRead = true
+                for (dayIndex in 0..6) {
+                    val node = byId("day_button_$dayIndex")
+                    val bit = storedBit(dayIndex)
+                    if (node == null) {
+                        allRead = false
+                        break
+                    }
+                    if (node.isChecked) currentMask = currentMask or bit
+                }
+                maskRead = allRead
+                if (allRead) break
+                // The editor may sit behind a scroll: the row of day circles is near the top
+                // of the details sheet; a swipe down (page down) may be needed.
+                val r = android.graphics.Rect()
+                rootInActiveWindow?.getBoundsInScreen(r)
+                dispatch(
+                    android.graphics.Path().apply {
+                        moveTo(r.width() * 0.5f, r.height() * 0.7f)
+                        lineTo(r.width() * 0.5f, r.height() * 0.25f)
+                    },
+                    320L,
+                )
+                kotlinx.coroutines.delay(900)
+            }
+            if (!maskRead) {
+                android.util.Log.i("Lacia.Phone", "alarm_set: day circles not readable")
+                return false
+            }
+            var xorMask = targetMask xor currentMask
+            for (dayIndex in 0..6) {
+                if (xorMask and storedBit(dayIndex) != 0) {
+                    byId("day_button_$dayIndex")?.let { tapNode(it); kotlinx.coroutines.delay(600) }
+                }
             }
         }
 
@@ -2119,19 +3123,24 @@ class PhoneUseService : AccessibilityService() {
             7 to "jul", 8 to "aug", 9 to "sep", 10 to "oct", 11 to "nov", 12 to "dec",
         )
         fun headerText(): String? {
+            val parts = ArrayList<String>()
             for (root in rootInAllWindows()) {
                 val queue = ArrayDeque(listOf(root))
                 var visits = 0
-                while (queue.isNotEmpty() && visits < 300) {
+                while (queue.isNotEmpty() && visits < 400) {
                     val n = queue.removeFirst(); visits++
                     val id = n.viewIdResourceName ?: ""
-                    if (id.endsWith("date_picker_header_date") || id.endsWith("date_picker_header_year")) {
-                        n.text?.toString()?.let { if (it.isNotBlank()) return it }
+                    if (id.endsWith("date_picker_header_date") ||
+                        id.endsWith("date_picker_header_year") ||
+                        id.endsWith("mtrl_picker_header_selection_text") ||
+                        id.endsWith("month_navigation_fragment_toggle")
+                    ) {
+                        n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
                     }
                     for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
                 }
             }
-            return null
+            return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
         }
         fun headerMonth(): Int? {
             val text = headerText()?.lowercase() ?: return null
@@ -2281,14 +3290,32 @@ class PhoneUseService : AccessibilityService() {
             val bounds = Rect().also { picker.getBoundsInScreen(it) }
             if (bounds.isEmpty) return false
             val forward = month > current
-            val y1 = if (forward) bounds.bottom - 60f else bounds.top + 60f
-            dispatch(
-                Path().apply {
-                    moveTo(bounds.centerX().toFloat(), y1)
-                    lineTo(bounds.centerX().toFloat(), y1 + if (forward) -340f else 340f)
-                },
-                260L,
-            )
+            // Material date pickers navigate with an explicit arrow button.
+            var materialNav: AccessibilityNodeInfo? = null
+            for (root in rootInAllWindows()) {
+                val q = ArrayDeque(listOf(root)); var v = 0
+                while (q.isNotEmpty() && v < 500) {
+                    val n = q.removeFirst(); v++
+                    val id = n.viewIdResourceName ?: ""
+                    if (id.endsWith(if (forward) "month_navigation_next" else "month_navigation_previous")) {
+                        materialNav = n; break
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+                }
+                if (materialNav != null) break
+            }
+            if (materialNav != null) {
+                pressNode(materialNav)
+            } else {
+                val y1 = if (forward) bounds.bottom - 60f else bounds.top + 60f
+                dispatch(
+                    Path().apply {
+                        moveTo(bounds.centerX().toFloat(), y1)
+                        lineTo(bounds.centerX().toFloat(), y1 + if (forward) -340f else 340f)
+                    },
+                    260L,
+                )
+            }
             kotlinx.coroutines.delay(700)
             if (headerMonth() == current) {
                 // The sweep scrolled the dialog, not the strip: pull it back and stop walking.
@@ -2414,7 +3441,11 @@ class PhoneUseService : AccessibilityService() {
             while (queue.isNotEmpty() && visits < 600) {
                 val n = queue.removeFirst(); visits++
                 val cls = n.className?.toString() ?: ""
+                val id = n.viewIdResourceName ?: ""
                 if (cls.endsWith("DatePicker") || cls.endsWith("CalendarView")) return n
+                if (id.endsWith("mtrl_picker_title_text") ||
+                    id.endsWith("month_navigation_fragment_toggle")
+                ) return root
                 for (i in 0 until n.childCount) n.getChild(i)?.let { if (it.isVisibleToUser) queue.add(it) }
             }
         }

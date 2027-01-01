@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The active row in a card list: surface block with an acid-yellow rule. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/onb_surface" />
+    <stroke android:width="2dp" android:color="@color/onb_acid" />
+</shape>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The dark readout block from the site ('.unit'), on the ink field: warm surface with a 2dp
+    light rule, an acid square pinned to the top-left corner and a signal square bottom-right.
+    The corner squares sit inside the rule so the outline stays unbroken on the dark canvas.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/onb_ink" />
+            <stroke android:width="2dp" android:color="@color/onb_outline" />
+        </shape>
+    </item>
+    <item android:width="12dp" android:height="12dp" android:gravity="top|left" android:left="2dp" android:top="2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/onb_acid" />
+        </shape>
+    </item>
+    <item android:width="12dp" android:height="12dp" android:gravity="bottom|right" android:right="2dp" android:bottom="2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/onb_signal" />
+        </shape>
+    </item>
+</layer-list>

@@ -77,6 +77,10 @@ class Conversation(
                     val outcome = runCatching { confirm.onConfirm() }.getOrElse { throwable ->
                         Outcome.Failed("that did not go through", throwable)
                     }
+                    // Confirming a destructive request can lead to a skill question
+                    // ("which event?"); that question must keep its pending state too.
+                    if (outcome is Outcome.Ask) pendingAsk = outcome
+                    if (outcome is Outcome.Confirm) pending = outcome
                     record(normalised, outcome)
                     return outcome
                 }
@@ -97,10 +101,13 @@ class Conversation(
         val question = pendingAsk
         if (question != null) {
             pendingAsk = null
-            val answered = runCatching { question.onAnswer(normalised) }.getOrElse { throwable ->
+            // The original text, not the normalised form: an answer carrying an email address,
+            // phone number or file name loses its punctuation if normalised.
+            val answered = runCatching { question.onAnswer(utterance.trim()) }.getOrElse { throwable ->
                 Outcome.Failed("that did not go through", throwable)
             }
             if (answered is Outcome.Ask) pendingAsk = answered
+            if (answered is Outcome.Confirm) pending = answered
             record(normalised, answered)
             return answered
         }

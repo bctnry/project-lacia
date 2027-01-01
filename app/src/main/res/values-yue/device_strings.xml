@@ -90,4 +90,23 @@
     <string name="calibration_timed_out">週邊冇反應。檢查連線再試多次。</string>
     <string name="device_capability_unsupported">%1$s（呢個 app 唔支援）</string>
     <string name="device_gain_unknown">仲未收到增益值</string>
+    <string name="recordings_denoise">錄音降噪</string>
+    <string name="recordings_model_gtcrn">GTCRN</string>
+    <string name="recordings_model_dpdfnet">DPDFNet</string>
+    <string name="recordings_denoise_unavailable">降噪模型未安裝——先跑 scripts/fetch-enhancement-models.sh 再重新建置；喺嗰之前錄音照原樣保存。</string>
+    <string name="recordings_local_delete">刪除</string>
+    <string name="recordings_delete_title">刪除段錄音？</string>
+    <string name="recordings_delete_message">會將 %1$s 由呢部手機刪走，連埋佢嘅原聲副本。週邊嗰份會一直留到佢要用位為止。</string>
+    <string name="recordings_delete_confirm">刪除</string>
+    <string name="recordings_delete_cancel">唔刪</string>
+    <string name="recordings_select_all">全部揀</string>
+    <string name="recordings_select_none">清除選擇</string>
+    <string name="recordings_selection_count">已揀 %1$d 項</string>
+    <string name="recordings_selection_delete">刪除</string>
+    <string name="recordings_selection_cancel">取消</string>
+    <string name="recordings_delete_multi_title">刪除錄音？</string>
+    <string name="recordings_delete_multi_message">由呢部手機刪除 %1$d 條錄音？檔案同佢哋嘅私人原始副本會一齊刪。外置裝置會留住自己嗰份，直到唔夠位先會清。</string>
+    <string name="recordings_delete_device_title">由外置裝置刪除？</string>
+    <string name="recordings_delete_device_message">由 %2$s 刪除 %1$d 個 session？佢哋會喺部機張卡度抹走，冇得救\u2014想留嘅先同步。</string>
+    <string name="recordings_capture">自動錄音</string>
 </resources>

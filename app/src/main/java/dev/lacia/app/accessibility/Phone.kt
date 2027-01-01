@@ -67,8 +67,14 @@ object Phone {
     suspend fun pickDate(month: Int, day: Int, label: String?): Boolean = service?.pickDate(month, day, label) ?: false
 
     /** Deterministic Google Clock alarm write (see [PhoneUseService.alarmSet]). */
-    suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean =
-        service?.alarmSet(hour, minute, days, vibrate, ringtone) ?: false
+    suspend fun alarmSet(
+        hour: Int,
+        minute: Int,
+        days: String,
+        vibrate: Boolean,
+        ringtone: String,
+        date: String = "",
+    ): Boolean = service?.alarmSet(hour, minute, days, vibrate, ringtone, date) ?: false
 
     /** Downloads zip line count (see [PhoneUseService.zipScan]); the number lands in [lastActionText]. */
     suspend fun zipScan(fileName: String, mode: String): Boolean =
@@ -89,6 +95,10 @@ object Phone {
     suspend fun smsSend(to: String, text: String): Boolean =
         service?.smsSend(to, text) ?: false
 
+    /** SMS provider delete by sender(s) and optional body substring (see [PhoneUseService.smsDelete]). */
+    suspend fun smsDelete(sendersCsv: String, contains: String): Boolean =
+        service?.smsDelete(sendersCsv, contains) ?: false
+
     /** Calendar event (see [PhoneUseService.calendarAdd]). */
     suspend fun calendarAdd(title: String, date: String, start: String, end: String, description: String = ""): Boolean =
         service?.calendarAdd(title, date, start, end, description) ?: false
@@ -98,12 +108,44 @@ object Phone {
         service?.formFill(fields) ?: false
 
     /** Contact add (see [PhoneUseService.contactAdd]). */
-    suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean =
-        service?.contactAdd(name, phone, star) ?: false
+    suspend fun contactAdd(
+        name: String,
+        phone: String,
+        star: Boolean,
+        email: String = "",
+        company: String = "",
+    ): Boolean = service?.contactAdd(name, phone, star, email, company) ?: false
 
     /** Old-file zip (see [PhoneUseService.zipOldFiles]). */
     suspend fun zipOldFiles(days: Int, zipName: String): Boolean =
         service?.zipOldFiles(days, zipName) ?: false
+
+    /** Named Downloads delete (see [PhoneUseService.deleteFiles]). */
+    suspend fun deleteFiles(filesNewline: String): Boolean =
+        service?.deleteFiles(filesNewline) ?: false
+
+    /** List shared-storage files (see [PhoneUseService.fileList]). */
+    suspend fun fileList(path: String): Boolean = service?.fileList(path) ?: false
+
+    /** Move/copy shared-storage files (see [PhoneUseService.fileTransfer]). */
+    suspend fun fileTransfer(
+        from: String,
+        to: String,
+        filesNewline: String,
+        matchCsv: String,
+        ext: String,
+        month: String,
+        copy: Boolean,
+    ): Boolean = service?.fileTransfer(from, to, filesNewline, matchCsv, ext, month, copy) ?: false
+
+    /** Selected-file zip (see [PhoneUseService.zipFiles]). */
+    suspend fun zipFiles(
+        zipName: String,
+        filesNewline: String,
+        oldestCount: Int,
+        withinDays: Int,
+        deleteOriginals: Boolean,
+    ): Boolean = service?.zipFiles(zipName, filesNewline, oldestCount, withinDays, deleteOriginals) ?: false
 
     suspend fun vlcAddToPlaylist(file: String, playlist: String): Boolean =
         service?.vlcAddToPlaylist(file, playlist) ?: false

@@ -20,7 +20,7 @@
         android:layout_marginTop="24dp"
         android:background="@drawable/config_card"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="20dp">
 
         <TextView
             android:layout_width="match_parent"
@@ -104,7 +104,11 @@
             android:labelFor="@id/pair_url"
             android:text="@string/onb_server_url"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/pair_url"
@@ -115,7 +119,7 @@
             android:background="@drawable/onb_field"
             android:inputType="textUri"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary" />
 
         <TextView
@@ -125,7 +129,11 @@
             android:labelFor="@id/pair_code"
             android:text="@string/onb_pairing_code"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/pair_code"
@@ -136,7 +144,7 @@
             android:background="@drawable/onb_field"
             android:inputType="text"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary" />
 
         <Button
@@ -167,7 +175,11 @@
             android:labelFor="@id/pair_email"
             android:text="@string/onb_email"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/pair_email"
@@ -178,7 +190,7 @@
             android:background="@drawable/onb_field"
             android:inputType="textEmailAddress"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary" />
 
         <TextView
@@ -188,7 +200,11 @@
             android:labelFor="@id/pair_password"
             android:text="@string/onb_password"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/pair_password"
@@ -199,7 +215,7 @@
             android:background="@drawable/onb_field"
             android:inputType="textPassword"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary" />
 
         <Button

@@ -2,7 +2,6 @@ package dev.lacia.app.onboarding
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -34,10 +33,10 @@ class OnboardingWaveform @JvmOverloads constructor(
         }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK
+        color = context.getColor(dev.lacia.app.R.color.onb_text_primary)
         style = Paint.Style.STROKE
         strokeWidth = 3f
-        strokeCap = Paint.Cap.ROUND
+        strokeCap = Paint.Cap.BUTT
     }
 
     private val frame = object : Runnable {

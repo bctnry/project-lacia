@@ -49,4 +49,10 @@
     <string name="wake_section_sensitivity">How sure before it wakes</string>
     <string name="wake_sensitivity_custom_note">Sensitivity applies to the built-in phrase only. A custom phrase is matched by what the recogniser hears, so it has no threshold to tune.</string>
     <string name="wake_section_voice">Voice check</string>
+
+    <!-- Devices (peripherals) hub row -->
+    <string name="config_section_devices">Devices</string>
+    <string name="config_devices_row_text">Hardware peripherals</string>
+    <string name="config_devices_summary_none">None yet</string>
+    <string name="config_devices_summary">%1$d saved · %2$d connected</string>
 </resources>

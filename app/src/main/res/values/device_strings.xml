@@ -95,4 +95,23 @@
     <string name="calibration_timed_out">The peripheral stopped answering. Check its link and try again.</string>
     <string name="device_capability_unsupported">%1$s (unsupported)</string>
     <string name="device_gain_unknown">Gain not reported yet</string>
+    <string name="recordings_denoise">Denoise recordings</string>
+    <string name="recordings_model_gtcrn">GTCRN</string>
+    <string name="recordings_model_dpdfnet">DPDFNet</string>
+    <string name="recordings_denoise_unavailable">Model not installed — run scripts/fetch-enhancement-models.sh and rebuild. Recordings are saved untouched until then.</string>
+    <string name="recordings_local_delete">Delete</string>
+    <string name="recordings_delete_title">Delete recording?</string>
+    <string name="recordings_delete_message">%1$s will be removed from this phone, along with its private raw copy. The peripheral keeps its own copy until it needs the space.</string>
+    <string name="recordings_delete_confirm">Delete</string>
+    <string name="recordings_delete_cancel">Cancel</string>
+    <string name="recordings_select_all">Select all</string>
+    <string name="recordings_select_none">Clear</string>
+    <string name="recordings_selection_count">%1$d selected</string>
+    <string name="recordings_selection_delete">Delete</string>
+    <string name="recordings_selection_cancel">Cancel</string>
+    <string name="recordings_delete_multi_title">Delete recordings?</string>
+    <string name="recordings_delete_multi_message">Delete %1$d recordings from this phone? The files and their private raw copies are removed. The peripheral keeps its own copy until it needs the space.</string>
+    <string name="recordings_delete_device_title">Delete from the sidecar?</string>
+    <string name="recordings_delete_device_message">Delete %1$d sessions from %2$s? They are erased from its card and cannot be recovered \u2014 sync anything you want to keep first.</string>
+    <string name="recordings_capture">Automatic recording</string>
 </resources>

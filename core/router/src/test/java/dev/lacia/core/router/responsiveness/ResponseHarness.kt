@@ -184,7 +184,7 @@ class ScriptedPhone(
 
     override suspend fun pickDate(month: Int, day: Int, label: String?): Boolean = false
 
-    override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean = false
+    override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String, date: String): Boolean = false
 
     override suspend fun zipScan(fileName: String, mode: String): Boolean = false
 

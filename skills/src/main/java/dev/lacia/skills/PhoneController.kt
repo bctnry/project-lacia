@@ -175,14 +175,36 @@ interface PhoneController {
     suspend fun pickDate(month: Int, day: Int, label: String?): Boolean
 
     /** Deterministic Google Clock alarm write: hour 0-23, minute, a day spec
-     *  ("weekend"/"weekdays"/"daily"/"once" or day names), vibrate, ringtone entry. */
-    suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean
+     *  ("weekend"/"weekdays"/"daily"/"once" or day names), vibrate, ringtone entry;
+     *  an optional YYYY-MM-DD date schedules a one-time alarm for that date. */
+    suspend fun alarmSet(
+        hour: Int,
+        minute: Int,
+        days: String,
+        vibrate: Boolean,
+        ringtone: String,
+        date: String = "",
+    ): Boolean
 
     /** Downloads zip line count; the number is delivered via [lastActionText] after the call. */
     suspend fun zipScan(fileName: String, mode: String): Boolean
 
     /** Downloads date-ordered rename; the report is delivered via [lastActionText] after the call. */
     suspend fun fileRenameByDate(prefix: String, namingTemplate: String): Boolean
+
+    /** List files under a shared-storage folder; the listing lands in [lastActionText]. */
+    suspend fun fileList(path: String): Boolean = false
+
+    /** Move or copy matching files from one shared-storage folder to another. */
+    suspend fun fileTransfer(
+        from: String,
+        to: String,
+        filesNewline: String,
+        matchCsv: String,
+        ext: String,
+        month: String,
+        copy: Boolean,
+    ): Boolean = false
 
     /** The last file primitive's payload for the model's notes (line count/rename report). */
     fun lastActionText(): String = ""
@@ -193,17 +215,38 @@ interface PhoneController {
     /** SMS send through the Messages app: recipient number and message. */
     suspend fun smsSend(to: String, text: String): Boolean = false
 
+    /** Delete SMS rows by sender(s), optionally only those containing [contains]. */
+    suspend fun smsDelete(sendersCsv: String, contains: String): Boolean = false
+
     /** Calendar event via the calendar app's INSERT intent: title, description, date (YYYY-MM-DD), start/end (HH:MM). */
     suspend fun calendarAdd(title: String, date: String, start: String, end: String, description: String = ""): Boolean = false
 
     /** Batched form entry on the currently open form (see [PhoneUseService.formFill]). */
     suspend fun formFill(fields: String): Boolean = false
 
-    /** Contacts provider write: add a name+phone, optionally starred. */
-    suspend fun contactAdd(name: String, phone: String, star: Boolean): Boolean = false
+    /** Contacts provider write: add or update a contact (name/phone/email/company), optionally starred. */
+    suspend fun contactAdd(
+        name: String,
+        phone: String,
+        star: Boolean,
+        email: String = "",
+        company: String = "",
+    ): Boolean = false
 
     /** Zip Downloads files older than [days] into [zipName] and delete them. */
     suspend fun zipOldFiles(days: Int, zipName: String): Boolean = false
+
+    /** Delete named files in Downloads; the deleted/missing report lands in [lastActionText]. */
+    suspend fun deleteFiles(filesNewline: String): Boolean = false
+
+    /** Zip selected Downloads files (explicit names, oldest N, or within N days). */
+    suspend fun zipFiles(
+        zipName: String,
+        filesNewline: String,
+        oldestCount: Int,
+        withinDays: Int,
+        deleteOriginals: Boolean,
+    ): Boolean = false
 
     suspend fun vlcAddToPlaylist(file: String, playlist: String): Boolean = false
 

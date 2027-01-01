@@ -1,20 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The onboarding screens use the fixed palette of PROTOTYPE.svg (white, black, dark blue) rather
-    than the platform theme colours, so the flow looks the same in light and dark mode. Every
-    colour pair below was chosen for contrast on these screens:
-      black on white                  21.0:1
-      white on #000093 (primary)      14.7:1  (AAA)
-      #595959 on white (secondary)     7.0:1  (AAA)
-      #B71C1C on white (error)         6.6:1  (AA)
-    Disabled controls (greyed CONTINUE, the waiting state) dim through alpha in code; inactive
-    controls are exempt from the contrast minimums, and no text relies on those states to be read.
+    The app palette in the public site's dark-section language: ink field, paper (cream)
+    borders and text, signal orange and acid yellow accents. Every text/background pair used
+    by the UI meets WCAG 2.2 AAA (7:1 for body text):
+      cream (#F6EFDC) on ink (#111111)        16.5:1
+      cream on surface (#191311)              16.0:1
+      muted (#D2CCBF) on ink                  11.8:1
+      muted on surface                        11.5:1
+      signal-light (#FF9D78) on ink            9.3:1
+      signal-light on surface                  9.1:1
+      acid (#FFC93C) on ink                   12.3:1
+      ink on cream                            16.5:1
+      electric (#2B3FE3) on ink                2.6:1  (never text; only light-theme blue)
+    Orange #FF4F2E carries no text: white on it is 3.3:1 and ink on it is 5.8:1. It stays a
+    graphic accent (borders' shadows, markers, corner squares).
+    Disabled controls dim through alpha in code; they are exempt from the minimums.
 -->
 <resources>
-    <color name="onb_background">#FFFFFF</color>
-    <color name="onb_text_primary">#000000</color>
-    <color name="onb_text_secondary">#595959</color>
-    <color name="onb_primary">#000093</color>
-    <color name="onb_on_primary">#FFFFFF</color>
-    <color name="onb_error">#B71C1C</color>
+    <!-- Ink field and surfaces -->
+    <color name="onb_background">#111111</color>
+    <color name="onb_surface">#191311</color>
+    <color name="onb_cream">#F6EFDC</color>
+    <color name="onb_ink">#111111</color>
+
+    <!-- Text -->
+    <color name="onb_text_primary">#F6EFDC</color>
+    <color name="onb_text_secondary">#D2CCBF</color>
+
+    <!-- Actions and accents. Primary actions are paper blocks with ink text and the signal
+         orange offset shadow, the site's dark-section button; controls and selection edges
+         are paper/acid on ink. -->
+    <color name="onb_primary">#F6EFDC</color>
+    <color name="onb_primary_pressed">#FFFFFF</color>
+    <color name="onb_on_primary">#111111</color>
+    <color name="onb_primary_soft">#FFC93C</color>
+    <color name="onb_signal">#FF4F2E</color>
+    <color name="onb_signal_deep">#9A2206</color>
+    <color name="onb_signal_light">#FF9D78</color>
+    <color name="onb_acid">#FFC93C</color>
+    <color name="onb_electric">#2B3FE3</color>
+    <color name="onb_teal">#0DA58C</color>
+
+    <!-- Rules, fields and overlays: light borders on the ink field -->
+    <color name="onb_outline">#F6EFDC</color>
+    <color name="onb_rule">#66F6EFDC</color>
+    <color name="onb_field_stroke">#F6EFDC</color>
+    <color name="onb_ripple">#33FFC93C</color>
+    <color name="onb_scrim">#000000</color>
+    <color name="onb_switch_track">#55F6EFDC</color>
+
+    <!-- Semantic -->
+    <color name="onb_error">#FF9D78</color>
+
+    <!-- Selected list row: raised warm surface with an acid edge; text stays cream (contrast
+         cream on #231F1C is about 15:1). -->
+    <color name="onb_row_selected">#231F1C</color>
 </resources>

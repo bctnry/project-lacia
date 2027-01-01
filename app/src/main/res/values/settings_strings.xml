@@ -32,10 +32,14 @@
     <!-- Mid-task report cadence -->
     <string name="config_section_cadence">Mid-task reports</string>
     <string name="config_cadence_note">How often the agent talks while it works. The opening acknowledgement, failure notices and result lines are always spoken; a silence longer than the chosen span gets a progress line anyway.</string>
-    <string name="config_cadence_minimal">Minimal — opening and results; almost no progress lines</string>
-    <string name="config_cadence_quiet">Quiet — at most about once every 25 s</string>
-    <string name="config_cadence_standard">Standard — at most about once every 10 s</string>
-    <string name="config_cadence_chatty">Chatty — at most about once every 5 s</string>
+    <string name="config_cadence_minimal">Minimal</string>
+    <string name="config_cadence_minimal_desc">Opening and results only; almost no progress lines</string>
+    <string name="config_cadence_quiet">Quiet</string>
+    <string name="config_cadence_quiet_desc">At most about once every 25 s</string>
+    <string name="config_cadence_standard">Standard</string>
+    <string name="config_cadence_standard_desc">At most about once every 10 s</string>
+    <string name="config_cadence_chatty">Chatty</string>
+    <string name="config_cadence_chatty_desc">At most about once every 5 s</string>
     <!-- Persona -->
     <string name="persona_section">Persona</string>
     <string name="persona_row">Assistant persona</string>
@@ -61,4 +65,16 @@
     <string name="config_diagnostics">Export diagnostics</string>
     <string name="config_diagnostics_ready">Diagnostics package ready to share.</string>
     <string name="config_diagnostics_failed">Could not build the diagnostics package.</string>
+
+    <!-- About -->
+    <string name="config_about">About Lacia</string>
+    <string name="about_title">About</string>
+    <string name="about_description">Lacia is a voice assistant for Android. Wake-phrase detection, speech recognition and speech synthesis run on the device; open questions go to the language model or server you configure.</string>
+    <string name="about_links">Links</string>
+    <string name="about_website">Website</string>
+    <string name="about_source">Source code</string>
+    <string name="about_fonts_heading">Fonts &amp; licenses</string>
+    <string name="about_fonts_body">Interface text uses Archivo and IBM Plex Mono, bundled under the SIL Open Font License 1.1. The palette and layout follow the public site at lacia.canton.graphics.</string>
+    <string name="about_website_value" translatable="false">lacia.canton.graphics</string>
+    <string name="about_source_value" translatable="false">github.com/bctnry/project-lacia</string>
 </resources>

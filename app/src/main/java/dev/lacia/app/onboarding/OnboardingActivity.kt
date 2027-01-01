@@ -284,9 +284,14 @@ class OnboardingActivity : ComponentActivity() {
         for (language in OnboardingLanguage.ALL) {
             val row = RadioButton(this)
             row.text = language.label
-            row.textSize = 18f
-            row.minimumHeight = dp(48f).toInt()
-            row.setPadding(dp(4f).toInt(), 0, 0, 0)
+            row.textSize = 16f
+            row.minimumHeight = dp(52f).toInt()
+            row.setPadding(dp(12f).toInt(), 0, dp(12f).toInt(), 0)
+            row.background = ContextCompat.getDrawable(this@OnboardingActivity, R.drawable.onb_row_selectable)
+            row.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(4f).toInt() }
             row.setTextColor(ContextCompat.getColor(this@OnboardingActivity, R.color.onb_text_primary))
             row.buttonTintList = android.content.res.ColorStateList.valueOf(
                 ContextCompat.getColor(this@OnboardingActivity, R.color.onb_primary),

@@ -70,11 +70,17 @@ class PersonaSettingsActivity : ComponentActivity() {
         val personas = store.all()
         val active = store.activeId()
 
-        fun freshRow(onClick: (() -> Unit)? = null): LinearLayout = LinearLayout(this).apply {
+        val rowDensity = resources.displayMetrics.density
+        fun freshRow(onClick: (() -> Unit)? = null, selected: Boolean = false): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            minimumHeight = (resources.displayMetrics.density * 56).toInt()
-            background = getDrawable(R.drawable.config_card)
+            minimumHeight = (rowDensity * 64).toInt()
+            setPadding((rowDensity * 20).toInt(), (rowDensity * 8).toInt(), (rowDensity * 16).toInt(), (rowDensity * 8).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = (rowDensity * 8).toInt() }
+            background = getDrawable(if (selected) R.drawable.config_card_selected else R.drawable.config_card)
             if (onClick != null) {
                 isClickable = true
                 isFocusable = true
@@ -82,21 +88,18 @@ class PersonaSettingsActivity : ComponentActivity() {
             }
         }
 
-        fun addRow(view: TextView.() -> Unit = {}, onClick: (() -> Unit)? = null) {
-            val row = freshRow(onClick)
+        fun addRow(selected: Boolean = false, view: TextView.() -> Unit = {}, onClick: (() -> Unit)? = null) {
+            val row = freshRow(onClick, selected)
             row.addView(TextView(this).apply { view(); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
             listContainer.addView(row)
         }
 
         // The always-present default: no persona, no prompt, standard behaviour.
-        addRow({
+        addRow(selected = active == null, view = {
             text = getString(R.string.persona_default_label)
             textSize = 16f
-            setTextColor(getColor(R.color.onb_text_primary))
-            if (active == null) {
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                background = getDrawable(R.drawable.config_row_selected)
-            }
+            setTextColor(if (active == null) getColor(R.color.onb_primary) else getColor(R.color.onb_text_primary))
+            if (active == null) setTypeface(typeface, android.graphics.Typeface.BOLD)
         }, onClick = { activate(null) })
 
         for (persona in personas) {
@@ -122,7 +125,7 @@ class PersonaSettingsActivity : ComponentActivity() {
 
             // The name+prompt block IS the row's content: the weight-1 holder goes into the
             // row itself, with the trailing action labels beside it.
-            val last = freshRow { activate(persona.id) }
+            val last = freshRow({ activate(persona.id) }, selected = persona.id == active)
             last.addView(holder)
             listContainer.addView(last)
             if (persona.source == PersonaStore.SOURCE_LOCAL) {
@@ -130,7 +133,7 @@ class PersonaSettingsActivity : ComponentActivity() {
                     text = getString(R.string.persona_edit)
                     textSize = 15f
                     setTextColor(getColor(R.color.onb_primary))
-                    val pad = (resources.displayMetrics.density * 10).toInt()
+                    val pad = (resources.displayMetrics.density * 8).toInt()
                     setPadding(pad, pad / 2, pad / 2, pad / 2)
                     isClickable = true
                     setOnClickListener { editDialog(persona) }

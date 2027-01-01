@@ -269,6 +269,16 @@ class DevicesActivity : ComponentActivity() {
             text = getString(if (connected) R.string.device_action_disconnect else R.string.device_action_connect)
             textSize = 13f
             isAllCaps = false
+            minHeight = (40 * density).toInt()
+            minimumWidth = (72 * density).toInt()
+            gravity = Gravity.CENTER
+            setBackgroundResource(if (connected) R.drawable.onb_button_outline else R.drawable.onb_button)
+            setTextColor(
+                ContextCompat.getColor(
+                    context,
+                    if (connected) R.color.onb_primary else R.color.onb_on_primary,
+                ),
+            )
             setOnClickListener {
                 if (connected) manager.disconnect(view.address) else manager.connect(view.address)
             }
@@ -361,6 +371,10 @@ class DevicesActivity : ComponentActivity() {
             text = getString(R.string.device_action_calibrate)
             textSize = 13f
             isAllCaps = false
+            gravity = Gravity.CENTER
+            minHeight = (40 * density).toInt()
+            setBackgroundResource(R.drawable.onb_button_outline)
+            setTextColor(ContextCompat.getColor(context, R.color.onb_primary))
             isEnabled = canCalibrate
             alpha = if (canCalibrate) 1f else 0.45f
             setOnClickListener {
@@ -374,6 +388,10 @@ class DevicesActivity : ComponentActivity() {
             text = getString(R.string.device_rename_title_short)
             textSize = 13f
             isAllCaps = false
+            gravity = Gravity.CENTER
+            minHeight = (40 * density).toInt()
+            setBackgroundResource(R.drawable.onb_button_outline)
+            setTextColor(ContextCompat.getColor(context, R.color.onb_primary))
             setOnClickListener { showRenameDialog(view.address, view.name) }
         })
         panel.addView(actions)

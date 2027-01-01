@@ -35,7 +35,7 @@ class OpenAppSkillTest {
         // The file primitives added with the screen agent's in-band file skills; this test only
         // exercises app-name matching, so every one of them is a no-op.
         override suspend fun pickDate(month: Int, day: Int, label: String?): Boolean = false
-        override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean = false
+        override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String, date: String): Boolean = false
         override suspend fun zipScan(fileName: String, mode: String): Boolean = false
         override suspend fun fileRenameByDate(prefix: String, namingTemplate: String): Boolean = false
 

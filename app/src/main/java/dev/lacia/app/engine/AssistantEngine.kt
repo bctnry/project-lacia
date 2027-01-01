@@ -445,7 +445,11 @@ class AssistantEngine(
         SpeechLog.turnTag = "bench-${System.currentTimeMillis()}"
         val ctx = SkillContext(
             appContext = appContext,
-            speak = { reply -> synthesizer.speak(reply) },
+            speak = { _ ->
+                // A file-prompt run is a benchmark/debug turn: nobody is listening, the outcome
+                // text is the deliverable, and the TTS engine can steal window focus mid-episode
+                // (one "Google speech" dialog cost a turn). Silence is part of the contract here.
+            },
             trace = null,
             phrases = Phrases.forText(text),
         )
@@ -459,6 +463,18 @@ class AssistantEngine(
      * Loads the speech model ahead of the first turn. Call from a coroutine, not the main thread.
      */
     suspend fun warmUp() = transcriber.warmUp()
+
+    /**
+     * Clears pending confirmation/question state. The benchmark's episode goals come through
+     * here, and a goal must never be eaten by the ask of an episode that died mid-question.
+     */
+    fun resetPendingState() {
+        conversation.resetPending()
+    }
+
+    /** True while the last outcome was a confirmation the app still waits for. */
+    val awaitingConfirmation: Boolean
+        get() = conversation.awaitingConfirmation
 
     /**
      * Transcribes PCM without touching the microphone. Used by the debug screen to prove the

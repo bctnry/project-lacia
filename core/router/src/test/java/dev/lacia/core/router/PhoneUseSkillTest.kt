@@ -385,7 +385,7 @@ class PhoneUseSkillTest {
         override suspend fun pickDate(month: Int, day: Int, label: String?): Boolean = false
 
         /** Required since [PhoneController.alarmSet] was added without a default. */
-        override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String): Boolean = false
+        override suspend fun alarmSet(hour: Int, minute: Int, days: String, vibrate: Boolean, ringtone: String, date: String): Boolean = false
 
         /** Required since [PhoneController.zipScan] and [PhoneController.fileRenameByDate] were added. */
         override suspend fun zipScan(fileName: String, mode: String): Boolean = false

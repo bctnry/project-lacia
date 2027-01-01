@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home screen's Talk control: paper block with ink content, sitting 8dp up-left of a
+     signal-orange hard shadow. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33000000">
+    <item>
+        <layer-list>
+            <item android:left="8dp" android:top="8dp">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/onb_signal" />
+                </shape>
+            </item>
+            <item android:right="8dp" android:bottom="8dp">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/onb_cream" />
+                    <stroke android:width="2dp" android:color="@color/onb_cream" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>

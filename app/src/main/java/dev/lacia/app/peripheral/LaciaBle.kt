@@ -48,7 +48,7 @@ object LaciaBleProfile {
     const val EVENT_STALE_MS: Long = 90_000L
 
     /** Reconnect schedule after a drop of a deliberately connected device. */
-    val RECONNECT_BACKOFF_MS: LongArray = longArrayOf(1_000L, 2_000L, 5_000L, 10_000L)
+    val RECONNECT_BACKOFF_MS: LongArray = longArrayOf(0L, 2_000L, 5_000L, 10_000L)
 }
 
 /**

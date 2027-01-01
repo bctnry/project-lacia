@@ -35,7 +35,7 @@
             android:layout_marginTop="72dp"
             android:text="@string/onb_wake_title"
             android:textColor="@color/onb_text_primary"
-            android:textSize="22sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
         <RadioButton
@@ -49,7 +49,7 @@
             android:minHeight="48dp"
             android:text="@string/onb_wake_custom"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="16sp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -58,7 +58,11 @@
             android:labelFor="@id/onb_wakecustom_phrase"
             android:text="@string/onb_wake_phrase"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/onb_wakecustom_phrase"
@@ -69,7 +73,7 @@
             android:importantForAutofill="no"
             android:inputType="text"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary" />
 
         <TextView

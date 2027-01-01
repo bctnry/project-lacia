@@ -23,10 +23,14 @@
     <string name="config_language_row_text">使用する言語</string>
     <string name="config_section_cadence">作業中の報告</string>
     <string name="config_cadence_note">作業中にエージェントが話す頻度です。冒頭の確認・失敗の通知・結果の行は必ず話します。選んだ時間を超える沈黙にはいずれかの進行報告が入ります。</string>
-    <string name="config_cadence_minimal">最少——冒頭と結果だけ、進行はほぼ報告しない</string>
-    <string name="config_cadence_quiet">静か——約 25 秒に最大 1 回</string>
-    <string name="config_cadence_standard">標準——約 10 秒に最大 1 回</string>
-    <string name="config_cadence_chatty">こまめ——約 5 秒に最大 1 回</string>
+    <string name="config_cadence_minimal">最少</string>
+    <string name="config_cadence_minimal_desc">冒頭と結果だけ、進行はほぼ報告しない</string>
+    <string name="config_cadence_quiet">静か</string>
+    <string name="config_cadence_quiet_desc">約 25 秒に最大 1 回</string>
+    <string name="config_cadence_standard">標準</string>
+    <string name="config_cadence_standard_desc">約 10 秒に最大 1 回</string>
+    <string name="config_cadence_chatty">こまめ</string>
+    <string name="config_cadence_chatty_desc">約 5 秒に最大 1 回</string>
     <string name="persona_section">ペルソナ</string>
     <string name="persona_row">アシスタントのペルソナ</string>
     <string name="persona_summary_none">なし——通常どおりの応対</string>
@@ -50,4 +54,14 @@
     <string name="config_diagnostics">診断情報をエクスポート</string>
     <string name="config_diagnostics_ready">診断パッケージを共有できます。</string>
     <string name="config_diagnostics_failed">診断パッケージを作成できませんでした。</string>
+
+    <!-- About -->
+    <string name="config_about">Lacia について</string>
+    <string name="about_title">Lacia について</string>
+    <string name="about_description">Lacia は Android 向けの音声アシスタントです。ウェイクフレーズ検出・音声認識・音声合成は端末上で動き、自由な質問は設定した言語モデルまたはサーバーへ送られます。</string>
+    <string name="about_links">リンク</string>
+    <string name="about_website">ウェブサイト</string>
+    <string name="about_source">ソースコード</string>
+    <string name="about_fonts_heading">フォントとライセンス</string>
+    <string name="about_fonts_body">画面の文字には Archivo と IBM Plex Mono を使用し、SIL Open Font License 1.1 のもとで同梱しています。配色とレイアウトは公開サイト lacia.canton.graphics に合わせています。</string>
 </resources>

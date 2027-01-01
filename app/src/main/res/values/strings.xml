@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lacia</string>
-    <string name="talk">Talk</string>
     <string name="open_assistant_settings">Open assistant settings</string>
-    <string name="clear_log">Clear log</string>
-    <string name="status_idle">Ready</string>
-    <string name="status_listening">Listening…</string>
 
     <string name="open_llm_settings">Language model settings</string>
 
@@ -25,9 +21,6 @@
     <string name="settings_reset">Reset to build defaults</string>
 
     <string name="open_wake_word">Wake word and onboarding</string>
-    <string name="record_wake_samples">Record 10 wake samples</string>
-    <string name="test_wake_phrase">Test wake phrase</string>
-    <string name="transcribe_only">Transcribe only: skip routing, language model and speech</string>
 
     <string name="wake_onboarding_title">Always listening</string>
     <string name="wake_onboarding_body">A wake word means the microphone stays open while the app runs. Android requires a permanent notification for that, and it costs battery continuously. Everything is processed on this device; no audio and no text leaves it, and no account is involved.</string>
@@ -47,9 +40,12 @@
     <string name="wake_enroll_failed_short">That recording was too short to recognise. Try again and say the whole phrase.</string>
     <string name="wake_enroll_stopped">Enrollment cancelled.</string>
     <string name="wake_sensitivity_label">How sure before it wakes</string>
-    <string name="wake_sensitivity_strict">Strict — no false wakes measured; phone within arm’s reach</string>
-    <string name="wake_sensitivity_balanced">Balanced — under one false wake per hour of speech</string>
-    <string name="wake_sensitivity_far">Far field — about two per hour; phone across a car</string>
+    <string name="wake_sensitivity_strict">Strict</string>
+    <string name="wake_sensitivity_strict_desc">No false wakes measured; phone within arm’s reach</string>
+    <string name="wake_sensitivity_balanced">Balanced</string>
+    <string name="wake_sensitivity_balanced_desc">Under one false wake per hour of speech</string>
+    <string name="wake_sensitivity_far">Far field</string>
+    <string name="wake_sensitivity_far_desc">About two per hour; phone across a car</string>
     <string name="wake_sensitivity_note">These numbers come from 2.9 hours of speech the model never heard. If it wakes on the television, move one step towards Strict; if it misses when the phone is across the room, move one step towards Far field.</string>
     <string name="voice_title">Who the assistant takes orders from</string>
     <string name="voice_body">By default the assistant acts on any voice that reaches it, which is right for one person and wrong for a shared phone. Three recordings store a voiceprint of the speaker in the app\'s private storage, and a command from a different voice is refused. The check runs on the whole command, which is the only length at which a speaker model is reliable — a close imitation, or a recording of you, will still pass.</string>
@@ -74,7 +70,6 @@
     <string name="timer_channel_name">Timers</string>
     <string name="phone_control_label">Lacia phone control</string>
     <string name="phone_control_description">Lets the assistant read the screen and tap inside other apps when you ask it to do something on the phone.</string>
-    <string name="phone_control_open">Enable phone control</string>
     <string name="wake_channel_listening">Listening for the wake word</string>
     <string name="wake_channel_detected">Wake word detected</string>
     <string name="wake_channel_problem">Wake word problems</string>
@@ -186,7 +181,6 @@
     <string name="onb_done_body">Choose Lacia as your voice assistant in settings and you\'re good to go!</string>
     <string name="onb_open_settings_failed">Could not open the assistant settings on this device.</string>
 
-    <string name="open_settings">Settings</string>
     <string name="open_onboarding">First-run onboarding (prototype)</string>
     <string name="voice_permission">Phone control</string>
     <string name="voice_delete">Delete voice</string>

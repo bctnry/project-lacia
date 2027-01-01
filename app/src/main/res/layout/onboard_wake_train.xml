@@ -30,7 +30,7 @@
         android:layout_marginTop="40dp"
         android:text="@string/onb_train_title"
         android:textColor="@color/onb_text_primary"
-        android:textSize="22sp"
+        android:textSize="26sp"
         android:textStyle="bold" />
 
     <dev.lacia.app.onboarding.OnboardingWaveform

@@ -10,7 +10,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.lacia.app.LaciaLocale
-import dev.lacia.app.MainActivity
+import dev.lacia.app.HomeActivity
 import dev.lacia.app.R
 import dev.lacia.core.tts.PlatformSynthesizer
 import dev.lacia.core.tts.ScriptSynthesizer
@@ -81,7 +81,7 @@ class TimerReceiver : BroadcastReceiver() {
         val open = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, MainActivity::class.java),
+            Intent(context, HomeActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

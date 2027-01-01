@@ -1,13 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app theme: the framework Material Light base every screen already assumed, plus light
-    status/navigation bars. With Android 15+ forcing edge-to-edge for targetSdk 35, the white
-    screens run under the system bars, so dark icons are what stays readable there. Screens pad
-    themselves by the real bar/cutout insets through DisplayInsets.applyToRoot.
+    The app theme in the public site's dark-section language: ink field, paper text and rules,
+    Archivo display text, mono uppercase buttons, acid focus. With Android 15+ forcing
+    edge-to-edge the dark background runs under the system bars, so light status/nav icons are
+    requested here; screens pad by real insets through DisplayInsets.applyToRoot.
+    The system colours are set dark as well so dialogs, spinner popups and stock widgets stay
+    legible on the ink surface.
 -->
 <resources>
-    <style name="LaciaTheme" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+    <style name="LaciaTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">@color/onb_background</item>
+        <item name="android:colorBackground">@color/onb_background</item>
+        <item name="android:colorBackgroundFloating">@color/onb_surface</item>
+        <item name="android:fontFamily">@font/archivo</item>
+        <item name="android:textColorPrimary">@color/onb_text_primary</item>
+        <item name="android:textColorSecondary">@color/onb_text_secondary</item>
+        <item name="android:textColorHint">@color/onb_text_secondary</item>
+        <item name="android:colorPrimary">@color/onb_primary</item>
+        <item name="android:colorPrimaryDark">@color/onb_background</item>
+        <item name="android:colorAccent">@color/onb_primary</item>
+        <item name="android:colorControlActivated">@color/onb_primary</item>
+        <item name="android:colorControlHighlight">@color/onb_ripple</item>
+        <item name="android:buttonStyle">@style/LaciaButton</item>
+    </style>
+
+    <!-- Site buttons: mono, uppercase, tracked, flat (no Material elevation shadow).
+         Symmetric padding and gravity centre keep the label centred inside the block; every
+         button drawable fills the full view bounds, so primary and outline buttons line up with
+         each other and with cards and fields. -->
+    <style name="LaciaButton" parent="android:Widget.Material.Button">
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:fontFamily">@font/plex_mono</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">19dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">5dp</item>
     </style>
 </resources>

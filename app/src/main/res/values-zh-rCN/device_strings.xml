@@ -90,4 +90,23 @@
     <string name="calibration_timed_out">外设没有回应。检查连接后再试一次。</string>
     <string name="device_capability_unsupported">%1$s（本应用不支持）</string>
     <string name="device_gain_unknown">增益尚未上报</string>
+    <string name="recordings_denoise">录音降噪</string>
+    <string name="recordings_model_gtcrn">GTCRN</string>
+    <string name="recordings_model_dpdfnet">DPDFNet</string>
+    <string name="recordings_denoise_unavailable">降噪模型未安装——先运行 scripts/fetch-enhancement-models.sh 再重新构建；在那之前录音按原样保存。</string>
+    <string name="recordings_local_delete">删除</string>
+    <string name="recordings_delete_title">删除这条录音？</string>
+    <string name="recordings_delete_message">会把 %1$s 从这台手机上删掉，连同它的原声副本。外设上的那一份会一直留着，直到它需要空间。</string>
+    <string name="recordings_delete_confirm">删除</string>
+    <string name="recordings_delete_cancel">取消</string>
+    <string name="recordings_select_all">全选</string>
+    <string name="recordings_select_none">清除选择</string>
+    <string name="recordings_selection_count">已选中 %1$d 项</string>
+    <string name="recordings_selection_delete">删除</string>
+    <string name="recordings_selection_cancel">取消</string>
+    <string name="recordings_delete_multi_title">删除录音？</string>
+    <string name="recordings_delete_multi_message">从本机删除 %1$d 条录音？文件及其私有的原始副本会一并删除。外设会在需要空间之前保留自己的副本。</string>
+    <string name="recordings_delete_device_title">从外设删除？</string>
+    <string name="recordings_delete_device_message">从 %2$s 删除 %1$d 个会话？它们会从设备存储卡中抹除，无法恢复\u2014请先同步需要保留的内容。</string>
+    <string name="recordings_capture">自动录音</string>
 </resources>

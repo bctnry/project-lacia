@@ -29,54 +29,61 @@
         android:layout_marginTop="40dp"
         android:text="@string/onb_provider_title"
         android:textColor="@color/onb_text_primary"
-        android:textSize="22sp"
+        android:textSize="26sp"
         android:textStyle="bold" />
 
     <RadioGroup
         android:id="@+id/onb_provider_group"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp">
+        android:layout_marginTop="20dp"
+        android:background="@drawable/config_card"
+        android:paddingVertical="6dp"
+        android:paddingHorizontal="14dp">
 
         <RadioButton
             android:id="@+id/onb_provider_official"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:buttonTint="@color/onb_primary"
-            android:minHeight="48dp"
+            android:minHeight="52dp"
+           
             android:text="@string/onb_provider_official"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="16sp" />
 
         <RadioButton
             android:id="@+id/onb_provider_selfhosted"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:buttonTint="@color/onb_primary"
-            android:minHeight="48dp"
+            android:minHeight="52dp"
+           
             android:text="@string/onb_provider_selfhosted"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="16sp" />
 
         <RadioButton
             android:id="@+id/onb_provider_llm_only"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:buttonTint="@color/onb_primary"
-            android:minHeight="48dp"
+            android:minHeight="52dp"
+           
             android:text="@string/onb_provider_llm_only"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="16sp" />
 
         <RadioButton
             android:id="@+id/onb_provider_no_llm"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:buttonTint="@color/onb_primary"
-            android:minHeight="48dp"
+            android:minHeight="52dp"
+           
             android:text="@string/onb_provider_no_llm"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="16sp" />
     </RadioGroup>
 
     <!-- The prototype's grey placeholder line under the options; filled with the option's own explanation. -->

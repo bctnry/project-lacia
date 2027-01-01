@@ -36,9 +36,12 @@
     <string name="wake_enroll_failed_short">這段錄音太短，無法辨識。再試一次，把整個短語說完。</string>
     <string name="wake_enroll_stopped">已取消錄製。</string>
     <string name="wake_sensitivity_label">多有把握才喚醒</string>
-    <string name="wake_sensitivity_strict">嚴格——實測零誤喚醒；手機在一臂之內</string>
-    <string name="wake_sensitivity_balanced">平衡——每小時語音不到一次誤喚醒</string>
-    <string name="wake_sensitivity_far">遠場——約每小時兩次；手機在車內另一側也能喚醒</string>
+    <string name="wake_sensitivity_strict">嚴格</string>
+    <string name="wake_sensitivity_strict_desc">實測零誤喚醒；手機在一臂之內</string>
+    <string name="wake_sensitivity_balanced">平衡</string>
+    <string name="wake_sensitivity_balanced_desc">每小時語音不到一次誤喚醒</string>
+    <string name="wake_sensitivity_far">遠場</string>
+    <string name="wake_sensitivity_far_desc">約每小時兩次；手機在車內另一側也能喚醒</string>
     <string name="wake_sensitivity_note">這些數字來自模型未曾聽過的 2.9 小時語音。如果它被電視喚醒，就往「嚴格」移一級；如果手機放在房間另一端叫不醒它，就往「遠場」移一級。</string>
     <string name="voice_title">誰可以對語音助理下指令</string>
     <string name="voice_body">預設情況下，語音助理會聽從它聽得到的任何聲音，這適合一個人專用，不適合共用的手機。三段錄音會在應用程式的私有儲存空間保存說話者的聲紋，其他聲音下達的指令會被拒絕。這項檢查以整句指令為單位進行，這是聲紋模型唯一可靠的比對長度——逼真的模仿或你本人的錄音仍會通過。</string>

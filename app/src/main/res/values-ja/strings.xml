@@ -36,9 +36,12 @@
     <string name="wake_enroll_failed_short">録音が短すぎて認識できませんでした。フレーズを通して言って、もう一度。</string>
     <string name="wake_enroll_stopped">登録を取り消しました。</string>
     <string name="wake_sensitivity_label">目覚めの確からしさ</string>
-    <string name="wake_sensitivity_strict">厳しい — 誤検知ゼロを測定済み。腕の届く距離</string>
-    <string name="wake_sensitivity_balanced">標準 — 1 時間の発話あたり誤検知 1 回未満</string>
-    <string name="wake_sensitivity_far">遠距離 — 1 時間あたり約 2 回。車の向こう側でも</string>
+    <string name="wake_sensitivity_strict">厳しい</string>
+    <string name="wake_sensitivity_strict_desc">誤検知ゼロを測定済み。腕の届く距離</string>
+    <string name="wake_sensitivity_balanced">標準</string>
+    <string name="wake_sensitivity_balanced_desc">1 時間の発話あたり誤検知 1 回未満</string>
+    <string name="wake_sensitivity_far">遠距離</string>
+    <string name="wake_sensitivity_far_desc">1 時間あたり約 2 回。車の向こう側でも</string>
     <string name="wake_sensitivity_note">これらの数値は、モデルが聴いたことのない 2.9 時間の音声で測りました。テレビで起きたら一段「厳しい」へ、部屋の反対側から呼んでも起きないなら一段「遠距離」へ。</string>
     <string name="voice_title">だれの声に従うか</string>
     <string name="voice_body">既定では、届いたどの声にも従います。一人で使うには正しく、共用の端末には不向きです。3 つの録音から話者の声紋をアプリの非公開領域に保存し、別の声のコマンドは拒否します。判定はコマンド全体の長さで行われます。それが話者モデルが信頼できる唯一の長さで、似せた発声やあなたの録音でも通過します。</string>

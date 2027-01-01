@@ -10,6 +10,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioGroup
+import android.widget.RadioButton
+import dev.lacia.app.settings.setTwoLineOption
 import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -137,6 +139,18 @@ class WakeWordSetupActivity : ComponentActivity() {
         voiceStatusView = findViewById(R.id.voice_status)
 
         val sensitivity = findViewById<RadioGroup>(R.id.sensitivity)
+        findViewById<RadioButton>(R.id.sensitivity_strict).setTwoLineOption(
+            getString(R.string.wake_sensitivity_strict),
+            getString(R.string.wake_sensitivity_strict_desc),
+        )
+        findViewById<RadioButton>(R.id.sensitivity_balanced).setTwoLineOption(
+            getString(R.string.wake_sensitivity_balanced),
+            getString(R.string.wake_sensitivity_balanced_desc),
+        )
+        findViewById<RadioButton>(R.id.sensitivity_far).setTwoLineOption(
+            getString(R.string.wake_sensitivity_far),
+            getString(R.string.wake_sensitivity_far_desc),
+        )
         when (settings.threshold) {
             WakeWordSettings.THRESHOLD_STRICT -> sensitivity.check(R.id.sensitivity_strict)
             WakeWordSettings.THRESHOLD_FAR_FIELD -> sensitivity.check(R.id.sensitivity_far)

@@ -36,9 +36,12 @@
     <string name="wake_enroll_failed_short">녹음이 너무 짧아 인식하지 못했습니다. 구문 전체를 말하고 다시 시도하세요.</string>
     <string name="wake_enroll_stopped">등록을 취소했습니다.</string>
     <string name="wake_sensitivity_label">깨우기 전의 확신도</string>
-    <string name="wake_sensitivity_strict">엄격 — 오경보 없음(측정됨); 팔 안쪽 거리</string>
-    <string name="wake_sensitivity_balanced">균형 — 발화 1시간당 오경보 1회 미만</string>
-    <string name="wake_sensitivity_far">원거리 — 1시간당 약 2회; 차 안 반대편에서도</string>
+    <string name="wake_sensitivity_strict">엄격</string>
+    <string name="wake_sensitivity_strict_desc">오경보 없음(측정됨); 팔 안쪽 거리</string>
+    <string name="wake_sensitivity_balanced">균형</string>
+    <string name="wake_sensitivity_balanced_desc">발화 1시간당 오경보 1회 미만</string>
+    <string name="wake_sensitivity_far">원거리</string>
+    <string name="wake_sensitivity_far_desc">1시간당 약 2회; 차 안 반대편에서도</string>
     <string name="wake_sensitivity_note">이 수치는 모델이 들어 본 적 없는 2.9시간 분량의 발화로 측정했습니다. TV로 깨어난다면 "엄격" 쪽으로 한 칸, 반대편에서 불러도 듣지 못한다면 "원거리" 쪽으로 한 칸 옮기세요.</string>
     <string name="voice_title">어시스턴트에게 명령할 수 있는 사람</string>
     <string name="voice_body">기본적으로 어시스턴트는 닿는 모든 목소리에 따르며, 혼자 쓰는 기기에는 맞고 공용 기기에는 맞지 않습니다. 세 번의 녹음으로 화자의 성문을 앱의 비공개 저장소에 저장하고, 다른 목소리의 명령은 거부됩니다. 이 검사는 명령 전체 길이로 수행되는데, 그것이 화자 모델이 신뢰할 수 있는 유일한 길이입니다. 흉내 낸 목소리나 녹음본은 여전히 통과합니다.</string>

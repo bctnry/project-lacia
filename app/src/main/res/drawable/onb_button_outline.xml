@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Outlined button (the prototype draws SKIP this way). -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/onb_background" />
-    <stroke android:width="2dp" android:color="@color/onb_primary" />
-    <corners android:radius="2dp" />
-</shape>
+<!-- Secondary button: surface block with a 2dp light rule, carrying the same 5dp bottom/right
+     inset as the primary button so both blocks are the same size and their labels centre
+     identically. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/onb_ripple">
+    <item>
+        <layer-list>
+            <item android:right="5dp" android:bottom="5dp">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/onb_surface" />
+                    <stroke android:width="2dp" android:color="@color/onb_outline" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>

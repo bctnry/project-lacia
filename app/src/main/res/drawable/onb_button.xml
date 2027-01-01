@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Filled button in the palette of PROTOTYPE.svg. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/onb_primary" />
-    <corners android:radius="2dp" />
-</shape>
+<!-- Primary button: paper block with ink text, sitting 5dp up-left of a signal-orange hard
+     shadow (the site's solid button). The block and text are aligned by the shared button
+     style's asymmetric padding. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33000000">
+    <item>
+        <layer-list>
+            <item android:left="5dp" android:top="5dp">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/onb_signal" />
+                </shape>
+            </item>
+            <item android:right="5dp" android:bottom="5dp">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/onb_cream" />
+                    <stroke android:width="2dp" android:color="@color/onb_cream" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>

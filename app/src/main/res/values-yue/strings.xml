@@ -36,9 +36,12 @@
     <string name="wake_enroll_failed_short">呢段錄音太短，識別唔到。試多次，成句短語一次過講晒。</string>
     <string name="wake_enroll_stopped">已取消錄製。</string>
     <string name="wake_sensitivity_label">幾肯定先會醒</string>
-    <string name="wake_sensitivity_strict">嚴格——實測零誤喚醒；手機喺一隻手嘅範圍內</string>
-    <string name="wake_sensitivity_balanced">平衡——每個鐘頭語音唔夠一次誤喚醒</string>
-    <string name="wake_sensitivity_far">遠場——大概每個鐘頭兩次；手機喺車廂另一邊都喚醒到</string>
+    <string name="wake_sensitivity_strict">嚴格</string>
+    <string name="wake_sensitivity_strict_desc">實測零誤喚醒；手機喺一隻手嘅範圍內</string>
+    <string name="wake_sensitivity_balanced">平衡</string>
+    <string name="wake_sensitivity_balanced_desc">每個鐘頭語音唔夠一次誤喚醒</string>
+    <string name="wake_sensitivity_far">遠場</string>
+    <string name="wake_sensitivity_far_desc">大概每個鐘頭兩次；手機喺車廂另一邊都喚醒到</string>
     <string name="wake_sensitivity_note">呢啲數字嚟自模型從未聽過嘅 2.9 個鐘頭語音。如果佢畀電視喚醒，就向「嚴格」嗰邊移一級；如果手機喺房另一邊叫極都唔醒，就向「遠場」移一級。</string>
     <string name="voice_title">語音助理聽邊個嘅指令</string>
     <string name="voice_body">預設係任何聲音落嚟都會跟，一個人用就啱，幾個人共用就唔啱。三段錄音會喺應用程式私人儲存空間度存起把聲嘅聲紋，第把聲嚟嘅指令會被拒絕。呢個檢查係成句咁做，呢個長度先係聲紋模型靠得住嘅範圍——模仿得似樣，或者你把聲嘅錄音，都一樣過到關。</string>

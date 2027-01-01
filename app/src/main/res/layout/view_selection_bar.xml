@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The bar a list shows while it is in multi-select mode. Two rows, not one:
+    a count plus "Select all", "Delete" and "Cancel" does not fit on one line in
+    the longer locales, and a clipped button is worse than a taller bar.
+    Included twice (device list, phone list); the id override on each
+    <include> keeps their children apart.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <TextView
+        android:id="@+id/selection_count"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="13sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/selection_all"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="@drawable/onb_button_outline"
+            android:minWidth="0dp"
+            android:text="@string/recordings_select_all"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/selection_delete"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/onb_button_outline"
+            android:minWidth="0dp"
+            android:text="@string/recordings_selection_delete"
+            android:textColor="@color/onb_error"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/selection_cancel"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/onb_button_outline"
+            android:minWidth="0dp"
+            android:text="@string/recordings_selection_cancel"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The site header mark: outlined square, three waveform bars, signal dot. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F6EFDC"
+        android:strokeWidth="1.5"
+        android:pathData="M1,1 h22 v22 h-22 z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F6EFDC"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="butt"
+        android:pathData="M6,15 V9 M12,18 V6 M18,15 V9" />
+    <path
+        android:fillColor="#FF4F2E"
+        android:pathData="M12,9.8 a2.2,2.2 0 1 0 0,4.4 a2.2,2.2 0 1 0 0,-4.4 z" />
+</vector>

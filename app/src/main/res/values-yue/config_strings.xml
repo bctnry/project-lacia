@@ -43,4 +43,10 @@
     <string name="wake_section_sensitivity">幾肯定先會醒</string>
     <string name="wake_sensitivity_custom_note">靈敏度只對內置短語有效。自己錄嘅短語係睇識別器實際聽到乜嚟對，冇得較嘅門檻。</string>
     <string name="wake_section_voice">聲紋檢查</string>
+
+    <!-- Devices (peripherals) hub row -->
+    <string name="config_section_devices">週邊裝置</string>
+    <string name="config_devices_row_text">硬件週邊</string>
+    <string name="config_devices_summary_none">仲未有</string>
+    <string name="config_devices_summary">已儲存 %1$d · 已連綫 %2$d</string>
 </resources>

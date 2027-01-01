@@ -397,6 +397,10 @@ class Router(
             "event", "task", "activity", "meeting", "appointment",
             "recipe", "expense", "track", "workout", "note", "todo", "to-do",
             "workoutlog",
+            "file", "download", "sms", "email", "mail", "message", "photo", "picture",
+            "gallery", "contact", "calendar", "alarm", "clock", "setting", "brightness",
+            "volume", "bluetooth", "wifi", "playlist", "song", "video", "pdf", "document",
+            "invoice", "flight mode", "airplane",
         )
 
         private val PHONE_OPERATIONS = listOf(
@@ -404,6 +408,9 @@ class Router(
             "disable ", "create a", "create an", "add a", "add an ", "add the ", "add these ",
             "add this ", "delete ", "rename ",
             "run ", "start ", "pause ", "resume ", "record ", "type ", "enter ",
+            "compress ", "zip ", "email ", "send ", "reply ", "text ", "find ", "search ",
+            "read ", "schedule ", "increase ", "decrease ", "take a", "take the", "download ",
+            "upload ", "share ", "move ", "copy ", "count ", "summarize ", "book ",
             "打开", "关闭", "关掉", "开启", "启用", "禁用", "新建", "创建", "删除", "改名",
             "调高", "调低", "调到", "设置一下", "把亮度", "把声音", "把蓝牙", "把 wifi", "把无线",
             "写一条", "写个", "记一下", "录一下", "截个屏", "截图",

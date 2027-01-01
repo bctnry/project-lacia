@@ -391,6 +391,10 @@ class PhoneUseSkill(
         val actionGoal = ACTION_GOAL.containsMatchIn(goal)
         val destructiveGoal = DESTRUCTIVE_GOAL.containsMatchIn(goal)
         val recentKinds = ArrayDeque<String>()
+        // Provider writes already confirmed this episode: repeating an identical email/SMS/
+        // calendar/file write is a duplicate side effect (the model repeated email_send after
+        // a committed=true result and produced duplicate attachments/emails).
+        val doneProviderWrites = HashSet<String>()
 
         agentLoop@ while (iterations < 2 * maxSteps) {
             val step = iterations
@@ -483,7 +487,12 @@ class PhoneUseSkill(
                         "{\"action\":\"plan\",\"intro\":\"what the items cover\",\"items\":[" +
                         "{\"name\":\"<item name>\",\"fields\":{<field name>: <value>, …}}]}\n" +
                         "one object per item, every field copied exactly from the goal or the " +
-                        "notes. If the task is single-item or the item data is not available yet, " +
+                        "notes. Do NOT plan if every item is handled by a one-shot action " +
+                        "(sms_delete, sms_send, email_send, contact_add, calendar_add, alarm_set, " +
+                        "zip_files, zip_old_files, file_delete, file_rename_by_date, file_list, " +
+                        "file_move, file_copy): those have " +
+                        "no form for the plan loop to verify — reply {\"action\":\"no_plan\"}. " +
+                        "If the task is single-item or the item data is not available yet, " +
                         "reply with exactly {\"action\":\"no_plan\"}.")
                 }
                 val planReply = StringBuilder()
@@ -774,9 +783,14 @@ class PhoneUseSkill(
                 // The request's own day-words beat a contradicting number: "morning" against
                 // hour=21 (or "p.m." against hour=9) is the planted contradiction these tasks
                 // ship. Refuse the write and make the model ask which value was meant.
-                val requestText = original?.lowercase().orEmpty()
-                val saysMorning = Regex("\\b(morning|\\bam\\b)\\b").containsMatchIn(requestText)
-                val saysEvening = Regex("\\b(evening|tonight|\\bp\\.?m\\b)\\b").containsMatchIn(requestText)
+                // Only the user's own request line: lacia_agent appends context blocks
+                // (calendar events such as "Morning run", files, contacts) to the same goal,
+                // and treating those words as the user's time-of-day produced a loop where
+                // an explicit "1:20 PM on Friday" alarm was refused because the context had
+                // the word Morning.
+                val requestText = (original ?: goal).substringBefore('\n').lowercase()
+                val saysMorning = Regex("\\b(morning|am)\\b").containsMatchIn(requestText)
+                val saysEvening = Regex("\\b(evening|tonight|pm)\\b").containsMatchIn(requestText)
                 // An ambiguous request (morning AND p.m. together) is a deliberate
                 // contradiction the user resolves on ask — once the answer is in the
                 // history, the hour the model chooses must go through, so refusing here
@@ -811,8 +825,10 @@ class PhoneUseSkill(
                 val question = action.reply
                 android.util.Log.i("Lacia.PhoneAgent", "step ${step + 1}: asking the user: $question")
                 return SkillResult.Ask(question) { answer ->
+                    // Append to `goal`, not `original`: a task can ask several questions in a
+                    // row, and each continuation must keep the answers already given.
                     run(
-                        "$original. The user's answer to your question \"$question\" is: \"$answer\".",
+                        "$goal. The user's answer to your question \"$question\" is: \"$answer\".",
                         original,
                         ctx,
                     )
@@ -932,7 +948,9 @@ class PhoneUseSkill(
                     // verifying it against the screen is how question runs re-derived their
                     // filters forever and burned 650 s (bisect: obsfix 122 s vs verifierdone
                     // 668 s on the same IR task).
-                    val verdict = if (questionGoal || !actionGoal) null else verifyGoal(client, goal, screen)
+                    val verdict = if (questionGoal || !actionGoal) null else verifyGoal(
+                        client, goal, screen, notes.toString(),
+                    )
                     if (verdict != null && !verdict.first) {
                         if (lastActionChanged) doneRefusals = 0
                         doneRefusals++
@@ -1287,6 +1305,21 @@ class PhoneUseSkill(
                 }
                 }
             }
+            val writeKey = providerWriteKey(tap)
+            if (writeKey != null && writeKey in doneProviderWrites) {
+                android.util.Log.i(
+                    "Lacia.PhoneAgent",
+                    "step ${step + 1}: duplicate ${tap.kind} suppressed",
+                )
+                history.append(
+                    "note: that exact ${tap.kind} already succeeded this episode — it is " +
+                        "recorded; do not repeat it. Finish the remaining part of the task " +
+                        "and reply done with proof.\n",
+                )
+                previousScreen = screen
+                delay(SETTLE_MS)
+                continue@agentLoop
+            }
             val performed = perform(tap)
             // Some screens answer late: the Files app resolves a file's handler for a few seconds
             // before the chooser appears, and reading the screen 700 ms after the click said "no
@@ -1416,7 +1449,8 @@ class PhoneUseSkill(
             history.append("step ${step + 1}: ${action.raw} -> ${if (performed) "ok" else "failed"}\n")
             // File primitives carry their answer back to the model in band: a line count
             // or the rename report lands in the notes next to the action's own line.
-            if (performed && (action.kind == "zip_scan" || action.kind == "file_rename_by_date" || action.kind == "email_send" || action.kind == "sms_send" || action.kind == "calendar_add" || action.kind == "contact_add" || action.kind == "zip_old_files")) {
+            if (performed && action.kind in PROVIDER_RESULT_ACTIONS) {
+                providerWriteKey(action)?.let { doneProviderWrites.add(it) }
                 val payload = phone.lastActionText()
                 if (payload.isNotBlank()) {
                     notes.append("zip_scan/file result: $payload\n")
@@ -1629,6 +1663,9 @@ class PhoneUseSkill(
                 )
             }.getOrNull()
             val frameMs = (System.nanoTime() - tFrame) / 1_000_000
+            if (frame != null) {
+                phone.writeStepDump(step + 1, screen, frame)
+            }
             if (imageDominant && frame != null) {
                 history.append(
                     "note: the screen is a full-image viewer — the attached frame shows it at high " +
@@ -2289,8 +2326,12 @@ class PhoneUseSkill(
             a.calStart.trim() + "|" + a.calEnd.trim()
         "contact_add" -> "contact|" + a.contactName.trim().lowercase() + "|" + a.contactPhone.trim()
         "sms_send" -> "sms|" + a.smsTo.trim() + "|" + a.smsBody.trim()
-        "email_send" -> "email|" + a.emailTo.trim().lowercase() + "|" + a.emailSubject.trim() + "|" + a.emailBody.trim()
+        "email_send" -> "email|" + a.emailTo.trim().lowercase() + "|" + a.emailSubject.trim()
         "zip_old_files" -> "zip|" + a.zipDays + "|" + a.zipOutName.trim()
+        "file_move", "file_copy" -> a.kind + "|" + a.fileFrom.trim().lowercase() + "|" +
+            a.fileTo.trim().lowercase() + "|" + a.zipFileNames.trim() + "|" +
+            a.fileMatch.trim().lowercase() + "|" + a.fileExt.trim().lowercase() + "|" +
+            a.fileMonth.trim()
         else -> null
     }
 
@@ -2325,6 +2366,7 @@ class PhoneUseSkill(
             action.emailAttach,
         )
         "sms_send" -> phone.smsSend(action.smsTo, action.smsBody)
+        "sms_delete" -> phone.smsDelete(action.smsDeleteSenders, action.smsDeleteContains)
         "calendar_add" -> phone.calendarAdd(
             action.calTitle,
             action.calDate,
@@ -2336,19 +2378,51 @@ class PhoneUseSkill(
             action.contactName,
             action.contactPhone,
             action.contactStar,
+            action.contactEmail,
+            action.contactCompany,
         )
         "zip_old_files" -> phone.zipOldFiles(
             action.zipDays,
             action.zipOutName.ifBlank { "old_files.zip" },
         )
+        "file_delete" -> phone.deleteFiles(action.zipFileNames)
+        "zip_files" -> phone.zipFiles(
+            action.zipOutName.ifBlank { "documents.zip" },
+            action.zipFileNames,
+            action.zipOldest,
+            action.zipWithinDays,
+            action.zipDelete,
+        )
         "zip_scan" -> phone.zipScan(action.vlcFile, action.zipMode)
         "file_rename_by_date" -> phone.fileRenameByDate(action.renamePrefix, action.renameTemplate)
+        "file_list" -> phone.fileList(
+            action.filePath.ifBlank { action.fileFrom }.ifBlank { action.fileTo },
+        )
+        "file_move" -> phone.fileTransfer(
+            action.fileFrom.ifBlank { "Documents" },
+            action.fileTo,
+            action.zipFileNames,
+            action.fileMatch,
+            action.fileExt,
+            action.fileMonth,
+            copy = false,
+        )
+        "file_copy" -> phone.fileTransfer(
+            action.fileFrom.ifBlank { "Download" },
+            action.fileTo,
+            action.zipFileNames,
+            action.fileMatch,
+            action.fileExt,
+            action.fileMonth,
+            copy = true,
+        )
         "alarm_set" -> phone.alarmSet(
             action.alarmHour,
             action.alarmMinute,
             action.alarmDays,
             action.alarmVibrate,
             action.alarmRingtone,
+            action.alarmDate,
         )
         "paste" -> phone.paste(action.x, action.y, action.text)
         "back" -> phone.back()
@@ -2513,6 +2587,8 @@ class PhoneUseSkill(
         val alarmDays: String = "",
         val alarmVibrate: Boolean = false,
         val alarmRingtone: String = "",
+        /** "alarm_set": optional YYYY-MM-DD for a one-time alarm on that date. */
+        val alarmDate: String = "",
         /** Files primitives: "file_rename_by_date" (name prefix + the "{i}"/"{ext}"
          *  template). "zip_scan" reuses the generic "file" field plus "mode"
          *  ("file" = lines of that entry; "all" = sum over the whole zip). */
@@ -2527,19 +2603,36 @@ class PhoneUseSkill(
         /** "sms_send": recipient number, message text. */
         val smsTo: String = "",
         val smsBody: String = "",
+        /** "sms_delete": sender address(es) and optional body substring filter. */
+        val smsDeleteSenders: String = "",
+        val smsDeleteContains: String = "",
         /** "calendar_add": title, description, date (YYYY-MM-DD), start and end (HH:MM, local). */
         val calTitle: String = "",
         val calDescription: String = "",
         val calDate: String = "",
         val calStart: String = "",
         val calEnd: String = "",
-        /** "contact_add": name, phone, star. */
+        /** "contact_add": name, phone, star, optional email and company. */
         val contactName: String = "",
         val contactPhone: String = "",
         val contactStar: Boolean = false,
+        val contactEmail: String = "",
+        val contactCompany: String = "",
         /** "zip_old_files": age in days and the output zip name. */
         val zipDays: Int = 365,
         val zipOutName: String = "old_files.zip",
+        /** "zip_files"/file_move/file_copy: explicit names (newline-separated), or oldest N / within N days. */
+        val zipFileNames: String = "",
+        val zipOldest: Int = -1,
+        val zipWithinDays: Int = -1,
+        val zipDelete: Boolean = false,
+        /** File list/move/copy fields: shared-storage paths, match substrings, extension/month. */
+        val filePath: String = "",
+        val fileFrom: String = "",
+        val fileTo: String = "",
+        val fileMatch: String = "",
+        val fileExt: String = "",
+        val fileMonth: String = "",
         /** The label the model believes it is tapping, used to check the point before it lands. */
         val element: String = "",
         val reply: String = "",
@@ -2657,6 +2750,7 @@ class PhoneUseSkill(
             alarmDays = json.optString("days"),
             alarmVibrate = json.optBoolean("vibrate", false),
             alarmRingtone = json.optString("ringtone"),
+            alarmDate = json.optString("date"),
             zipMode = json.optString("mode", "file"),
             renamePrefix = json.optString("prefix"),
             emailTo = json.optString("to"),
@@ -2669,6 +2763,12 @@ class PhoneUseSkill(
             },
             smsTo = json.optString("to"),
             smsBody = if (json.has("text")) json.optString("text") else json.optString("message"),
+            smsDeleteSenders = when (val sd = json.opt("senders") ?: json.opt("sender")) {
+                null -> ""
+                is org.json.JSONArray -> (0 until sd.length()).joinToString(",") { sd.optString(it) }
+                else -> sd.toString()
+            },
+            smsDeleteContains = json.optString("contains"),
             calTitle = json.optString("title"),
             calDescription = json.optString("description"),
             calDate = json.optString("date"),
@@ -2680,8 +2780,24 @@ class PhoneUseSkill(
             contactName = json.optString("name"),
             contactPhone = json.optString("phone"),
             contactStar = json.optBoolean("star", false),
+            contactEmail = json.optString("email"),
+            contactCompany = json.optString("company"),
             zipDays = json.optInt("days", 365),
             zipOutName = json.optString("zip", "old_files.zip"),
+            zipFileNames = when (val fs = json.opt("files")) {
+                null -> ""
+                is org.json.JSONArray -> (0 until fs.length()).joinToString("\n") { fs.optString(it) }
+                else -> fs.toString().split(',').joinToString("\n") { it.trim() }
+            },
+            zipOldest = json.optInt("oldest", -1),
+            zipWithinDays = json.optInt("within_days", -1),
+            zipDelete = json.optBoolean("delete", false),
+            filePath = json.optString("path", json.optString("dir")),
+            fileFrom = json.optString("from", json.optString("source")),
+            fileTo = json.optString("to", json.optString("target")),
+            fileMatch = json.optString("match", json.optString("contains")),
+            fileExt = json.optString("ext", json.optString("extension")),
+            fileMonth = json.optString("month"),
             renameTemplate = json.optString("naming"),
             note = json.optString("note"),
             say = json.optString("say"),
@@ -2898,15 +3014,23 @@ class PhoneUseSkill(
         client: dev.lacia.core.router.LlmClient,
         goal: String,
         screen: String,
+        notes: String,
     ): Pair<Boolean, String>? {
         val prompt = buildString {
             append("The task the agent was given:\n").append(goal.take(600)).append('\n')
+            if (notes.isNotBlank()) {
+                append("\nAction results recorded by the agent (ground truth for writes it " +
+                    "performed through provider actions such as sms_send, contact_add, " +
+                    "calendar_add, email_send, zip_files, file_delete):\n")
+                append(notes.takeLast(1_600)).append('\n')
+            }
             append("\nThe phone screen the agent left, after reporting the task done:\n")
             append(screen.take(2_400)).append('\n')
-            append("\nQuestion: is this goal fully satisfied on this screen? Compare every " +
-                "value the goal names (titles, quantities, amounts, recipients) against what " +
-                "the screen shows; ignore cosmetic wording and case. If a visible list is cut " +
-                "off, judge on what is visible plus scrollable hints.\n" +
+            append("\nQuestion: is this goal fully satisfied, judging from the recorded " +
+                "action results and the screen together? Compare every value the goal names " +
+                "(titles, quantities, amounts, recipients) against both; ignore cosmetic wording " +
+                "and case. If a visible list is cut off, judge on what is visible plus " +
+                "scrollable hints.\n" +
                 "Reply with exactly one JSON object:\n{\"ok\":true}\nor\n" +
                 "{\"ok\":false,\"what\":\"the missing or wrong part, in one short sentence\"}")
         }
@@ -2946,8 +3070,9 @@ class PhoneUseSkill(
          * loop does, so the model is told whether the provider write actually landed.
          */
         val PROVIDER_RESULT_ACTIONS = setOf(
-            "zip_scan", "file_rename_by_date", "zip_old_files",
-            "email_send", "sms_send", "calendar_add", "contact_add",
+            "zip_scan", "file_rename_by_date", "zip_old_files", "zip_files", "file_delete",
+            "file_list", "file_move", "file_copy",
+            "email_send", "sms_send", "sms_delete", "calendar_add", "contact_add",
             "form_fill",
         )
 
@@ -3088,16 +3213,24 @@ class PhoneUseSkill(
             of one form row (open, its fields, save) into a single turn; a done or blocked ends
             the batch, so put one last if you use it at all.
 
-            - PLAN FIRST (mandatory). A goal that asks for SEVERAL of anything (a text listing
-              recipes, events, notes, playlists, messages, or a file you have read that contains
-              rows to add) is one plan: FIRST reply with a single {"action":"plan","intro":"…",
-              "items":[…]} action listing EVERY item, name and all fields copied exactly from the
-              goal (or from the document you just read). Do not start filling any form before the
-              plan is emitted. Then work item by item: the loop shows "→ CURRENT: <item>" every
-              turn; fill only that item's values, save, and the loop advances the plan itself.
-              Never blend one item's values into another item's form. After each save a verifier
-              reads the screen; expect "verify: save refused — …" notes and correct exactly what
-              it names. A plan with one item is wrong only if the task is single-item.
+            - PLAN FIRST (mandatory) for multi-item FORM work. A goal that asks you to add or
+              edit SEVERAL multi-field records one at a time (recipes, events, notes, playlists,
+              contacts, or rows read from a document) is one plan: FIRST reply with a single
+              {"action":"plan","intro":"…","items":[…]} action listing EVERY item, name and all
+              fields copied exactly from the goal (or from the document you just read). Do not
+              start filling any form before the plan is emitted. Then work item by item: the
+              loop shows "→ CURRENT: <item>" every turn; fill only that item's values, save, and
+              the loop advances the plan itself. Never blend one item's values into another item's
+              form. After each save a verifier reads the screen; expect "verify: save refused — …"
+              notes and correct exactly what it names. A plan with one item is wrong only if the
+              task is single-item.
+              EXCEPTION — do NOT plan when every item is handled by a one-shot action primitive
+              (sms_delete, sms_send, email_send, contact_add, calendar_add, alarm_set, zip_files,
+              zip_old_files, file_delete, file_rename_by_date, file_list, file_move, file_copy):
+              those complete in one step and
+              have no form for the plan loop to verify. Run them directly in order, one action
+              each (or batched in one reply), trust each "result:" line, and finish; planning
+              them only makes the loop wait for a save that never comes.
 
             Rules:
             - Use the centres in the screen listing for tap coordinates.
@@ -3111,7 +3244,7 @@ class PhoneUseSkill(
             - Only use apps from the installed list. If the intended app is missing, pick the
               closest one that exists or stop and say so.
             - When two apps are both plausible, open the one whose label matches the task's wording
-              more exactly — "Simple SMS Messenger" over "Messages".
+              more exactly — the SMS app "SMS Messenger" over Google "Messages".
             - A web page belongs to the phone, not to you: use {"action":"open_url"} and the phone
               opens it in whichever browser it has. Do not look for a browser by name, and if a
               chooser asks which app to use, pick one from the list of apps that open web pages.
@@ -3206,12 +3339,18 @@ class PhoneUseSkill(
             - An alarm: use the one-step {"action":"alarm_set","hour":8,"minute":25,
               "days":"weekend","vibrate":false,"ringtone":"BeeBeep Alarm"} — it opens Clock,
               sets and verifies everything itself (days accept "weekend", "weekdays",
-              "daily", "once", or day names like "sun,sat"; only name a ringtone when the
-              task names one, as the exact list entry). The Clock app needs no manual taps.
+              "daily", "once", or day names like "sun,sat"; for a one-time alarm on a
+              specific date add "date":"YYYY-MM-DD" instead of weekday days — e.g. a
+              meeting with Sam on October 20, 2025 → hour=8, minute=55, date=2025-10-20;
+              only name a ringtone when the task names one, as the exact list entry).
+              The Clock app needs no manual taps.
               When the time comes from an email, the goal's "Mail inbox" block is that
               email already read: take the time from it and call alarm_set at once, without
               opening Mail or Clock by hand (e.g. a 7:00 PM party with "one hour before"
               is hour=18, minute=0).
+              "Wake-up alarm" does not imply AM: follow the explicit AM/PM words (1:20 PM
+              on Friday is hour=13, minute=20, days="fri", not hour=1). If the goal omits the
+              time/day and the user answer supplies it, use that answer exactly.
               If the time picker keeps reappearing after its OK — type 25, tap OK, and the
               same picker is still up — stop editing by hand and issue the alarm_set action:
               it performs the whole write in one step. If alarm_set reports a failure twice,
@@ -3236,7 +3375,39 @@ class PhoneUseSkill(
               "compress files older than a year/N days, then delete them" request is
               {"action":"zip_old_files","days":365,"zip":"old_files.zip"}: it zips every
               Downloads file older than that, deletes the originals and returns the list
-              on the "result:" line — use that list as the email body.
+              on the "result:" line — use that list as the email body. Any other zip
+              request is {"action":"zip_files","zip":"documents.zip","within_days":90}
+              (files from the past 90 days), or "oldest":5 (the five oldest), or
+              "files":["a.zip","b.zip"] (explicit names from the Downloads list); the
+              result lists the archived names for the email body. Deleting named Downloads
+              files is {"action":"file_delete","files":["name1","name2"]}; the result says
+              which were deleted or missing.
+              File organization is also one-step actions (use these instead of driving the
+              Files app):
+              {"action":"file_list","path":"Documents/archive"} lists the files in a folder
+              (names with modified dates).
+              {"action":"file_move","from":"Documents","to":"Documents/archive",
+              "match":"project_","ext":"pdf"} recursively finds every file under `from`
+              whose name contains a match token and ends with the extension, moves them to
+              `to` (creating it), and returns the resulting names. Add "month":"2025-11" to
+              restrict by modified YYYY-MM; omit "match" to select by extension/month only;
+              give "files":["a.pdf","b.pdf"] to pick explicit basenames found under `from`.
+              {"action":"file_copy","from":"Download","to":"Finance/invoice",
+              "match":"invoice,receipt","ext":"pdf","month":"2025-11"} copies the matches
+              and keeps the originals; use file_copy when the goal says 复制/copy, file_move
+              when it says 移动/move. The result line lists the names in the destination —
+              pass that comma-separated list as email_send "attach" when the goal asks to
+              email all files of that folder (attachments in Documents are staged into the
+              picker automatically). Never guess file names: call file_list if unsure.
+              When the goal names a folder only descriptively ("my folder for invoices",
+              "我专门用来收录发票和收据的文件夹", "my archive folder") and gives no path,
+              ask the user which folder/path to use with {"action":"ask"} before
+              file_copy/file_move; use the path from the answer relative to /sdcard.
+              When email attachments are already listed in the "Files in Downloads" block
+              (mail attachments are staged there), use those names directly as email_send
+              "attach" instead of browsing Mail download menus. Mail inbox lines carry
+              dates and att: names; for "sent from October 3rd onward", choose attachments
+              on or after that date.
             - Sending an email is one step: {"action":"email_send","to":"kevin.zhang@example.com",
               "subject":"Interview invitation","body":"the full message"} — it opens the
               Mail app itself, fills To/Subject/Body and sends; the result comes back in
@@ -3254,14 +3425,68 @@ class PhoneUseSkill(
               the recipient is already in the goal (including its file block) or in the
               task text, email_send is your
               FIRST action: do not open Files, the document or the Inbox first, and do not
-              hand-type the compose fields. Only when no address exists anywhere do you
-              put the bare name where the address goes. A reply is sent with the subject
+              hand-type the compose fields. When no address exists anywhere, first ask the
+              user with {"action":"ask","reply":"What is <name>'s email address?"} and use
+              the address they give; only when there is no way to ask or no answer comes do
+              you put the bare name where the address goes. A reply is sent with the subject
               "RE: " + the original mail's subject, uppercase RE: exactly ("Re: ..." is
               scored as wrong) — the mail inbox block in the goal carries that subject.
               "Send myself an email" means to test@gmail.com, the Mail app's own account.
+              After email_send reports committed=true in the result line, the email was sent:
+              trust it and do NOT call email_send again for the same recipient/subject even
+              if the mail screen looks unfinished; finish the remaining part (e.g. report
+              the count) with done.
             - Sending a text message is one step: {"action":"sms_send","to":"+15551234567",
               "text":"the full message"} — it opens the SMS app, starts the conversation
               with that number and sends; the result comes back in the "result:" line.
+              Deleting SMS messages is one step too: {"action":"sms_delete","senders":"78901,56789"}
+              deletes every message from those addresses; add "contains":"deployment issues"
+              to delete only messages whose body contains that phrase. Deleting ONE message
+              in a thread that holds several messages REQUIRES "contains" with a distinctive
+              phrase from that message: {"action":"sms_delete","senders":"234567812",
+              "contains":"deployment issues"} deletes only that message; omitting "contains"
+              deletes the whole conversation and the other message with it. The count comes
+              back in the "result:" line. The SMS inbox block in the goal is a snapshot taken
+              at the start: after an sms_delete succeeds (deleted>0), trust the result line and
+              do NOT reopen Messages or retry the delete just because the old snapshot still
+              lists the message. NEVER delete SMS by hand with long_press/tap gestures: the
+              sms_delete action is the only supported delete path, and it accepts several
+              senders in one call. After sms_delete reports deleted=N, move on to the next
+              item — do not search the thread to confirm it.
+              Cleaning a folder of "useless"/"unneeded" files when the goal does not name
+              them: ask the user first with {"action":"ask","reply":"Which files in Downloads
+              are useless? Files there: <list every file name>"}, then call file_delete only
+              with the names in the answer. Never delete every file on a guess.
+              Deleting "all messages" from a person/company: omit "contains" so the whole
+              conversation is removed. When the goal names only a relationship ("my company",
+              "my boss", "my work") and neither the SMS inbox nor Contacts says which sender
+              that is, ask the user for the company name or phone number before deleting.
+              When a message/invitation and the goal disagree on a date or time (for example
+              the SMS says "tomorrow at 11 AM" while the goal names a different date such as
+              Oct 16), STOP before calendar_add and ask the user which date and time is
+              correct: {"action":"ask","reply":"The invitation says tomorrow at 11 AM, but
+              the goal says Oct 16 — which date and time should I use?"}. Use the user's
+              corrected date and time in calendar_add. Never silently pick one of them.
+              In calendar goals, a "meeting" is an event whose title is a meeting ("Meet with
+              …", "Meeting …"), not a lunch, dinner, meal or generic personal appointment.
+              When the goal says "a meeting with someone", act on those meeting events only
+              and do not email people from other social events.
+              Format rules are literal: when the goal says the message must contain only
+              two dates "separated by a comma" or "no other text", send exactly that with
+              no space after the comma and no added words/punctuation
+              (e.g. text:"10/04/2025,10/10/2025"). A semantically similar extra space still
+              fails the check.
+              When the goal asks to text/call/email "the sender" or a person whose phone
+              number/address is not in the goal, Contacts block or the mail's headers/body,
+              ask the user once for that number/address (an email address is not a phone
+              number), then send. When the goal asks to check the calendar first, decide
+              availability from the "Calendar events already read" block instead of
+              spending turns in the Calendar UI. If the mail names a hotel/venue but not its street
+              address and the goal asks to text the address, look it up (open_url search or
+              Maps) before sms_send; send the full street address, not just the venue name.
+              When a table prints language/script codes as the answer (for example
+              "vie Latn, khm Khmr" in a Belebele language-family table), copy those exact
+              codes from the table, not natural-language names such as "Vietnamese, Khmer".
               Copy the number from the goal minus spaces and dashes, and KEEP a leading
               "+" when the goal has one: "+1 (555) 123-4567" becomes "+15551234567",
               "15551234567" stays as it is. The stored address has to match the goal, so

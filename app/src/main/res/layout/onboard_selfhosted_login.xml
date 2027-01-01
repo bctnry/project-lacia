@@ -41,7 +41,7 @@
             android:layout_marginTop="40dp"
             android:text="@string/onb_provider_title"
             android:textColor="@color/onb_text_primary"
-            android:textSize="22sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
         <RadioButton
@@ -54,7 +54,7 @@
             android:minHeight="48dp"
             android:text="@string/onb_provider_selfhosted"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="16sp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -63,7 +63,11 @@
             android:labelFor="@id/onb_self_url"
             android:text="@string/onb_server_url"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/onb_self_url"
@@ -75,7 +79,7 @@
             android:hint="https://lacia.example.internal"
             android:inputType="textUri"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary"
             android:textColorHint="@color/onb_text_secondary" />
 
@@ -86,7 +90,11 @@
             android:labelFor="@id/onb_pair_code"
             android:text="@string/onb_pairing_code"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/onb_pair_code"
@@ -99,7 +107,7 @@
             android:inputType="textCapCharacters"
             android:maxLength="8"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary" />
 
         <Button
@@ -121,7 +129,11 @@
             android:labelFor="@id/onb_self_email"
             android:text="@string/onb_email"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/onb_self_email"
@@ -133,7 +145,7 @@
             android:hint="you@example.com"
             android:inputType="textEmailAddress"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary"
             android:textColorHint="@color/onb_text_secondary" />
 
@@ -144,7 +156,11 @@
             android:labelFor="@id/onb_self_password"
             android:text="@string/onb_password"
             android:textColor="@color/onb_text_primary"
-            android:textSize="18sp" />
+            android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
         <EditText
             android:id="@+id/onb_self_password"
@@ -155,7 +171,7 @@
             android:importantForAutofill="no"
             android:inputType="textPassword"
             android:minHeight="48dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="16dp"
             android:textColor="@color/onb_text_primary" />
 
         <TextView

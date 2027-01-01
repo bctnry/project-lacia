@@ -40,7 +40,7 @@
             android:layout_marginTop="28dp"
             android:text="@string/language_title"
             android:textColor="@color/onb_text_primary"
-            android:textSize="22sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
         <TextView
@@ -58,7 +58,8 @@
             android:layout_marginTop="16dp"
             android:background="@drawable/config_card"
             android:orientation="vertical"
-            android:paddingVertical="6dp" />
+            android:paddingVertical="6dp"
+        android:paddingHorizontal="14dp" />
 
         <!-- The ASSISTANT's reply language, deliberately separate from the screen language:
              one is what this app looks like, the other is what the assistant speaks. -->
@@ -68,7 +69,7 @@
             android:layout_marginTop="28dp"
             android:text="@string/assistant_reply_section"
             android:textColor="@color/onb_text_primary"
-            android:textSize="22sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
         <TextView
@@ -86,6 +87,7 @@
             android:layout_marginTop="16dp"
             android:background="@drawable/config_card"
             android:orientation="vertical"
-            android:paddingVertical="6dp" />
+            android:paddingVertical="6dp"
+        android:paddingHorizontal="14dp" />
     </LinearLayout>
 </ScrollView>

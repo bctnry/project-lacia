@@ -23,10 +23,14 @@
     <string name="config_language_row_text">首选语言</string>
     <string name="config_section_cadence">工作中途播报</string>
     <string name="config_cadence_note">助手工作时说话的频度。开场确认、失败提示与结果行一定会说；超过所选时长的静默无论如何都会补一条进度。</string>
-    <string name="config_cadence_minimal">最少——只报开场与结果，几乎不播进度</string>
-    <string name="config_cadence_quiet">安静——大约每 25 秒最多一次</string>
-    <string name="config_cadence_standard">标准——大约每 10 秒最多一次</string>
-    <string name="config_cadence_chatty">紧凑——大约每 5 秒最多一次</string>
+    <string name="config_cadence_minimal">最少</string>
+    <string name="config_cadence_minimal_desc">只报开场与结果，几乎不播进度</string>
+    <string name="config_cadence_quiet">安静</string>
+    <string name="config_cadence_quiet_desc">大约每 25 秒最多一次</string>
+    <string name="config_cadence_standard">标准</string>
+    <string name="config_cadence_standard_desc">大约每 10 秒最多一次</string>
+    <string name="config_cadence_chatty">紧凑</string>
+    <string name="config_cadence_chatty_desc">大约每 5 秒最多一次</string>
     <string name="persona_section">人格设定</string>
     <string name="persona_row">助手人格</string>
     <string name="persona_summary_none">无——维持标准语气</string>
@@ -50,4 +54,14 @@
     <string name="config_diagnostics">导出诊断信息</string>
     <string name="config_diagnostics_ready">诊断信息包已准备好分享。</string>
     <string name="config_diagnostics_failed">无法生成诊断信息包。</string>
+
+    <!-- About -->
+    <string name="config_about">关于 Lacia</string>
+    <string name="about_title">关于 Lacia</string>
+    <string name="about_description">Lacia 是一个 Android 语音助手。唤醒词检测、语音识别与语音合成都在设备上运行；开放问题会交给你配置的语言模型或服务器。</string>
+    <string name="about_links">链接</string>
+    <string name="about_website">网站</string>
+    <string name="about_source">源代码</string>
+    <string name="about_fonts_heading">字体与许可</string>
+    <string name="about_fonts_body">界面字体使用 Archivo 与 IBM Plex Mono，按 SIL Open Font License 1.1 随应用分发。配色与布局参照公开网站 lacia.canton.graphics。</string>
 </resources>

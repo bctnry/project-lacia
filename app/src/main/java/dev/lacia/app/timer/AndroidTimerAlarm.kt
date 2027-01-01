@@ -56,7 +56,7 @@ class AndroidTimerAlarm(private val context: Context) : TimerAlarm {
     private fun showIntent(): PendingIntent = PendingIntent.getActivity(
         context,
         0,
-        Intent(context, dev.lacia.app.MainActivity::class.java),
+        Intent(context, dev.lacia.app.HomeActivity::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 

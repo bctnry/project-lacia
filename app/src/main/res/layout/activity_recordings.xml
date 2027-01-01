@@ -65,6 +65,96 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <!-- Listening on/off: off powers the microphone down, which is the only
+         real way to stop the audio chain drawing current. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/recordings_capture"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="14sp" />
+
+        <Switch
+            android:id="@+id/recordings_capture_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="40dp" />
+    </LinearLayout>
+
+    <!-- What syncing does to the audio. Off: the device's WAV is published as it arrived. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/recordings_denoise"
+            android:textColor="@color/onb_text_primary"
+            android:textSize="14sp" />
+
+        <Switch
+            android:id="@+id/recordings_denoise_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="40dp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/recordings_model_gtcrn"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="14dp"
+            android:text="@string/recordings_model_gtcrn"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/recordings_model_dpdfnet"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginStart="8dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="14dp"
+            android:text="@string/recordings_model_dpdfnet"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/recordings_enhance_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="@color/onb_text_secondary"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- Selection bar for the sidecar list: only visible while selecting. -->
+    <include
+        android:id="@+id/recordings_device_selection"
+        layout="@layout/view_selection_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" />
+
     <!-- Sidecar sessions: fills what is left, scrolls inside. -->
     <FrameLayout
         android:layout_width="match_parent"
@@ -96,9 +186,20 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
         android:text="@string/recordings_local_heading"
-        android:textColor="@color/onb_text_secondary"
+        android:textColor="@color/onb_signal_light"
         android:textSize="13sp"
-        android:textStyle="bold" />
+        android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.08"
+            android:textAllCaps="true" />
+
+    <!-- Selection bar for the phone's own copies. -->
+    <include
+        android:id="@+id/recordings_local_selection"
+        layout="@layout/view_selection_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" />
 
     <FrameLayout
         android:layout_width="match_parent"

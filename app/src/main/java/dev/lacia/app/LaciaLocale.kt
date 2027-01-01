@@ -15,9 +15,8 @@ import java.util.Locale
  * device locales stand. Resources resolve per app rather than per device, which is what keeps a
  * Cantonese choice from flipping every other app on the phone.
  *
- * Two things are deliberately left in English: `MainActivity`, the debug harness the benchmark
- * drives by its English text (its own header says it is to be deleted), and spoken pipeline
- * wording, which follows the assistant's configured language elsewhere.
+ * Spoken pipeline wording is left in English: it follows the assistant's configured language
+ * elsewhere, and the speech log is read by the benchmark suite, whose greps are English.
  *
  * Storage note: notification channel names are fixed the first time the channel is created, so
  * the wake-word channels keep the language of their very first creation even after the choice

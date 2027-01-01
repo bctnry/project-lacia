@@ -17,7 +17,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import dev.lacia.app.LaciaLocale
 import dev.lacia.app.onboarding.OnboardingStore
+import dev.lacia.app.peripheral.PeripheralManager
 import dev.lacia.app.settings.StatusSummary
+import dev.lacia.app.settings.setTwoLineOption
 import dev.lacia.app.voice.AssistSetup
 import dev.lacia.app.wake.WakeWordService
 import dev.lacia.app.wake.WakeWordSettings
@@ -46,6 +48,7 @@ class ConfigActivity : ComponentActivity() {
     private lateinit var assistantHint: TextView
     private lateinit var languageSummary: TextView
     private lateinit var personaSummary: TextView
+    private lateinit var devicesSummary: TextView
     private lateinit var versionSummary: TextView
 
     /**
@@ -88,6 +91,7 @@ class ConfigActivity : ComponentActivity() {
         assistantHint = findViewById(R.id.config_assistant_hint)
         languageSummary = findViewById(R.id.config_language_summary)
         personaSummary = findViewById(R.id.config_persona_summary)
+        devicesSummary = findViewById(R.id.config_devices_summary)
         versionSummary = findViewById(R.id.config_version_summary)
 
         findViewById<View>(R.id.config_back).setOnClickListener { finish() }
@@ -103,8 +107,14 @@ class ConfigActivity : ComponentActivity() {
         findViewById<View>(R.id.config_language_row).setOnClickListener {
             startActivity(Intent(this, LanguageSettingsActivity::class.java))
         }
+        findViewById<View>(R.id.config_devices_row).setOnClickListener {
+            startActivity(Intent(this, DevicesActivity::class.java))
+        }
         findViewById<View>(R.id.config_diagnostics_row).setOnClickListener {
             shareDiagnostics()
+        }
+        findViewById<View>(R.id.config_about_row).setOnClickListener {
+            startActivity(Intent(this, AboutActivity::class.java))
         }
         findViewById<View>(R.id.config_assistant_row).setOnClickListener {
             AssistSetup.openAssistantSettings(this)
@@ -182,7 +192,7 @@ class ConfigActivity : ComponentActivity() {
         val application = application as LaciaApplication
         val wake = WakeWordSettings(this)
 
-        statusView.text = StatusSummary.summary(this)
+        statusView.text = StatusSummary.styled(this)
 
         wakeSummary.text = if (wake.enabled) {
             getString(R.string.config_wake_summary_on, wake.phraseForDisplay())
@@ -206,6 +216,15 @@ class ConfigActivity : ComponentActivity() {
         val personaLibrary = dev.lacia.app.settings.PersonaStore(this)
         val activePersona = personaLibrary.all().firstOrNull { it.id == personaLibrary.activeId() }
         personaSummary.text = activePersona?.name ?: getString(R.string.persona_summary_none)
+
+        val peripherals = (application as LaciaApplication).peripherals
+        val tracked = peripherals.devices.value
+        val connected = tracked.count { it.link == PeripheralManager.Link.CONNECTED }
+        devicesSummary.text = if (tracked.isEmpty()) {
+            getString(R.string.config_devices_summary_none)
+        } else {
+            getString(R.string.config_devices_summary, tracked.size, connected)
+        }
     }
 
     /** The provider mode, named exactly as the onboarding names its provider options. */
@@ -216,6 +235,13 @@ class ConfigActivity : ComponentActivity() {
         else -> getString(R.string.onb_provider_llm_only)
     }
 
+    private data class CadenceOption(
+        val key: String,
+        val title: Int,
+        val description: Int,
+        val tag: String,
+    )
+
     /**
      * How chatty the phone agent narrates while it works: one radio per cadence preset, saved
      * immediately and picked up by the next task — no sub-screen, no recreate needed.
@@ -224,23 +250,23 @@ class ConfigActivity : ComponentActivity() {
         val settings = dev.lacia.app.settings.AssistantSettings(this)
         val group = findViewById<RadioGroup>(R.id.cadence_group)
         val rows = listOf(
-            Triple(dev.lacia.core.router.phone.SpeechCadence.KEY_MINIMAL, R.string.config_cadence_minimal, "minimal"),
-            Triple(dev.lacia.core.router.phone.SpeechCadence.KEY_QUIET, R.string.config_cadence_quiet, "quiet"),
-            Triple(dev.lacia.core.router.phone.SpeechCadence.KEY_STANDARD, R.string.config_cadence_standard, "standard"),
-            Triple(dev.lacia.core.router.phone.SpeechCadence.KEY_CHATTY, R.string.config_cadence_chatty, "chatty"),
+            CadenceOption(dev.lacia.core.router.phone.SpeechCadence.KEY_MINIMAL, R.string.config_cadence_minimal, R.string.config_cadence_minimal_desc, "minimal"),
+            CadenceOption(dev.lacia.core.router.phone.SpeechCadence.KEY_QUIET, R.string.config_cadence_quiet, R.string.config_cadence_quiet_desc, "quiet"),
+            CadenceOption(dev.lacia.core.router.phone.SpeechCadence.KEY_STANDARD, R.string.config_cadence_standard, R.string.config_cadence_standard_desc, "standard"),
+            CadenceOption(dev.lacia.core.router.phone.SpeechCadence.KEY_CHATTY, R.string.config_cadence_chatty, R.string.config_cadence_chatty_desc, "chatty"),
         )
+        val density = resources.displayMetrics.density
         var restoring = true
-        for ((key, labelRes, tag) in rows) {
+        for (option in rows) {
             group.addView(RadioButton(this).apply {
                 id = View.generateViewId()
-                setText(labelRes)
-                textSize = 16f
-                minHeight = (resources.displayMetrics.density * 48).toInt()
-                setPadding(paddingLeft, (resources.displayMetrics.density * 12).toInt(), paddingRight, (resources.displayMetrics.density * 12).toInt())
+                setTwoLineOption(getString(option.title), getString(option.description))
+                minHeight = (density * 56).toInt()
+                setPadding(0, (density * 10).toInt(), 0, (density * 10).toInt())
                 buttonTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.onb_primary))
                 setTextColor(getColor(R.color.onb_text_primary))
-                this.tag = key
-                if (settings.cadenceKey == key) isChecked = true
+                this.tag = option.key
+                if (settings.cadenceKey == option.key) isChecked = true
             })
         }
         restoring = false

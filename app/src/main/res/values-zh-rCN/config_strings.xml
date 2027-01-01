@@ -43,4 +43,10 @@
     <string name="wake_section_sensitivity">多确定才唤醒</string>
     <string name="wake_sensitivity_custom_note">灵敏度只作用于内置短语。自定义短语按识别器实际听到什么来匹配，没有可调的阈值。</string>
     <string name="wake_section_voice">声纹检查</string>
+
+    <!-- Devices (peripherals) hub row -->
+    <string name="config_section_devices">外设</string>
+    <string name="config_devices_row_text">硬件外设</string>
+    <string name="config_devices_summary_none">暂无</string>
+    <string name="config_devices_summary">已保存 %1$d · 已连接 %2$d</string>
 </resources>

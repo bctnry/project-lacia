@@ -29,14 +29,14 @@ import kotlinx.coroutines.launch
  * A top bar with the hamburger on the left opens a Material-style navigation drawer that slides
  * over a scrim; the drawer is hand-rolled because this app uses no Material widgets anywhere and
  * a library navigation view would drag its own theme with it. The drawer routes to settings, the
- * wake screen, onboarding and the debug screen. The home body keeps two things: the live state
- * of the assistant and the Talk button, which runs the same sequential turn loop the debug
- * harness runs (first turn includes the spoken wake acknowledgement, then follow-up windows —
- * the answer window stays open because a question deserves its answer).
+ * wake screen, the recordings, the hardware peripherals and onboarding. The home body keeps two
+ * things: the live state of the assistant and the Talk button, which runs the sequential turn
+ * loop (first turn includes the spoken wake acknowledgement, then follow-up windows — the answer
+ * window stays open because a question deserves its answer).
  *
  * Rotation recreates the activity and starts with the drawer closed; nothing loses state because
  * the drawer holds no state. [attachBaseContext] applies the stored language like every
- * user-facing screen (only the debug screen stays English on purpose).
+ * user-facing screen.
  */
 class HomeActivity : ComponentActivity() {
 
@@ -96,27 +96,24 @@ class HomeActivity : ComponentActivity() {
             startActivity(Intent(this, target))
         }
 
-        findViewById<TextView>(R.id.home_item_home).setOnClickListener {
+        findViewById<View>(R.id.home_item_home).setOnClickListener {
             // Already here: the tap just closes the drawer, like a nav item selecting itself.
             closeDrawer()
         }
-        findViewById<TextView>(R.id.home_item_recordings).setOnClickListener {
+        findViewById<View>(R.id.home_item_recordings).setOnClickListener {
             navigate(true, RecordingsActivity::class.java)
         }
-        findViewById<TextView>(R.id.home_item_peripherals).setOnClickListener {
+        findViewById<View>(R.id.home_item_peripherals).setOnClickListener {
             navigate(true, DevicesActivity::class.java)
         }
-        findViewById<TextView>(R.id.home_item_settings).setOnClickListener {
+        findViewById<View>(R.id.home_item_settings).setOnClickListener {
             navigate(true, ConfigActivity::class.java)
         }
-        findViewById<TextView>(R.id.home_item_wake).setOnClickListener {
+        findViewById<View>(R.id.home_item_wake).setOnClickListener {
             navigate(true, WakeWordSetupActivity::class.java)
         }
-        findViewById<TextView>(R.id.home_item_onboarding).setOnClickListener {
+        findViewById<View>(R.id.home_item_onboarding).setOnClickListener {
             navigate(true, dev.lacia.app.onboarding.OnboardingActivity::class.java)
-        }
-        findViewById<TextView>(R.id.home_item_debug).setOnClickListener {
-            navigate(true, MainActivity::class.java)
         }
 
         // Back closes the drawer before it leaves the activity.
@@ -214,7 +211,7 @@ class HomeActivity : ComponentActivity() {
     // ------------------------------------------------------------- status
 
     private fun refreshStatus() {
-        statusView.text = StatusSummary.summary(this)
+        statusView.text = StatusSummary.styled(this)
     }
 
     // ------------------------------------------------------------- a turn

@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    Launcher-icon colours, from the same fixed PROTOTYPE.svg palette as
-    onboarding_colors.xml: the deep blue is onb_primary, the mark is white.
--->
+<!-- Launcher-icon colours, straight from the site favicon: acid yellow field, ink/orange discs. -->
 <resources>
-    <color name="ic_launcher_background">#000093</color>
+    <color name="ic_launcher_background">#FFC93C</color>
 </resources>

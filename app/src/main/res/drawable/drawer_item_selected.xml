@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Active destination in the drawer: a signal-orange marker bar at the left edge. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="5dp" android:gravity="left">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/onb_signal" />
+        </shape>
+    </item>
+</layer-list>

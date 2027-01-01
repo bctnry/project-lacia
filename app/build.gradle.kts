@@ -123,6 +123,8 @@ dependencies {
     implementation(project(":core:tts"))
     implementation(project(":core:router"))
     implementation(project(":skills"))
+    // Speech enhancement (denoising) reuses the recogniser's native build.
+    implementation(project(":vendor:sherpa-onnx"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.annotation)

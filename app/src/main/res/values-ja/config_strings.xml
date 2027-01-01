@@ -43,4 +43,10 @@
     <string name="wake_section_sensitivity">目覚めの確からしさ</string>
     <string name="wake_sensitivity_custom_note">感度は内蔵フレームのみに作用します。自分のフレーズは認識器が聞いた内容で照合するため、調整するしきい値がありません。</string>
     <string name="wake_section_voice">声の判定</string>
+
+    <!-- Devices (peripherals) hub row -->
+    <string name="config_section_devices">デバイス</string>
+    <string name="config_devices_row_text">ハードウェア周辺機器</string>
+    <string name="config_devices_summary_none">なし</string>
+    <string name="config_devices_summary">保存 %1$d 件・接続 %2$d 件</string>
 </resources>

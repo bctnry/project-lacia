@@ -54,6 +54,10 @@ class PublishedRecordings(context: Context) {
             } ?: return false
             values.clear()
             values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+            // Setting DATE_TAKEN at insert does not stick for audio: MediaProvider
+            // leaves it 0 and derives nothing from a tag-less WAV. Try again now
+            // that the row is visible; the sort below does not depend on it.
+            values.put(MediaStore.Audio.Media.DATE_TAKEN, recordedAtMillis / 1000)
             resolver.update(uri, values, null, null)
             true
         } catch (error: Exception) {
@@ -61,6 +65,10 @@ class PublishedRecordings(context: Context) {
             false
         }
     }
+
+    /** Removes a published recording from MediaStore; true when it is gone. */
+    fun delete(uri: android.net.Uri): Boolean =
+        runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false)
 
     /** Size of the published copy for one session, or null when absent. */
     fun sizeOf(address: String, sessionId: Long): Long? {
@@ -114,7 +122,11 @@ class PublishedRecordings(context: Context) {
                 MediaStore.Audio.Media.DATE_ADDED,
                 MediaStore.Audio.Media.RELATIVE_PATH,
             ),
-            selection, args, "${MediaStore.Audio.Media.DATE_TAKEN} DESC",
+            selection, args,
+            // DATE_TAKEN is 0 for rows this app inserted (see publish()), so it
+            // alone collapses into insertion order; DATE_ADDED keeps the newest
+            // recording at the top either way.
+            "${MediaStore.Audio.Media.DATE_TAKEN} DESC, ${MediaStore.Audio.Media.DATE_ADDED} DESC",
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)

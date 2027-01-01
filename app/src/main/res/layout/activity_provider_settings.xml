@@ -41,7 +41,7 @@
             android:layout_marginTop="28dp"
             android:text="@string/provider_title"
             android:textColor="@color/onb_text_primary"
-            android:textSize="22sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
         <TextView
@@ -49,12 +49,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/config_card"
-            android:fontFamily="monospace"
-            android:padding="14dp"
-            android:textColor="@color/onb_text_primary"
+            android:background="@drawable/unit_card"
+            android:lineSpacingExtra="5dp"
+            android:padding="20dp"
+            android:textColor="@color/onb_cream"
             android:textIsSelectable="true"
-            android:textSize="13sp" />
+            android:textSize="13sp" 
+            android:fontFamily="@font/plex_mono" />
 
         <TextView
             android:layout_width="match_parent"
@@ -62,9 +63,12 @@
             android:layout_marginTop="24dp"
             android:labelFor="@id/provider_group"
             android:text="@string/onb_provider_title"
-            android:textColor="@color/onb_text_secondary"
+            android:textColor="@color/onb_signal_light"
             android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.08"
+            android:textAllCaps="true" />
 
         <RadioGroup
             android:id="@+id/provider_group"
@@ -73,7 +77,8 @@
             android:layout_marginTop="8dp"
             android:background="@drawable/config_card"
             android:orientation="vertical"
-            android:paddingVertical="6dp">
+            android:paddingVertical="6dp"
+        android:paddingHorizontal="14dp">
 
             <RadioButton
                 android:id="@+id/provider_mode_official"
@@ -81,7 +86,6 @@
                 android:layout_height="wrap_content"
                 android:buttonTint="@color/onb_primary"
                 android:minHeight="48dp"
-                android:paddingHorizontal="12dp"
                 android:text="@string/onb_provider_official"
                 android:textColor="@color/onb_text_primary"
                 android:textSize="16sp" />
@@ -92,7 +96,6 @@
                 android:layout_height="wrap_content"
                 android:buttonTint="@color/onb_primary"
                 android:minHeight="48dp"
-                android:paddingHorizontal="12dp"
                 android:text="@string/onb_provider_selfhosted"
                 android:textColor="@color/onb_text_primary"
                 android:textSize="16sp" />
@@ -103,7 +106,6 @@
                 android:layout_height="wrap_content"
                 android:buttonTint="@color/onb_primary"
                 android:minHeight="48dp"
-                android:paddingHorizontal="12dp"
                 android:text="@string/onb_provider_llm_only"
                 android:textColor="@color/onb_text_primary"
                 android:textSize="16sp" />
@@ -114,7 +116,6 @@
                 android:layout_height="wrap_content"
                 android:buttonTint="@color/onb_primary"
                 android:minHeight="48dp"
-                android:paddingHorizontal="12dp"
                 android:text="@string/onb_provider_no_llm"
                 android:textColor="@color/onb_text_primary"
                 android:textSize="16sp" />
@@ -143,7 +144,11 @@
                 android:labelFor="@+id/provider_llm_type"
                 android:text="@string/onb_llm_type"
                 android:textColor="@color/onb_text_primary"
-                android:textSize="18sp" />
+                android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
             <Spinner
                 android:id="@+id/provider_llm_type"
@@ -151,7 +156,8 @@
                 android:layout_height="48dp"
                 android:layout_marginTop="4dp"
                 android:background="@drawable/onb_field"
-                android:entries="@array/onb_llm_api_types" />
+                android:entries="@array/onb_llm_api_types" 
+                android:paddingHorizontal="8dp" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -160,7 +166,11 @@
                 android:labelFor="@id/provider_llm_url"
                 android:text="@string/onb_llm_base_url"
                 android:textColor="@color/onb_text_primary"
-                android:textSize="18sp" />
+                android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
             <EditText
                 android:id="@+id/provider_llm_url"
@@ -172,7 +182,7 @@
                 android:hint="@string/onb_llm_base_url_hint"
                 android:inputType="textUri"
                 android:minHeight="48dp"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="16dp"
                 android:textColor="@color/onb_text_primary"
                 android:textColorHint="@color/onb_text_secondary" />
 
@@ -183,7 +193,11 @@
                 android:labelFor="@id/provider_llm_model"
                 android:text="@string/onb_llm_model"
                 android:textColor="@color/onb_text_primary"
-                android:textSize="18sp" />
+                android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
             <EditText
                 android:id="@+id/provider_llm_model"
@@ -195,7 +209,7 @@
                 android:hint="@string/onb_llm_model_hint"
                 android:inputType="text"
                 android:minHeight="48dp"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="16dp"
                 android:textColor="@color/onb_text_primary"
                 android:textColorHint="@color/onb_text_secondary" />
 
@@ -207,7 +221,11 @@
                 android:labelFor="@id/provider_llm_key"
                 android:text="@string/onb_llm_api_key"
                 android:textColor="@color/onb_text_primary"
-                android:textSize="18sp" />
+                android:textSize="12sp" 
+            android:textStyle="bold" 
+            android:fontFamily="@font/plex_mono"
+            android:letterSpacing="0.04"
+            android:textAllCaps="true" />
 
             <EditText
                 android:id="@+id/provider_llm_key"
@@ -218,7 +236,7 @@
                 android:background="@drawable/onb_field"
                 android:inputType="textPassword"
                 android:minHeight="48dp"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="16dp"
                 android:textColor="@color/onb_text_primary" />
 
             <Button

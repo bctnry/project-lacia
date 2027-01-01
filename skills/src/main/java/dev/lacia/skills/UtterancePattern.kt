@@ -96,6 +96,18 @@ class UtterancePattern(val template: String) {
         private val NOISE = Regex("[^\\p{L}\\p{N}{}: ]")
 
         /**
+         * Spaces the recogniser puts between Han characters ("现在 是什么 时间") are not
+         * word boundaries in the templates; drop them so both sides compare equal.
+         */
+        private val CJK_SPACES = Regex("(?<=\\p{IsHan}) (?=\\p{IsHan})")
+
+        /** Spoken fillers at the start of a Chinese sentence: "请问现在几点", "嗯，几点了". */
+        private val LEADING_FILLER = Regex("^(?:请问一下|请问|嗯+|呃+|哦+|噢+)+")
+
+        /** Sentence-final particles after a Han character: "现在是什么时间啊". */
+        private val TRAILING_PARTICLE = Regex("(?<=\\p{IsHan})[吗呢啊呀吧啦咯嘛哦哈喔噢]+$")
+
+        /**
          * Lowercase, strip punctuation, collapse whitespace.
          *
          * Applied to both templates and utterances so that "What's the time?" and
@@ -103,9 +115,13 @@ class UtterancePattern(val template: String) {
          * templates should be written the way the normaliser will see them.
          */
         fun normalise(input: String): String =
-            input.lowercase()
+            dev.lacia.core.common.HanText.toSimplified(input)
+                .lowercase()
                 .replace(NOISE, " ")
                 .replace(Regex("\\s+"), " ")
+                .replace(CJK_SPACES, "")
+                .replace(LEADING_FILLER, "")
+                .replace(TRAILING_PARTICLE, "")
                 .trim()
 
         /** Same as [normalise] but keeps slot braces and colons intact. */

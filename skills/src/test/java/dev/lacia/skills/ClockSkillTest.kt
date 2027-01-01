@@ -70,6 +70,28 @@ class ClockSkillTest {
     }
 
     @Test
+    fun `traditional and spaced recogniser output still reaches the clock`() {
+        // A Taiwan/Hong Kong phone or the Cantonese recogniser writes Traditional characters;
+        // the recogniser may also space Han characters. Both must hit the same patterns.
+        for (utterance in listOf(
+            "現在是什麼時間",
+            "現在幾點",
+            "现在 是什么 时间",
+            "现在是几点钟",
+            "请问现在几点",
+            "现在是什么时候",
+            "现在是什么时间啊",
+            "请问现在几点了呢",
+            "现在什么时间",
+        )) {
+            assertTrue(utterance, matches(datetime, utterance))
+        }
+        for (utterance in listOf("今天是幾號", "今天是什麼日期", "今天 星期几")) {
+            assertTrue(utterance, matches(datetime, utterance))
+        }
+    }
+
+    @Test
     fun `the time is spoken without a colon`() {
         val skill = ClockSkill(ClockSkill.Kind.TIME)
         assertEquals("three oh five am", skill.englishTime(java.time.LocalTime.of(3, 5)))

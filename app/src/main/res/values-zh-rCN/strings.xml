@@ -38,9 +38,12 @@
     <string name="wake_enroll_failed_short">这段录音太短，无法识别。再试一次，把整个短语说完。</string>
     <string name="wake_enroll_stopped">已取消录制。</string>
     <string name="wake_sensitivity_label">多确定才唤醒</string>
-    <string name="wake_sensitivity_strict">严格——实测无误唤醒；手机在一臂之内</string>
-    <string name="wake_sensitivity_balanced">平衡——每小时的语音出现不到一次误唤醒</string>
-    <string name="wake_sensitivity_far">远场——大约每小时两次；手机在车内另一侧也能唤醒</string>
+    <string name="wake_sensitivity_strict">严格</string>
+    <string name="wake_sensitivity_strict_desc">实测无误唤醒；手机在一臂之内</string>
+    <string name="wake_sensitivity_balanced">平衡</string>
+    <string name="wake_sensitivity_balanced_desc">每小时的语音出现不到一次误唤醒</string>
+    <string name="wake_sensitivity_far">远场</string>
+    <string name="wake_sensitivity_far_desc">大约每小时两次；手机在车内另一侧也能唤醒</string>
     <string name="wake_sensitivity_note">这些数字来自模型未曾听过的 2.9 小时语音。如果它被电视唤醒，就向“严格”移一档；如果手机放在房间另一头时叫不醒它，就向“远场”移一档。</string>
     <string name="voice_title">谁能对语音助手发号施令</string>
     <string name="voice_body">默认情况下，语音助手会听从它听得到的任何声音，这适合一个人专用，不适合共用的手机。三段录音会在应用的私有存储中保存说话人的声纹，来自其他声音的指令将被拒绝。该检查以整条指令为单位进行，这是声纹模型唯一可靠的比对长度——逼真的模仿或你本人的录音仍会通过。</string>

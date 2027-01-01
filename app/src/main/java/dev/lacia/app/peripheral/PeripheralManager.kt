@@ -181,6 +181,8 @@ class PeripheralManager(context: Context) {
 
     private val files = SessionFiles(appContext)
     private val published = PublishedRecordings(appContext)
+    private val enhancer = SpeechEnhancer(appContext)
+    private val rawArchive = RawArchive(java.io.File(appContext.filesDir, "recordings-raw"))
 
     private val scanLock = Any()
 
@@ -665,6 +667,9 @@ class PeripheralManager(context: Context) {
 
     private fun handleCalibrationFrame(track: Track, frame: TransferFrame) {
         synchronized(track) {
+            val now = System.currentTimeMillis()
+            track.lastEventMillis = now
+            track.stale = false
             val file = track.calibrationFile ?: return
             try {
                 java.io.RandomAccessFile(file, "rw").use { handle ->
@@ -687,12 +692,24 @@ class PeripheralManager(context: Context) {
             val file = track.calibrationFile
             val total = track.calibration?.total ?: 0L
             val complete = file != null && file.length() >= total && total > 44
+            if (complete && file != null) {
+                // Calibration must judge the same chain the library uses, so the
+                // clip is enhanced under the same flag. The raw clip stays beside
+                // it; switching the flag off brings it back.
+                val model = SpeechEnhancer.Model.of(store.enhancementModel)
+                if (store.denoiseRecordings && enhancer.isAvailable(model)) {
+                    val enhanced = java.io.File(file.parentFile, "calibration-clean.wav")
+                    if (enhancer.enhance(file, enhanced, model)) {
+                        track.calibrationFile = enhanced
+                    }
+                }
+            }
             track.calibration = CalibrationView(
                 if (complete) CalibrationView.State.READY else CalibrationView.State.FAILED,
                 file?.length() ?: 0,
                 total,
             )
-            file
+            track.calibrationFile
         }
         if (clip != null && synchronized(track) { track.calibration?.state } == CalibrationView.State.READY) {
             Log.i(TAG, "calibration clip ready: ${clip.length()} bytes")
@@ -707,6 +724,16 @@ class PeripheralManager(context: Context) {
             }
         }.toMap()
         _calibration.value = views
+    }
+
+    /**
+     * REC:ON / REC:OFF. Off is not just a stopped gate: the firmware closes the
+     * codec and disables the I2S channel, which is the only way this board can
+     * stop paying for a microphone nobody is listening to.
+     */
+    fun setCapture(address: String, enabled: Boolean) {
+        val track = synchronized(tracks) { tracks[address] } ?: return
+        enqueueCommand(track, SidecarProtocol.setCapture(enabled))
     }
 
     /** Asks the device for its session list; the reply arrives as SESSION events. */
@@ -816,6 +843,53 @@ class PeripheralManager(context: Context) {
         }
     }
 
+    /** Whether the denoiser can run: the model is fetched, not committed. */
+    fun enhancementAvailable(
+        model: SpeechEnhancer.Model = enhancementModel(),
+    ): Boolean = enhancer.isAvailable(model)
+
+    fun enhancementModel(): SpeechEnhancer.Model = SpeechEnhancer.Model.of(store.enhancementModel)
+
+    /** Drops the private raw copy of a recording the user deleted from the phone. */
+    fun forgetRawCopy(address: String, sessionId: Long) {
+        rawArchive.delete(address, sessionId)
+    }
+
+    /**
+     * Publishes one recording, denoised when the flags say so.
+     *
+     * Order matters: the raw WAV is archived *before* enhancement, so a native
+     * failure or an over-suppressed word still leaves something to go back to.
+     * Every failure path falls through to publishing untouched audio — losing a
+     * recording because a model misbehaved would be the wrong trade.
+     */
+    private fun publishRecording(
+        track: Track,
+        sessionId: Long,
+        raw: java.io.File,
+        recordedAtMillis: Long,
+        albumTitle: String?,
+    ): Boolean {
+        val model = SpeechEnhancer.Model.of(store.enhancementModel)
+        if (!store.denoiseRecordings || !enhancer.isAvailable(model)) {
+            return published.publish(track.address, sessionId, raw, recordedAtMillis, albumTitle)
+        }
+        if (!rawArchive.keep(raw, track.address, sessionId)) {
+            Log.w(TAG, "session $sessionId: could not archive the raw copy; publishing untouched")
+            return published.publish(track.address, sessionId, raw, recordedAtMillis, albumTitle)
+        }
+        rawArchive.prune()
+        val enhanced = java.io.File(appContext.cacheDir, "enhanced/r%08d.wav".format(sessionId))
+        if (!enhancer.enhance(raw, enhanced, model)) {
+            Log.w(TAG, "session $sessionId: enhancement failed; publishing the raw audio")
+            return published.publish(track.address, sessionId, raw, recordedAtMillis, albumTitle)
+        }
+        val ok = published.publish(track.address, sessionId, enhanced, recordedAtMillis, albumTitle)
+        enhanced.delete()
+        Log.i(TAG, "session $sessionId denoised with ${model.wire}")
+        return ok
+    }
+
     /** Copies a finished private WAV into MediaStore, then acknowledges it to the
      *  device (SYNCED is what lets the device evict it). Runs off the BLE thread. */
     private fun publishAndAcknowledge(track: Track, sessionId: Long, file: java.io.File, recordedAtMillis: Long) {
@@ -850,7 +924,7 @@ class PeripheralManager(context: Context) {
                     return@launch
                 }
             }
-            val ok = published.publish(track.address, sessionId, file, recordedAtMillis, albumTitle)
+            val ok = publishRecording(track, sessionId, file, recordedAtMillis, albumTitle)
             if (ok) {
                 file.delete()
                 synchronized(track) {
@@ -939,16 +1013,20 @@ class PeripheralManager(context: Context) {
         }
         var publish = false
         synchronized(track) {
+            val now = System.currentTimeMillis()
+            // TRANSFER frames are events too: a long sync must not trip the
+            // 90 s "no events" watchdog just because STATE heartbeats are sparse.
+            track.lastEventMillis = now
+            track.stale = false
             val download = track.download ?: return
             if (frame.sessionId != download.sessionId) return
             try {
                 download.file.seek(frame.offset)
                 download.file.write(frame.payload)
                 download.received = frame.offset + frame.payload.size
-                track.downloadLastFrameMillis = System.currentTimeMillis()
+                track.downloadLastFrameMillis = now
                 // Frames arrive at ~100/s; republishing each one rebuilds the whole
                 // recordings screen on the main thread and makes the app look frozen.
-                val now = System.currentTimeMillis()
                 publish = download.received >= download.total ||
                     now - track.lastSessionPublishMillis >= 100
                 if (publish) {
